@@ -147,6 +147,22 @@ function NewCustomerFirstYearBlock({
       totalUsd: 0,
     },
   )
+  // 自然年合计 = 同一自然年各月 cohort 的「首年合计」相加（每个客户只属于一个首单月份，不会重复）
+  const displayRows = rows.slice().reverse()
+  const yearTotals = new Map<
+    string,
+    { customers: number; orders: number; cny: number; usd: number; months: number }
+  >()
+  for (const row of rows) {
+    const year = row.period_key.slice(0, 4)
+    const acc = yearTotals.get(year) ?? { customers: 0, orders: 0, cny: 0, usd: 0, months: 0 }
+    acc.customers += row.customer_count
+    acc.orders += row.first_year_order_count
+    acc.cny += row.first_year_amount_cny
+    acc.usd += row.first_year_amount_usd
+    acc.months += 1
+    yearTotals.set(year, acc)
+  }
 
   return (
     <div className="space-y-2 rounded-lg border bg-background/60 p-3">
@@ -185,21 +201,34 @@ function NewCustomerFirstYearBlock({
             </div>
           </div>
           <div className="overflow-x-auto rounded-md border">
-            <Table className="min-w-[680px]">
+            <Table className="min-w-[860px]">
               <TableHeader>
                 <TableRow>
                   <TableHead>首单月份</TableHead>
                   <TableHead className="text-right">新客数</TableHead>
                   <TableHead className="text-right">首单成交额</TableHead>
                   <TableHead className="text-right">一年内追加</TableHead>
-                  <TableHead className="text-right">首年合计</TableHead>
+                  <TableHead
+                    className="text-right"
+                    title="按首单月份逐行统计：每个客户从自己首单日期起 12 个月内的全部订单（含首单）"
+                  >
+                    首年合计
+                  </TableHead>
+                  <TableHead
+                    className="text-right"
+                    title="该自然年首单的全部新客，其首年 12 个月内订单按年合并（含跨入下一自然年的部分）"
+                  >
+                    自然年合计
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rows
-                  .slice()
-                  .reverse()
-                  .map((row) => (
+                {displayRows.map((row, index) => {
+                  const year = row.period_key.slice(0, 4)
+                  const yearTotal = yearTotals.get(year)
+                  const isFirstOfYear =
+                    index === 0 || displayRows[index - 1].period_key.slice(0, 4) !== year
+                  return (
                     <TableRow key={row.period_key}>
                       <TableCell className="font-medium">{row.period_key}</TableCell>
                       <TableCell className="text-right tabular-nums">{row.customer_count}</TableCell>
@@ -219,16 +248,37 @@ function NewCustomerFirstYearBlock({
                       >
                         <AmountCell cny={row.first_year_amount_cny} usd={row.first_year_amount_usd} />
                       </TableCell>
+                      {isFirstOfYear && yearTotal && (
+                        <TableCell
+                          rowSpan={yearTotal.months}
+                          className="align-middle"
+                          title={`${year} 年新客 ${yearTotal.customers} 家 / 首年共 ${yearTotal.orders} 单`}
+                        >
+                          <div className="text-xs text-muted-foreground">{year} 年</div>
+                          <AmountCell cny={yearTotal.cny} usd={yearTotal.usd} />
+                        </TableCell>
+                      )}
                     </TableRow>
-                  ))}
+                  )
+                })}
               </TableBody>
             </Table>
           </div>
-          <p className="text-xs text-muted-foreground">
-            口径：客户首单日期落在区间内即算新客，其首单起 12 个月内的全部订单（含首单）都计入首年成交，
-            不受上方日期筛选影响；仍遵循业务/渠道/产品分组/发货分类筛选与订单可见权限，作废订单不计。
-            首单成交额含首单当天全部订单。
-          </p>
+          <div className="space-y-1 text-xs leading-5 text-muted-foreground">
+            <p>
+              口径：客户首单日期落在区间内即算新客；两个合计都按「首单起 12 个月」窗口取数，不受上方日期筛选影响，
+              仍遵循业务/渠道/产品分组/发货分类筛选与订单可见权限，作废订单不计。首单成交额含首单当天全部订单。
+            </p>
+            <p>
+              首年合计（逐行）：按首单月份统计，每个客户从自己首单日期起 12 个月内的全部订单（含首单）；
+              不同客户的窗口各自独立，金额可能跨入下一自然年。
+            </p>
+            <p>
+              自然年合计（按年合并）：同一自然年内首单的全部新客，其上述 12 个月订单合计再按年相加
+              （即该年各月「首年合计」之和），同样包含跨入下一自然年的订单，不是「仅当年内下单」的金额；
+              最近首单月份的窗口尚未走完，金额会继续增长。
+            </p>
+          </div>
         </>
       )}
     </div>
