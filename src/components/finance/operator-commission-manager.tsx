@@ -41,6 +41,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
+import { DateRangePicker } from '@/components/shared/date-range-picker'
 import {
   confirmOperatorCommissionClearance,
   rejectOperatorCommissionClearance,
@@ -317,10 +318,14 @@ export function OperatorCommissionManager({
     })
   }
 
+  const keepViewQuery = pathname.startsWith('/finance/commission') ? '?view=operator' : ''
+
   function pageHref(page: number) {
     const params = new URLSearchParams()
     if (filters.q) params.set('q', filters.q)
     if (filters.month) params.set('month', filters.month)
+    if (filters.shippingDateFrom) params.set('shippingDateFrom', filters.shippingDateFrom)
+    if (filters.shippingDateTo) params.set('shippingDateTo', filters.shippingDateTo)
     filters.shops.forEach((id) => params.append('shops', id))
     if (pathname.startsWith('/finance/commission')) params.set('view', 'operator')
     if (page > 1) params.set('page', String(page))
@@ -663,11 +668,24 @@ export function OperatorCommissionManager({
               共 {totalCount} 条
             </span>
           </div>
-          <div className="grid gap-3 p-4 md:grid-cols-4">
+          <div className="grid gap-3 p-4 md:grid-cols-4 xl:grid-cols-8">
             <input type="hidden" name="page" value="1" />
             {pathname.startsWith('/finance/commission') && <input type="hidden" name="view" value="operator" />}
-            <Input name="q" defaultValue={filters.q} placeholder="订单号/平台单号/产品/SKU" />
+            <Input
+              name="q"
+              defaultValue={filters.q}
+              placeholder="订单号/平台单号/产品/SKU"
+              className="xl:col-span-2"
+            />
             <Input type="month" name="month" defaultValue={filters.month ?? ''} />
+            <DateRangePicker
+              from={filters.shippingDateFrom}
+              to={filters.shippingDateTo}
+              nameFrom="shippingDateFrom"
+              nameTo="shippingDateTo"
+              label="发货日期"
+              className="md:col-span-2"
+            />
             <Select name="shops" defaultValue={filters.shops[0] ?? '__all__'}>
               <SelectTrigger>
                 <SelectValue placeholder="全部店铺" />
@@ -684,7 +702,7 @@ export function OperatorCommissionManager({
             <div className="flex gap-2">
               <Button type="submit">筛选</Button>
               <Button asChild type="button" variant="outline">
-                <Link href={pageHref(1)}>清空</Link>
+                <Link href={`${pathname}${keepViewQuery}`}>清空</Link>
               </Button>
             </div>
           </div>
