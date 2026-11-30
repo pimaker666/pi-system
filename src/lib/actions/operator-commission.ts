@@ -354,7 +354,7 @@ async function loadClearanceContext(
 export async function saveOperatorCommissionExchangeRate(input: {
   business_order_ids: string[]
   settlement_exchange_rate_to_cny: number
-}): Promise<ActionResult> {
+}): Promise<ActionResult & { appliedCount?: number; skippedCount?: number }> {
   await requireApproved()
   if (!await hasCurrentPermission('finance.exchange_rate')) {
     return { ok: false, error: '当前账号没有维护结清汇率权限' }

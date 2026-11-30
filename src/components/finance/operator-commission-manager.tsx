@@ -435,7 +435,13 @@ export function OperatorCommissionManager({
         toast.error(firstFieldError ?? result.error ?? '汇率保存失败')
         return
       }
-      toast.success(`已将汇率应用到当前页 ${editableUsdOrderIds.length} 个美元订单`)
+      const applied = result.appliedCount ?? editableUsdOrderIds.length
+      const skipped = result.skippedCount ?? 0
+      toast.success(
+        skipped > 0
+          ? `已将汇率应用到当前页 ${applied} 个美元订单（${skipped} 个未关联客户已跳过）`
+          : `已将汇率应用到当前页 ${applied} 个美元订单`,
+      )
       router.refresh()
     })
   }

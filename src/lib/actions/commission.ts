@@ -299,7 +299,7 @@ export async function saveBusinessOrderItemCommission(input: {
   const { error } = await supabase
     .from('finance_business_order_item_commissions')
     .upsert(rows, { onConflict: 'business_order_item_id' })
-  if (error) return { ok: false, error: error.message }
+  if (error) return { ok: false, error: clearanceDbError(error.message) }
 
   revalidateCommission()
   return { ok: true }
@@ -353,7 +353,7 @@ export async function saveBusinessOrderCommission(input: {
     },
     { onConflict: 'business_order_id' },
   )
-  if (error) return { ok: false, error: error.message }
+  if (error) return { ok: false, error: clearanceDbError(error.message) }
 
   revalidateCommission()
   revalidatePath('/finance/profit')
@@ -369,7 +369,7 @@ const commissionExchangeRateSchema = z.object({
 export async function saveBusinessOrderCommissionExchangeRate(input: {
   business_order_ids: string[]
   settlement_exchange_rate_to_cny: number
-}): Promise<ActionResult> {
+}): Promise<ActionResult & { appliedCount?: number; skippedCount?: number }> {
   const profile = await requireApproved()
   if (!await hasCurrentPermission('finance.exchange_rate')) {
     return { ok: false, error: '当前账号没有维护结清汇率权限' }
@@ -380,6 +380,31 @@ export async function saveBusinessOrderCommissionExchangeRate(input: {
   }
 
   const supabase = await createClient()
+  // 订单提成表 INSERT 策略要求订单已关联客户且未作废；未关联客户的行不提成也不结清，保存汇率时跳过。
+  const orderStatus = new Map<string, { customer_id: string | null; voided_at: string | null }>()
+  for (const chunk of chunkIds(parsed.data.business_order_ids)) {
+    const { data, error } = await supabase
+      .from('business_orders')
+      .select('id, customer_id, voided_at')
+      .in('id', chunk)
+    if (error) return { ok: false, error: error.message }
+    for (const order of (data ?? []) as Array<{
+      id: string
+      customer_id: string | null
+      voided_at: string | null
+    }>) {
+      orderStatus.set(order.id, order)
+    }
+  }
+  const eligibleOrderIds = parsed.data.business_order_ids.filter((id) => {
+    const order = orderStatus.get(id)
+    return order && order.customer_id && !order.voided_at
+  })
+  if (eligibleOrderIds.length === 0) {
+    return { ok: false, error: '当前页美元订单都未关联客户，无法保存结清汇率；请先在订单里关联客户' }
+  }
+  const skippedCount = parsed.data.business_order_ids.length - eligibleOrderIds.length
+
   const lock = await findLockedOrderIds(supabase, parsed.data.business_order_ids)
   if (lock.error) return { ok: false, error: lock.error }
   if (lock.locked.size > 0) {
@@ -394,7 +419,7 @@ export async function saveBusinessOrderCommissionExchangeRate(input: {
     freight_cost: number
     freight_commission_rate: number
   }> = []
-  for (const chunk of chunkIds(parsed.data.business_order_ids)) {
+  for (const chunk of chunkIds(eligibleOrderIds)) {
     const { data, error } = await supabase
       .from('finance_business_order_commissions')
       .select('business_order_id, freight_cost, freight_commission_rate')
@@ -404,7 +429,7 @@ export async function saveBusinessOrderCommissionExchangeRate(input: {
   }
 
   const existingMap = new Map(existing.map((row) => [row.business_order_id, row]))
-  const rows = parsed.data.business_order_ids.map((businessOrderId) => {
+  const rows = eligibleOrderIds.map((businessOrderId) => {
     const commission = existingMap.get(businessOrderId)
     return {
       business_order_id: businessOrderId,
@@ -417,12 +442,12 @@ export async function saveBusinessOrderCommissionExchangeRate(input: {
   const { error } = await supabase
     .from('finance_business_order_commissions')
     .upsert(rows, { onConflict: 'business_order_id' })
-  if (error) return { ok: false, error: error.message }
+  if (error) return { ok: false, error: clearanceDbError(error.message) }
 
   revalidateCommission()
   revalidatePath('/finance/profit')
   revalidatePath('/finance/performance')
-  return { ok: true }
+  return { ok: true, appliedCount: eligibleOrderIds.length, skippedCount }
 }
 
 export async function saveBusinessOrderFreightCommissionRate(input: {
@@ -463,7 +488,7 @@ export async function saveBusinessOrderFreightCommissionRate(input: {
       })
       .in('business_order_id', chunk)
       .gt('freight_cost', 0)
-    if (error) return { ok: false, error: error.message }
+    if (error) return { ok: false, error: clearanceDbError(error.message) }
   }
 
   revalidateCommission()
