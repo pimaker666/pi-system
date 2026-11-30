@@ -9,6 +9,7 @@ import type {
 } from '@/types'
 import type { BusinessOrderCommissionFilters } from '@/lib/business-order-commission'
 import { fetchEligibleCommissionRows } from '@/lib/business-order-commissions-server'
+import { collectBusinessOrderShippingDates } from '@/lib/business-daily-orders'
 import { matchCommissionRule, type CommissionRuleContext } from '@/lib/commission-rules'
 import { fetchCommissionOrderContext, fetchCommissionRules } from '@/lib/commission-rules-server'
 import {
@@ -93,6 +94,8 @@ export async function fetchOperatorCandidates(
 interface OrderMeta {
   shop_id: string | null
   shop_name: string | null
+  shop_group_name: string | null
+  shipping_dates: string[]
 }
 
 async function fetchOrderMeta(
@@ -103,17 +106,27 @@ async function fetchOrderMeta(
   for (const chunk of chunkIds(orderIds)) {
     const { data, error } = await supabase
       .from('business_orders')
-      .select('id, shop_id, shop_name_snapshot')
+      .select(
+        'id, shop_id, shop_name_snapshot, shop_group_name_snapshot, daily_shipping_date, business_order_shipments(shipped_at, voided_at)',
+      )
       .in('id', chunk)
     if (error) throw new Error(`运营提成订单读取失败：${error.message}`)
     for (const row of (data ?? []) as Array<{
       id: string
       shop_id: string | null
       shop_name_snapshot: string | null
+      shop_group_name_snapshot: string | null
+      daily_shipping_date: string | null
+      business_order_shipments: Array<{ shipped_at: string; voided_at: string | null }> | null
     }>) {
       meta.set(row.id, {
         shop_id: row.shop_id,
         shop_name: row.shop_name_snapshot,
+        shop_group_name: row.shop_group_name_snapshot,
+        shipping_dates: collectBusinessOrderShippingDates({
+          business_order_shipments: row.business_order_shipments,
+          daily_shipping_date: row.daily_shipping_date,
+        }),
       })
     }
   }
@@ -365,6 +378,8 @@ export async function fetchOperatorCommission(
         clearance_status: clearance?.status ?? null,
         clearance_period: clearance ? String(clearance.period).slice(0, 7) : null,
         has_assignment: operator.has_assignment,
+        shipping_dates: meta?.shipping_dates ?? [],
+        shop_group_name: meta?.shop_group_name ?? null,
       })
     }
   }

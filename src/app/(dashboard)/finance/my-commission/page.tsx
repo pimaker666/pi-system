@@ -12,6 +12,7 @@ import {
   fetchShopOperatorRules,
 } from '@/lib/operator-commission-server'
 import { createClient } from '@/lib/supabase/server'
+import { displayProfileName } from '@/lib/utils'
 
 export default async function MyCommissionPage({
   searchParams,
@@ -59,6 +60,11 @@ export default async function MyCommissionPage({
             shopRules={shopRules}
             operators={operators}
             shops={options.shops.map((shop) => ({ id: shop.id, name: shop.name }))}
+            salespeople={options.salespeople.map((person) => ({
+              id: person.id,
+              name: displayProfileName(person),
+            }))}
+            shopGroups={options.groups.map((group) => ({ id: group.id, name: group.name }))}
             actorRole={profile.role}
             actorId={profile.id}
             canManageRules={false}
@@ -75,6 +81,11 @@ export default async function MyCommissionPage({
           shopRules={shopRules}
           operators={operators}
           shops={options.shops.map((shop) => ({ id: shop.id, name: shop.name }))}
+          salespeople={options.salespeople.map((person) => ({
+            id: person.id,
+            name: displayProfileName(person),
+          }))}
+          shopGroups={options.groups.map((group) => ({ id: group.id, name: group.name }))}
           actorRole={profile.role}
           actorId={profile.id}
           canManageRules={false}

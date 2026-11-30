@@ -17,7 +17,7 @@ import {
   fetchShopOperatorRules,
 } from '@/lib/operator-commission-server'
 import { createClient } from '@/lib/supabase/server'
-import { cn } from '@/lib/utils'
+import { cn, displayProfileName } from '@/lib/utils'
 
 function scalar(raw: string | string[] | undefined): string | undefined {
   return Array.isArray(raw) ? raw[0] : raw
@@ -110,6 +110,11 @@ export default async function FinanceCommissionPage({
           shopRules={shopRules}
           operators={operators}
           shops={options.shops.map((shop) => ({ id: shop.id, name: shop.name }))}
+          salespeople={options.salespeople.map((person) => ({
+            id: person.id,
+            name: displayProfileName(person),
+          }))}
+          shopGroups={options.groups.map((group) => ({ id: group.id, name: group.name }))}
           actorRole={profile.role}
           actorId={profile.id}
           canManageRules={canManageCategoryRates}

@@ -748,6 +748,10 @@ export interface OperatorCommissionRow {
   clearance_period: string | null
   /** true = 该订单来自订单级指定；false = 来自店铺规则。 */
   has_assignment: boolean
+  /** 发货日期（有效批次 ∪ 登记日期，升序去重），供可选列展示。 */
+  shipping_dates: string[]
+  /** 店铺分组名称快照，供可选列展示。 */
+  shop_group_name: string | null
 }
 
 export interface OperatorCommissionSummaryTotal {

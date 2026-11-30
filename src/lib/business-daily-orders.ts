@@ -418,12 +418,10 @@ const SHIPMENT_DATE_FORMATTER = new Intl.DateTimeFormat('en-CA', {
  * 发货日期列：有效发货批次的 shipped_at（按上海时区取日）∪ 表单登记的 daily_shipping_date
  * （历史导入订单没有批次行），去重后升序，一行展示一个日期。新增批次即自动出现。
  */
-export function collectBusinessOrderShippingDates(
-  order: Pick<
-    BusinessDailyLedgerOrder,
-    'business_order_shipments' | 'daily_shipping_date'
-  >,
-): string[] {
+export function collectBusinessOrderShippingDates(order: {
+  business_order_shipments?: ReadonlyArray<{ shipped_at: string; voided_at: string | null }> | null
+  daily_shipping_date: string | null
+}): string[] {
   const dates = new Set<string>()
   for (const shipment of order.business_order_shipments ?? []) {
     if (shipment.voided_at) continue

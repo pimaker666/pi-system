@@ -164,16 +164,18 @@ function OperatorTotalsRow({
   totals,
   showCheckboxColumn,
   showActionColumn,
+  extraColumns,
 }: {
   label: string
   totals: OperatorTotals
   showCheckboxColumn: boolean
   showActionColumn: boolean
+  extraColumns: number
 }) {
   return (
     <TableRow className="border-t-2 bg-muted/60">
       {showCheckboxColumn && <TableCell />}
-      <TableCell colSpan={7} className="font-medium">
+      <TableCell colSpan={7 + extraColumns} className="font-medium">
         {label}
         {totals.missingRateRows > 0 && (
           <span className="ml-2 text-xs font-normal text-amber-600">
@@ -192,6 +194,88 @@ function OperatorTotalsRow({
       <TableCell />
       {showActionColumn && <TableCell />}
     </TableRow>
+  )
+}
+
+const OPTIONAL_OPERATOR_COLUMNS = [
+  ['shipping_date', '发货日期'],
+  ['shop_group', '店铺分组'],
+] as const
+
+type OptionalOperatorColumn = (typeof OPTIONAL_OPERATOR_COLUMNS)[number][0]
+
+interface FilterOption {
+  id: string
+  name: string
+}
+
+function MultiSelect({
+  name,
+  label,
+  options,
+  selected,
+}: {
+  name: string
+  label: string
+  options: FilterOption[]
+  selected: string[]
+}) {
+  const selectedSet = new Set(selected)
+  const count = options.filter((option) => selectedSet.has(option.id)).length
+  return (
+    <details className="group relative">
+      <summary className="flex h-10 cursor-pointer items-center justify-between gap-2 rounded-md border bg-background px-3 text-sm [&::-webkit-details-marker]:hidden">
+        <span className="truncate">{count ? `${label} (${count})` : `全部${label}`}</span>
+        <span aria-hidden className="text-xs text-muted-foreground">▼</span>
+      </summary>
+      <div className="absolute z-50 mt-1 max-h-64 w-56 overflow-auto rounded-md border bg-background p-2 shadow-md">
+        {options.map((option) => (
+          <label
+            key={option.id}
+            className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted"
+          >
+            <input
+              type="checkbox"
+              name={name}
+              value={option.id}
+              defaultChecked={selectedSet.has(option.id)}
+              className="h-4 w-4 rounded border-gray-300"
+            />
+            <span className="truncate">{option.name}</span>
+          </label>
+        ))}
+      </div>
+    </details>
+  )
+}
+
+function DisplayColumnSelector({
+  visibleColumns,
+  onToggle,
+}: {
+  visibleColumns: Set<OptionalOperatorColumn>
+  onToggle: (column: OptionalOperatorColumn, checked: boolean) => void
+}) {
+  return (
+    <details className="group relative">
+      <summary className="flex h-10 cursor-pointer items-center justify-between gap-2 rounded-md border bg-background px-3 text-sm [&::-webkit-details-marker]:hidden">
+        <span>显示列{visibleColumns.size ? ` (${visibleColumns.size})` : ''}</span>
+        <span aria-hidden className="text-xs text-muted-foreground">▼</span>
+      </summary>
+      <div className="absolute right-0 z-50 mt-1 w-48 rounded-md border bg-background p-2 shadow-md">
+        {OPTIONAL_OPERATOR_COLUMNS.map(([column, label]) => (
+          <label key={column} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted">
+            <input
+              type="checkbox"
+              checked={visibleColumns.has(column)}
+              onChange={(event) => onToggle(column, event.target.checked)}
+              className="h-4 w-4 rounded border-gray-300"
+            />
+            {label}
+          </label>
+        ))}
+      </div>
+    </details>
   )
 }
 
@@ -223,6 +307,8 @@ interface OperatorCommissionManagerProps {
   shopRules: ShopOperatorRuleWithName[]
   operators: OperatorCandidate[]
   shops: Array<{ id: string; name: string }>
+  salespeople: Array<{ id: string; name: string }>
+  shopGroups: Array<{ id: string; name: string }>
   commissionRules?: CommissionRule[]
   tagOptions?: Array<{ color: string; label: string }>
   actorRole: UserRole
@@ -246,6 +332,8 @@ export function OperatorCommissionManager({
   shopRules,
   operators,
   shops,
+  salespeople,
+  shopGroups,
   commissionRules = [],
   tagOptions = [],
   actorRole,
@@ -303,7 +391,19 @@ export function OperatorCommissionManager({
 
   const canAssignOrders =
     !readOnly && (canManageClearance || actorRole === 'sales' || actorRole === 'supervisor')
-  const tableColumnCount = 12 + (readOnly ? 0 : 1) + (canAssignOrders ? 1 : 0)
+  const isSalespersonView = actorRole === 'sales' || actorRole === 'supervisor'
+  const [visibleColumns, setVisibleColumns] = useState<Set<OptionalOperatorColumn>>(new Set())
+  const tableColumnCount =
+    12 + (readOnly ? 0 : 1) + (canAssignOrders ? 1 : 0) + visibleColumns.size
+
+  function toggleVisibleColumn(column: OptionalOperatorColumn, checked: boolean) {
+    setVisibleColumns((current) => {
+      const next = new Set(current)
+      if (checked) next.add(column)
+      else next.delete(column)
+      return next
+    })
+  }
 
   const totalPages = Math.max(1, Math.ceil(totalCount / OPERATOR_COMMISSION_PAGE_SIZE))
 
@@ -324,9 +424,13 @@ export function OperatorCommissionManager({
     const params = new URLSearchParams()
     if (filters.q) params.set('q', filters.q)
     if (filters.month) params.set('month', filters.month)
+    if (filters.dateFrom) params.set('dateFrom', filters.dateFrom)
+    if (filters.dateTo) params.set('dateTo', filters.dateTo)
     if (filters.shippingDateFrom) params.set('shippingDateFrom', filters.shippingDateFrom)
     if (filters.shippingDateTo) params.set('shippingDateTo', filters.shippingDateTo)
     filters.shops.forEach((id) => params.append('shops', id))
+    filters.salespeople.forEach((id) => params.append('salespeople', id))
+    filters.shopGroups.forEach((id) => params.append('shopGroups', id))
     if (pathname.startsWith('/finance/commission')) params.set('view', 'operator')
     if (page > 1) params.set('page', String(page))
     const query = params.toString()
@@ -668,16 +772,22 @@ export function OperatorCommissionManager({
               共 {totalCount} 条
             </span>
           </div>
-          <div className="grid gap-3 p-4 md:grid-cols-4 xl:grid-cols-8">
+          <div className="grid gap-3 p-4 md:grid-cols-4 xl:grid-cols-11">
             <input type="hidden" name="page" value="1" />
             {pathname.startsWith('/finance/commission') && <input type="hidden" name="view" value="operator" />}
+            {filters.month && <input type="hidden" name="month" value={filters.month} />}
             <Input
               name="q"
               defaultValue={filters.q}
-              placeholder="订单号/平台单号/产品/SKU"
+              placeholder="订单号/平台单号/发货单号/收款账户/产品/SKU"
               className="xl:col-span-2"
             />
-            <Input type="month" name="month" defaultValue={filters.month ?? ''} />
+            <DateRangePicker
+              from={filters.dateFrom}
+              to={filters.dateTo}
+              label="下单日期"
+              className="md:col-span-2"
+            />
             <DateRangePicker
               from={filters.shippingDateFrom}
               to={filters.shippingDateTo}
@@ -686,20 +796,28 @@ export function OperatorCommissionManager({
               label="发货日期"
               className="md:col-span-2"
             />
-            <Select name="shops" defaultValue={filters.shops[0] ?? '__all__'}>
-              <SelectTrigger>
-                <SelectValue placeholder="全部店铺" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__all__">全部店铺</SelectItem>
-                {shops.map((shop) => (
-                  <SelectItem key={shop.id} value={shop.id}>
-                    {shop.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <div className="flex gap-2">
+            <MultiSelect name="shops" label="店铺" options={shops} selected={filters.shops} />
+            {!isSalespersonView && (
+              <MultiSelect
+                name="salespeople"
+                label="业务员"
+                options={salespeople}
+                selected={filters.salespeople}
+              />
+            )}
+            <MultiSelect
+              name="shopGroups"
+              label="店铺分组"
+              options={shopGroups}
+              selected={filters.shopGroups}
+            />
+            <div className="xl:col-span-2">
+              <DisplayColumnSelector
+                visibleColumns={visibleColumns}
+                onToggle={toggleVisibleColumn}
+              />
+            </div>
+            <div className="flex flex-wrap gap-2 xl:col-span-11">
               <Button type="submit">筛选</Button>
               <Button asChild type="button" variant="outline">
                 <Link href={`${pathname}${keepViewQuery}`}>清空</Link>
@@ -719,6 +837,13 @@ export function OperatorCommissionManager({
               <TableHead className="sticky top-0 z-20 bg-background shadow-sm">订单日期</TableHead>
               <TableHead className="sticky top-0 z-20 bg-background shadow-sm">订单号</TableHead>
               <TableHead className="sticky top-0 z-20 bg-background shadow-sm">店铺</TableHead>
+              {OPTIONAL_OPERATOR_COLUMNS.filter(([column]) => visibleColumns.has(column)).map(
+                ([column, label]) => (
+                  <TableHead key={column} className="sticky top-0 z-20 bg-background shadow-sm">
+                    {label}
+                  </TableHead>
+                ),
+              )}
               <TableHead className="sticky top-0 z-20 bg-background shadow-sm">客户</TableHead>
               <TableHead className="sticky top-0 z-20 bg-background shadow-sm">业务员</TableHead>
               <TableHead className="sticky top-0 z-20 bg-background shadow-sm">运营</TableHead>
@@ -769,6 +894,14 @@ export function OperatorCommissionManager({
                     <TableCell className="whitespace-nowrap tabular-nums">{row.order_date}</TableCell>
                     <TableCell className="whitespace-nowrap">{row.order_number || '—'}</TableCell>
                     <TableCell className="max-w-36 truncate">{row.shop_name || '—'}</TableCell>
+                    {visibleColumns.has('shipping_date') && (
+                      <TableCell className="whitespace-nowrap">
+                        {row.shipping_dates.join('、') || '—'}
+                      </TableCell>
+                    )}
+                    {visibleColumns.has('shop_group') && (
+                      <TableCell className="max-w-32 truncate">{row.shop_group_name || '—'}</TableCell>
+                    )}
                     <TableCell className="max-w-36 truncate">{row.customer_name || '—'}</TableCell>
                     <TableCell className="max-w-32 truncate">{row.salesperson_name}</TableCell>
                     <TableCell className="whitespace-nowrap">
@@ -840,6 +973,7 @@ export function OperatorCommissionManager({
                 totals={pageTotals}
                 showCheckboxColumn={!readOnly}
                 showActionColumn={canAssignOrders}
+                extraColumns={visibleColumns.size}
               />
             )}
             {selectedRows.length > 0 && (
@@ -848,6 +982,7 @@ export function OperatorCommissionManager({
                 totals={selectedTotals}
                 showCheckboxColumn={!readOnly}
                 showActionColumn={canAssignOrders}
+                extraColumns={visibleColumns.size}
               />
             )}
           </TableBody>
