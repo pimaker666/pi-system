@@ -172,6 +172,17 @@ function chunkIds(ids: readonly string[]): string[][] {
 
 const ACTIVE_CLEARANCE_STATUSES = ['pending', 'confirmed'] as const
 
+/** 数据库英文报错直接弹给财务太晦涩，结清相关的高频错误翻成中文。 */
+function clearanceDbError(message: string): string {
+  if (/row-level security policy/i.test(message)) {
+    return '数据库拒绝了本次结清操作：当前账号没有对应权限。请确认使用财务或管理员账号；若刚调整过角色权限，刷新页面后再试'
+  }
+  if (/duplicate key value/i.test(message)) {
+    return '该产品行已有结清记录，请刷新页面后再试'
+  }
+  return message
+}
+
 /**
  * 已提交或已结清的产品行金额已经对外承诺，改提点/运费/汇率前必须撤销结清。
  * 使用用户态客户端，销售只能读到本人订单的结清记录。
@@ -826,7 +837,7 @@ export async function submitBusinessOrderCommissionClearance(input: {
   const { error } = await supabase
     .from('finance_business_order_item_commission_clearances')
     .upsert(rows, { onConflict: 'business_order_item_id' })
-  if (error) return { ok: false, error: error.message }
+  if (error) return { ok: false, error: clearanceDbError(error.message) }
 
   revalidateClearance()
   return { ok: true }
@@ -915,7 +926,7 @@ export async function confirmBusinessOrderCommissionClearance(input: {
       })
       .in('business_order_item_id', chunk)
       .eq('status', 'pending')
-    if (error) return { ok: false, error: error.message }
+    if (error) return { ok: false, error: clearanceDbError(error.message) }
   }
 
   revalidateClearance()
@@ -954,7 +965,7 @@ export async function withdrawBusinessOrderCommissionClearance(input: {
       .delete()
       .in('business_order_item_id', chunk)
       .eq('status', 'pending')
-    if (error) return { ok: false, error: error.message }
+    if (error) return { ok: false, error: clearanceDbError(error.message) }
   }
 
   revalidateClearance()
@@ -993,7 +1004,7 @@ export async function cancelBusinessOrderCommissionClearance(input: {
       .delete()
       .in('business_order_item_id', chunk)
       .eq('status', 'confirmed')
-    if (error) return { ok: false, error: error.message }
+    if (error) return { ok: false, error: clearanceDbError(error.message) }
   }
 
   revalidateClearance()
@@ -1008,7 +1019,7 @@ export async function markBusinessOrderCommissionRejectionsRead(): Promise<Actio
     .update({ rejected_read_at: new Date().toISOString() })
     .eq('status', 'rejected')
     .is('rejected_read_at', null)
-  if (error) return { ok: false, error: error.message }
+  if (error) return { ok: false, error: clearanceDbError(error.message) }
 
   revalidateClearance()
   return { ok: true }
@@ -1057,7 +1068,7 @@ export async function rejectBusinessOrderCommissionClearance(input: {
       })
       .in('business_order_item_id', chunk)
       .eq('status', 'pending')
-    if (error) return { ok: false, error: error.message }
+    if (error) return { ok: false, error: clearanceDbError(error.message) }
   }
 
   revalidateClearance()

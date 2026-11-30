@@ -70,6 +70,9 @@ try {
     sql = sql
       .replace(/^create extension if not exists .*;\s*$/gim, '')
       .replace(/^create index[^;]*gin_trgm_ops\);\s*$/gim, '')
+      // 重放按单事务执行，concurrently 在事务里不可用
+      .replace(/\bcreate index concurrently\b/gim, 'create index')
+      .replace(/\bcreate unique index concurrently\b/gim, 'create unique index')
     await db.exec(sql)
     console.log(`PASS ${file}`)
   }
