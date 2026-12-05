@@ -66,7 +66,7 @@ import type {
 } from '@/types'
 import { CommissionRuleSettings } from '@/components/finance/commission-rule-settings'
 import { formatDailyMoney } from '@/lib/daily-orders'
-import { cn } from '@/lib/utils'
+import { cn, formatAmount } from '@/lib/utils'
 
 interface RuleDraft {
   operator_id: string
@@ -175,11 +175,11 @@ function OperatorTotalsRow({
   return (
     <TableRow className="border-t-2 bg-muted/60">
       {showCheckboxColumn && <TableCell />}
-      <TableCell colSpan={7 + extraColumns} className="font-medium">
+      <TableCell colSpan={10 + extraColumns} className="font-medium">
         {label}
         {totals.missingRateRows > 0 && (
           <span className="ml-2 text-xs font-normal text-amber-600">
-            {totals.missingRateRows} 行美元缺汇率未计
+            {totals.missingRateRows} 个美元订单缺汇率未计
           </span>
         )}
       </TableCell>
@@ -378,6 +378,14 @@ export function OperatorCommissionManager({
   }, [exchangeRate])
   const pageTotals = useMemo(() => summarizeOperatorRows(rows), [rows])
   const selectedTotals = useMemo(() => summarizeOperatorRows(selectedRows), [selectedRows])
+  const pageProductRowCount = useMemo(
+    () => rows.reduce((count, row) => count + Math.max(1, row.products.length), 0),
+    [rows],
+  )
+  const selectedProductRowCount = useMemo(
+    () => selectedRows.reduce((count, row) => count + Math.max(1, row.products.length), 0),
+    [selectedRows],
+  )
   /** 未提交/未确认结清的美元订单才允许改汇率（提交后汇率锁定）。 */
   const editableUsdOrderIds = useMemo(() => {
     const ids = new Set<string>()
@@ -394,7 +402,7 @@ export function OperatorCommissionManager({
   const isSalespersonView = actorRole === 'sales' || actorRole === 'supervisor'
   const [visibleColumns, setVisibleColumns] = useState<Set<OptionalOperatorColumn>>(new Set())
   const tableColumnCount =
-    12 + (readOnly ? 0 : 1) + (canAssignOrders ? 1 : 0) + visibleColumns.size
+    15 + (readOnly ? 0 : 1) + (canAssignOrders ? 1 : 0) + visibleColumns.size
 
   function toggleVisibleColumn(column: OptionalOperatorColumn, checked: boolean) {
     setVisibleColumns((current) => {
@@ -691,7 +699,7 @@ export function OperatorCommissionManager({
               </Button>
               {selectedRows.length > 0 && (
                 <span className="text-sm text-muted-foreground">
-                  已选 {selectedRows.length} 条 · 总提成{' '}
+                  已选 {selectedRows.length} 个订单提成 · {selectedProductRowCount} 个产品行 · 总提成{' '}
                   <span className="font-medium text-sky-950 tabular-nums">
                     {formatCommissionAmount(selectedTotals.commissionTotal)}
                   </span>
@@ -769,7 +777,7 @@ export function OperatorCommissionManager({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
             <h2 className="text-sm font-semibold">筛选运营提成</h2>
             <span className="rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground">
-              共 {totalCount} 条
+              共 {totalCount} 个订单提成
             </span>
           </div>
           <div className="grid gap-3 p-4 md:grid-cols-4 xl:grid-cols-11">
@@ -827,8 +835,8 @@ export function OperatorCommissionManager({
         </form>
       )}
 
-      <div className="min-w-[1240px] overflow-visible rounded-md border">
-        <Table containerClassName="overflow-visible" className="w-full min-w-[1240px] text-sm">
+      <div className="min-w-[1680px] overflow-visible rounded-md border">
+        <Table containerClassName="overflow-visible" className="w-full min-w-[1680px] text-sm">
           <TableHeader>
             <TableRow className="bg-background">
               {!readOnly && (
@@ -836,6 +844,7 @@ export function OperatorCommissionManager({
               )}
               <TableHead className="sticky top-0 z-20 bg-background shadow-sm">订单日期</TableHead>
               <TableHead className="sticky top-0 z-20 bg-background shadow-sm">订单号</TableHead>
+              <TableHead className="sticky top-0 z-20 bg-background shadow-sm">发货单号</TableHead>
               <TableHead className="sticky top-0 z-20 bg-background shadow-sm">店铺</TableHead>
               {OPTIONAL_OPERATOR_COLUMNS.filter(([column]) => visibleColumns.has(column)).map(
                 ([column, label]) => (
@@ -848,6 +857,8 @@ export function OperatorCommissionManager({
               <TableHead className="sticky top-0 z-20 bg-background shadow-sm">业务员</TableHead>
               <TableHead className="sticky top-0 z-20 bg-background shadow-sm">运营</TableHead>
               <TableHead className="sticky top-0 z-20 bg-background text-right shadow-sm">份额</TableHead>
+              <TableHead className="sticky top-0 z-20 bg-background shadow-sm">产品名称 / 规格</TableHead>
+              <TableHead className="sticky top-0 z-20 bg-background text-right shadow-sm">数量</TableHead>
               <TableHead className="sticky top-0 z-20 bg-background text-right shadow-sm">产品实收金额</TableHead>
               <TableHead className="sticky top-0 z-20 bg-background text-right shadow-sm">汇率</TableHead>
               <TableHead className="sticky top-0 z-20 bg-background text-right shadow-sm">运营提点</TableHead>
@@ -873,103 +884,155 @@ export function OperatorCommissionManager({
                 const key = keyOf(row)
                 const isSelf = row.operator_id === actorId
                 const hasRate = rowHasRate(row)
-                return (
-                  <TableRow key={key} className={cn(isSelf && 'bg-primary/[0.03]')}>
-                    {!readOnly && (
-                      <TableCell>
-                        <input
-                          type="checkbox"
-                          className="h-4 w-4 rounded border-gray-300"
-                          checked={selected.has(key)}
-                          disabled={!hasRate}
-                          title={
-                            hasRate
-                              ? undefined
-                              : '请先保存美元兑人民币汇率，计算运营提成后再提交结清'
-                          }
-                          onChange={() => toggleRow(row)}
-                        />
-                      </TableCell>
-                    )}
-                    <TableCell className="whitespace-nowrap tabular-nums">{row.order_date}</TableCell>
-                    <TableCell className="whitespace-nowrap">{row.order_number || '—'}</TableCell>
-                    <TableCell className="max-w-36 truncate">{row.shop_name || '—'}</TableCell>
-                    {visibleColumns.has('shipping_date') && (
-                      <TableCell className="whitespace-nowrap">
-                        {row.shipping_dates.join('、') || '—'}
-                      </TableCell>
-                    )}
-                    {visibleColumns.has('shop_group') && (
-                      <TableCell className="max-w-32 truncate">{row.shop_group_name || '—'}</TableCell>
-                    )}
-                    <TableCell className="max-w-36 truncate">{row.customer_name || '—'}</TableCell>
-                    <TableCell className="max-w-32 truncate">{row.salesperson_name}</TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      {row.operator_name}
-                      {row.has_assignment ? (
-                        <Badge variant="outline" className="ml-1.5 border-sky-200 bg-sky-50 text-[10px] text-sky-700">
-                          订单指定
-                        </Badge>
-                      ) : null}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">{row.share_percent}%</TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {money(row.product_received_amount, row.currency)}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap text-right tabular-nums">
-                      {row.currency !== 'USD' ? (
-                        <span className="text-xs text-muted-foreground">—</span>
-                      ) : hasRate ? (
-                        <span className="text-xs text-muted-foreground">
-                          ×{Number(row.settlement_exchange_rate_to_cny).toFixed(4)}
-                        </span>
-                      ) : (
-                        <Badge
-                          variant="outline"
-                          className="border-amber-200 bg-amber-50 text-[10px] text-amber-700"
-                        >
-                          缺汇率
-                        </Badge>
+                const productLines = row.products?.length ? row.products : [null]
+                const rowSpan = productLines.length
+                return productLines.map((product, productIndex) => {
+                  const isFirst = productIndex === 0
+                  return (
+                    <TableRow
+                      key={`${key}-${productIndex}-${product?.item_id ?? 'none'}`}
+                      className={cn(isSelf && 'bg-primary/[0.03]')}
+                    >
+                      {isFirst && !readOnly && (
+                        <TableCell rowSpan={rowSpan} className="align-middle">
+                          <input
+                            type="checkbox"
+                            className="h-4 w-4 rounded border-gray-300"
+                            checked={selected.has(key)}
+                            disabled={!hasRate}
+                            title={
+                              hasRate
+                                ? undefined
+                                : '请先保存美元兑人民币汇率，计算运营提成后再提交结清'
+                            }
+                            onChange={() => toggleRow(row)}
+                          />
+                        </TableCell>
                       )}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {row.product_commission_rate}%
-                      {row.rate_mode === 'rules' && (
-                        <div className="text-[10px] font-normal text-muted-foreground">
-                          {row.commission_rule_name ?? '规则未命中（0%）'}
+                      {isFirst && (
+                        <>
+                          <TableCell rowSpan={rowSpan} className="whitespace-nowrap align-middle tabular-nums">
+                            {row.order_date}
+                          </TableCell>
+                          <TableCell rowSpan={rowSpan} className="whitespace-nowrap align-middle">
+                            {row.order_number || '—'}
+                          </TableCell>
+                          <TableCell
+                            rowSpan={rowSpan}
+                            className="max-w-40 whitespace-normal break-words align-middle text-xs"
+                            title={row.shipping_number ?? undefined}
+                          >
+                            {row.shipping_number || '—'}
+                          </TableCell>
+                          <TableCell rowSpan={rowSpan} className="max-w-36 truncate align-middle">
+                            {row.shop_name || '—'}
+                          </TableCell>
+                          {visibleColumns.has('shipping_date') && (
+                            <TableCell rowSpan={rowSpan} className="whitespace-nowrap align-middle">
+                              {row.shipping_dates.join('、') || '—'}
+                            </TableCell>
+                          )}
+                          {visibleColumns.has('shop_group') && (
+                            <TableCell rowSpan={rowSpan} className="max-w-32 truncate align-middle">
+                              {row.shop_group_name || '—'}
+                            </TableCell>
+                          )}
+                          <TableCell rowSpan={rowSpan} className="max-w-36 truncate align-middle">
+                            {row.customer_name || '—'}
+                          </TableCell>
+                          <TableCell rowSpan={rowSpan} className="max-w-32 truncate align-middle">
+                            {row.salesperson_name}
+                          </TableCell>
+                          <TableCell rowSpan={rowSpan} className="whitespace-nowrap align-middle">
+                            {row.operator_name}
+                            {row.has_assignment ? (
+                              <Badge variant="outline" className="ml-1.5 border-sky-200 bg-sky-50 text-[10px] text-sky-700">
+                                订单指定
+                              </Badge>
+                            ) : null}
+                          </TableCell>
+                          <TableCell rowSpan={rowSpan} className="text-right align-middle tabular-nums">
+                            {row.share_percent}%
+                          </TableCell>
+                        </>
+                      )}
+                      <TableCell className="min-w-44 max-w-64 align-top">
+                        <div className="truncate font-medium" title={product?.product_name ?? undefined}>
+                          {product?.product_name || '—'}
                         </div>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right font-medium tabular-nums">
-                      {money(row.commission_amount, row.currency)}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      <Badge variant="outline" className={statusBadgeClass(row.clearance_status)}>
-                        {row.clearance_status ? STATUS_LABELS[row.clearance_status] : '未结清'}
-                      </Badge>
-                      {row.clearance_period && (
-                        <span className="ml-1.5 text-xs text-muted-foreground">{row.clearance_period}</span>
-                      )}
-                    </TableCell>
-                    {canAssignOrders && (
-                      <TableCell>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => openAssignmentDialog(row)}
-                        >
-                          指定运营
-                        </Button>
+                        <div className="mt-0.5 truncate text-xs text-muted-foreground">
+                          {product?.product_sku ? `SKU ${product.product_sku}` : '无 SKU'}
+                        </div>
                       </TableCell>
-                    )}
-                  </TableRow>
-                )
+                      <TableCell className="text-right align-top tabular-nums">
+                        {product ? formatAmount(product.quantity) : '—'}
+                      </TableCell>
+                      <TableCell className="text-right align-top tabular-nums">
+                        {product ? money(product.product_received_amount, row.currency) : '—'}
+                      </TableCell>
+                      {isFirst && (
+                        <>
+                          <TableCell rowSpan={rowSpan} className="whitespace-nowrap text-right align-middle tabular-nums">
+                            {row.currency !== 'USD' ? (
+                              <span className="text-xs text-muted-foreground">—</span>
+                            ) : hasRate ? (
+                              <span className="text-xs text-muted-foreground">
+                                ×{Number(row.settlement_exchange_rate_to_cny).toFixed(4)}
+                              </span>
+                            ) : (
+                              <Badge
+                                variant="outline"
+                                className="border-amber-200 bg-amber-50 text-[10px] text-amber-700"
+                              >
+                                缺汇率
+                              </Badge>
+                            )}
+                          </TableCell>
+                          <TableCell rowSpan={rowSpan} className="text-right align-middle tabular-nums">
+                            {row.product_commission_rate}%
+                            {row.rate_mode === 'rules' && (
+                              <div className="text-[10px] font-normal text-muted-foreground">
+                                {row.commission_rule_name ?? '规则未命中（0%）'}
+                              </div>
+                            )}
+                          </TableCell>
+                        </>
+                      )}
+                      <TableCell className="text-right align-top font-medium tabular-nums">
+                        {product ? money(product.commission_amount, row.currency) : '—'}
+                      </TableCell>
+                      {isFirst && (
+                        <>
+                          <TableCell rowSpan={rowSpan} className="whitespace-nowrap align-middle">
+                            <Badge variant="outline" className={statusBadgeClass(row.clearance_status)}>
+                              {row.clearance_status ? STATUS_LABELS[row.clearance_status] : '未结清'}
+                            </Badge>
+                            {row.clearance_period && (
+                              <span className="ml-1.5 text-xs text-muted-foreground">{row.clearance_period}</span>
+                            )}
+                          </TableCell>
+                          {canAssignOrders && (
+                            <TableCell rowSpan={rowSpan} className="align-middle">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => openAssignmentDialog(row)}
+                              >
+                                指定运营
+                              </Button>
+                            </TableCell>
+                          )}
+                        </>
+                      )}
+                    </TableRow>
+                  )
+                })
               })
             )}
             {rows.length > 0 && (
               <OperatorTotalsRow
-                label={`本页合计（${pageTotals.rowCount} 行）`}
+                label={`本页合计（${pageTotals.rowCount} 个订单提成 · ${pageProductRowCount} 个产品行）`}
                 totals={pageTotals}
                 showCheckboxColumn={!readOnly}
                 showActionColumn={canAssignOrders}
@@ -978,7 +1041,7 @@ export function OperatorCommissionManager({
             )}
             {selectedRows.length > 0 && (
               <OperatorTotalsRow
-                label={`已选合计（${selectedRows.length} 行）`}
+                label={`已选合计（${selectedRows.length} 个订单提成 · ${selectedProductRowCount} 个产品行）`}
                 totals={selectedTotals}
                 showCheckboxColumn={!readOnly}
                 showActionColumn={canAssignOrders}
@@ -1010,7 +1073,7 @@ export function OperatorCommissionManager({
           </DialogHeader>
           <div className="space-y-3 text-sm">
             <p className="text-muted-foreground">
-              已选 {selectedItems.length} 条运营提成记录。提交后运营在「我的提成」确认；直接结清会立即锁定金额。
+              已选 {selectedItems.length} 个订单提成（{selectedProductRowCount} 个产品行）。提交后运营在「我的提成」确认；直接结清会立即锁定金额。
             </p>
             <label className="block space-y-1">
               <span className="text-xs text-muted-foreground">结清归属月</span>
@@ -1019,7 +1082,7 @@ export function OperatorCommissionManager({
             <div className="rounded-md border bg-muted/40 px-3 py-2">
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">已选记录</span>
-                <span className="tabular-nums">{selectedRows.length} 条</span>
+                <span className="tabular-nums">{selectedRows.length} 个订单提成</span>
               </div>
               <div className="mt-1 flex items-center justify-between">
                 <span className="font-medium">总提成</span>

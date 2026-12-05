@@ -3,6 +3,7 @@ import type {
   BusinessOrderCommissionRow,
   BusinessOrderOperatorAssignment,
   BusinessOrderOperatorCommissionClearance,
+  OperatorCommissionProductLine,
   OperatorCommissionRow,
   OperatorCommissionSummaryTotal,
   ShopOperatorRule,
@@ -96,6 +97,7 @@ interface OrderMeta {
   shop_name: string | null
   shop_group_name: string | null
   shipping_dates: string[]
+  shipping_number: string | null
 }
 
 async function fetchOrderMeta(
@@ -107,7 +109,7 @@ async function fetchOrderMeta(
     const { data, error } = await supabase
       .from('business_orders')
       .select(
-        'id, shop_id, shop_name_snapshot, shop_group_name_snapshot, daily_shipping_date, business_order_shipments(shipped_at, voided_at)',
+        'id, shop_id, shop_name_snapshot, shop_group_name_snapshot, daily_shipping_date, daily_shipping_number, business_order_shipments(shipped_at, voided_at)',
       )
       .in('id', chunk)
     if (error) throw new Error(`运营提成订单读取失败：${error.message}`)
@@ -117,6 +119,7 @@ async function fetchOrderMeta(
       shop_name_snapshot: string | null
       shop_group_name_snapshot: string | null
       daily_shipping_date: string | null
+      daily_shipping_number: string | null
       business_order_shipments: Array<{ shipped_at: string; voided_at: string | null }> | null
     }>) {
       meta.set(row.id, {
@@ -127,6 +130,7 @@ async function fetchOrderMeta(
           business_order_shipments: row.business_order_shipments,
           daily_shipping_date: row.daily_shipping_date,
         }),
+        shipping_number: row.daily_shipping_number?.trim() || null,
       })
     }
   }
@@ -303,6 +307,10 @@ export async function fetchOperatorCommission(
   const orderAggregate = new Map<string, OrderAggregate>()
   const orderTagColor = new Map<string, string | null>()
   const orderCategories = new Map<string, Set<string>>()
+  const orderProducts = new Map<
+    string,
+    Omit<OperatorCommissionProductLine, 'commission_amount'>[]
+  >()
   for (const row of commissionRows) {
     const aggregate = orderAggregate.get(row.order_id) ?? {
       order_number: row.order_number,
@@ -317,6 +325,16 @@ export async function fetchOperatorCommission(
       aggregate.product_received_amount + Number(row.product_received_amount),
     )
     orderAggregate.set(row.order_id, aggregate)
+    const products = orderProducts.get(row.order_id) ?? []
+    products.push({
+      item_id: row.item_id,
+      product_name: row.product_name,
+      product_sku: row.product_sku,
+      quantity: Number(row.quantity),
+      unit_price: Number(row.unit_price),
+      product_received_amount: round4(Number(row.product_received_amount)),
+    })
+    orderProducts.set(row.order_id, products)
     orderTagColor.set(row.order_id, row.customer_tag_color)
     if (row.shipping_category) {
       const categories = orderCategories.get(row.order_id) ?? new Set<string>()
@@ -379,7 +397,16 @@ export async function fetchOperatorCommission(
         clearance_period: clearance ? String(clearance.period).slice(0, 7) : null,
         has_assignment: operator.has_assignment,
         shipping_dates: meta?.shipping_dates ?? [],
+        shipping_number: meta?.shipping_number ?? null,
         shop_group_name: meta?.shop_group_name ?? null,
+        products: (orderProducts.get(orderId) ?? []).map((product) => ({
+          ...product,
+          commission_amount: calculateOperatorCommission(
+            product.product_received_amount,
+            effectiveRate,
+            operator.share_percent,
+          ),
+        })),
       })
     }
   }

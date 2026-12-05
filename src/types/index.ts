@@ -720,7 +720,20 @@ export interface BusinessOrderOperatorCommissionClearance {
   updated_at: string
 }
 
-/** 运营提成页一行 = 订单 × 运营人。 */
+/** 运营提成订单下的单个产品行（已收齐且已发货的合并产品行）。 */
+export interface OperatorCommissionProductLine {
+  item_id: string
+  product_name: string
+  product_sku: string
+  quantity: number
+  unit_price: number
+  /** 该产品行产品实收（原币）。 */
+  product_received_amount: number
+  /** 该产品行运营提成（原币）= 本行产品实收 × 提点% × 份额%。 */
+  commission_amount: number
+}
+
+/** 运营提成页一行 = 订单 × 运营人（界面再按 products 展开为产品行）。 */
 export interface OperatorCommissionRow {
   order_id: string
   order_number: string
@@ -750,8 +763,12 @@ export interface OperatorCommissionRow {
   has_assignment: boolean
   /** 发货日期（有效批次 ∪ 登记日期，升序去重），供可选列展示。 */
   shipping_dates: string[]
+  /** 订单发货单号（多个用「、」分隔）；未登记时为 null。 */
+  shipping_number: string | null
   /** 店铺分组名称快照，供可选列展示。 */
   shop_group_name: string | null
+  /** 该订单下的产品行，界面按「一个产品一行」展开。 */
+  products: OperatorCommissionProductLine[]
 }
 
 export interface OperatorCommissionSummaryTotal {
