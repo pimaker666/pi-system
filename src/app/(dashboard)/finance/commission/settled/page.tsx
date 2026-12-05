@@ -41,6 +41,7 @@ export default async function SettledCommissionPage({
         actor={profile}
         readOnly
         canCancelClearances
+        exportScope="settled"
         options={options}
       />
     </div>

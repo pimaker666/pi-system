@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useMemo, useState, useTransition } from 'react'
-import { CheckCircle2, ListOrdered, Plus, RotateCcw, Save, SlidersHorizontal, Tag, Trash2 } from 'lucide-react'
+import { CheckCircle2, Download, ListOrdered, Plus, RotateCcw, Save, SlidersHorizontal, Tag, Trash2 } from 'lucide-react'
 import { usePathname, useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import {
@@ -56,7 +56,7 @@ import {
   businessOrderCommissionFilterQuery,
   formatCommissionAmount,
 } from '@/lib/business-order-commission'
-import { chinaCurrentMonth } from '@/lib/china-date'
+import { chinaCurrentMonth, chinaToday } from '@/lib/china-date'
 import { formatDailyMoney, SHIPPING_LABELS } from '@/lib/daily-orders'
 import { cn, displayProfileName } from '@/lib/utils'
 import type { BusinessOrderCommissionFilters } from '@/lib/business-order-commission'
@@ -1142,6 +1142,8 @@ export interface CommissionManagerProps {
   actor: Profile
   readOnly?: boolean
   canCancelClearances?: boolean
+  /** 导出范围：本页默认待结清，已结清页与「我的提成」传 settled。 */
+  exportScope?: 'pending' | 'settled'
   options: {
     shops: DailyOrderShop[]
     groups: DailyOrderShopGroup[]
@@ -1164,6 +1166,7 @@ export function CommissionManager({
   actor,
   readOnly = false,
   canCancelClearances = false,
+  exportScope = 'pending',
   options,
 }: CommissionManagerProps) {
   const router = useRouter()
@@ -1186,6 +1189,7 @@ export function CommissionManager({
   const [exchangeRate, setExchangeRate] = useState('')
   const [exchangeRatePending, startExchangeRateTransition] = useTransition()
   const [visibleColumns, setVisibleColumns] = useState<Set<OptionalCommissionColumn>>(new Set())
+  const [exportPending, setExportPending] = useState(false)
 
   const isSalespersonView = actor.role === 'sales' || actor.role === 'supervisor'
   const currentExchangeRate = useMemo(() => {
@@ -1523,6 +1527,49 @@ export function CommissionManager({
     })
   }
 
+  async function downloadExport() {
+    if (exportPending) return
+    setExportPending(true)
+    try {
+      const response = await fetch('/api/finance/commissions/export/xlsx', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          filterQuery: businessOrderCommissionFilterQuery({ ...filters, page: 1 }),
+          scope: exportScope,
+        }),
+      })
+      if (!response.ok) {
+        let message = `导出失败（${response.status}）`
+        try {
+          const data = (await response.json()) as { error?: string }
+          if (data?.error) message = data.error
+        } catch {
+          // 错误体不是 JSON 时保留默认提示
+        }
+        toast.error(message)
+        return
+      }
+      const blob = await response.blob()
+      const match = response.headers
+        .get('Content-Disposition')
+        ?.match(/filename\*=UTF-8''([^;]+)/i)
+      const date = chinaToday()
+      const fileName = match ? decodeURIComponent(match[1]) : `业务提成明细_${date}.xlsx`
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = fileName
+      link.click()
+      URL.revokeObjectURL(url)
+      toast.success(`已导出当前筛选的 ${totalCount} 个订单提成`)
+    } catch {
+      toast.error('导出失败，请稍后重试')
+    } finally {
+      setExportPending(false)
+    }
+  }
+
   function toggleVisibleColumn(column: OptionalCommissionColumn, checked: boolean) {
     setVisibleColumns((previous) => {
       const next = new Set(previous)
@@ -1557,6 +1604,16 @@ export function CommissionManager({
               defaultRate={defaultFreightCommissionRate}
             />
           )}
+          <Button
+            type="button"
+            variant="outline"
+            disabled={exportPending}
+            onClick={downloadExport}
+            title="按当前筛选导出全部匹配记录（不受分页限制）"
+          >
+            <Download className="mr-1.5 h-4 w-4" />
+            {exportPending ? '导出中…' : '导出 Excel'}
+          </Button>
         </div>
       </div>
 

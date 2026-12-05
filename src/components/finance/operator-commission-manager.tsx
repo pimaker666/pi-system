@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useMemo, useState, useTransition } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
-import { CheckCircle2, Plus, RotateCcw, Save, Settings2, Trash2, XCircle } from 'lucide-react'
+import { CheckCircle2, Download, Plus, RotateCcw, Save, Settings2, Trash2, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   AlertDialog,
@@ -52,8 +52,8 @@ import {
   submitOperatorCommissionClearance,
 } from '@/lib/actions/operator-commission'
 import type { BusinessOrderCommissionFilters } from '@/lib/business-order-commission'
-import { formatCommissionAmount } from '@/lib/business-order-commission'
-import { chinaCurrentMonth } from '@/lib/china-date'
+import { businessOrderCommissionFilterQuery, formatCommissionAmount } from '@/lib/business-order-commission'
+import { chinaCurrentMonth, chinaToday } from '@/lib/china-date'
 import { OPERATOR_COMMISSION_PAGE_SIZE, type OperatorRuleInput } from '@/lib/operator-commission'
 import type { OperatorCandidate, ShopOperatorRuleWithName } from '@/lib/operator-commission-server'
 import type {
@@ -322,6 +322,10 @@ interface OperatorCommissionManagerProps {
   readOnly?: boolean
   showSummary?: boolean
   showFilters?: boolean
+  /** 导出范围：财务待结清页默认 pending，已结清「我的提成」传 settled。 */
+  exportScope?: 'pending' | 'settled'
+  /** 运营「我的提成」待确认区只导出 pending 状态，与页面列表一致。 */
+  exportPendingOnly?: boolean
 }
 
 export function OperatorCommissionManager({
@@ -345,6 +349,8 @@ export function OperatorCommissionManager({
   readOnly = false,
   showSummary = false,
   showFilters = true,
+  exportScope = 'pending',
+  exportPendingOnly = false,
 }: OperatorCommissionManagerProps) {
   const router = useRouter()
   const pathname = usePathname()
@@ -362,6 +368,7 @@ export function OperatorCommissionManager({
   const [rulesRows, setRulesRows] = useState<RuleDraft[]>([])
   const [assignmentTarget, setAssignmentTarget] = useState<OperatorCommissionRow | null>(null)
   const [assignmentRows, setAssignmentRows] = useState<RuleDraft[]>([])
+  const [exportPending, setExportPending] = useState(false)
 
   const keyOf = (row: OperatorCommissionRow) => `${row.order_id}\u0000${row.operator_id}`
   const selectedRows = useMemo(
@@ -634,8 +641,67 @@ export function OperatorCommissionManager({
     })
   }
 
+  async function downloadExport() {
+    if (exportPending) return
+    setExportPending(true)
+    try {
+      const response = await fetch('/api/finance/operator-commissions/export/xlsx', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          filterQuery: businessOrderCommissionFilterQuery({ ...filters, page: 1 }),
+          scope: exportScope,
+          pendingOnly: exportPendingOnly,
+        }),
+      })
+      if (!response.ok) {
+        let message = `导出失败（${response.status}）`
+        try {
+          const data = (await response.json()) as { error?: string }
+          if (data?.error) message = data.error
+        } catch {
+          // 错误体不是 JSON 时保留默认提示
+        }
+        toast.error(message)
+        return
+      }
+      const blob = await response.blob()
+      const match = response.headers
+        .get('Content-Disposition')
+        ?.match(/filename\*=UTF-8''([^;]+)/i)
+      const date = chinaToday()
+      const fileName = match ? decodeURIComponent(match[1]) : `运营提成明细_${date}.xlsx`
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = fileName
+      link.click()
+      URL.revokeObjectURL(url)
+      toast.success(`已导出当前筛选的 ${totalCount} 个订单提成`)
+    } catch {
+      toast.error('导出失败，请稍后重试')
+    } finally {
+      setExportPending(false)
+    }
+  }
+
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-2 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
+        <span className="text-xs text-muted-foreground">
+          导出当前筛选的全部记录（不受分页限制），一个产品一行。
+        </span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={exportPending}
+          onClick={downloadExport}
+        >
+          <Download className="mr-1.5 h-4 w-4" />
+          {exportPending ? '导出中…' : '导出 Excel'}
+        </Button>
+      </div>
       {showSummary && summary && (
         <section className="space-y-3 rounded-xl border bg-card p-4 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
           <div>

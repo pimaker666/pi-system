@@ -246,6 +246,8 @@ export async function fetchOperatorCommission(
     /** 仅返回待本人确认的记录（运营「我的提成」待确认区）。 */
     pendingOnly?: boolean
     includeSummary?: boolean
+    /** 导出用：不分页，返回筛选范围内全部订单×运营行。 */
+    all?: boolean
   } = {},
 ): Promise<OperatorCommissionResult> {
   const scope = options.scope ?? 'pending'
@@ -422,12 +424,16 @@ export async function fetchOperatorCommission(
     ? scoped.filter((row) => row.operator_id === options.operatorId)
     : scoped
 
+  const summary = options.includeSummary ? summarizeOperatorCommission(filtered) : undefined
+  if (options.all) {
+    return { rows: filtered, totalCount: filtered.length, summary }
+  }
   const page = Math.max(1, filters.page)
   const offset = (page - 1) * OPERATOR_COMMISSION_PAGE_SIZE
   return {
     rows: filtered.slice(offset, offset + OPERATOR_COMMISSION_PAGE_SIZE),
     totalCount: filtered.length,
-    summary: options.includeSummary ? summarizeOperatorCommission(filtered) : undefined,
+    summary,
   }
 }
 

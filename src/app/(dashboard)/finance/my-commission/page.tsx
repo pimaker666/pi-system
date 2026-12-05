@@ -70,6 +70,7 @@ export default async function MyCommissionPage({
             canManageRules={false}
             canManageClearance={false}
             canConfirmSelf
+            exportPendingOnly
           />
         </section>
 
@@ -93,6 +94,7 @@ export default async function MyCommissionPage({
           readOnly
           showSummary
           showFilters={false}
+          exportScope="settled"
         />
       </div>
     )
@@ -130,6 +132,7 @@ export default async function MyCommissionPage({
         isAdmin={false}
         actor={profile}
         readOnly
+        exportScope="settled"
         options={options}
       />
     </div>
