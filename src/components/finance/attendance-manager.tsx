@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { Download, Eraser, Clock, Users } from 'lucide-react'
+import { Download, Eraser, Clock, Send, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -37,11 +37,13 @@ import {
   batchUpsertAttendanceEntries,
   createAttendanceSheet,
   deleteAttendanceSheet,
+  pushAttendanceSheet,
   removeAttendanceMember,
   updateAttendanceSheetNote,
 } from '@/lib/actions/attendance'
 import { exportAttendanceSheet } from '@/lib/attendance-export'
 import { ATTENDANCE_SYMBOLS, summarizeAttendance } from '@/lib/attendance'
+import { formatDate } from '@/lib/utils'
 import {
   formatLeaveHours,
   isValidHourlyLeave,
@@ -186,6 +188,7 @@ export function AttendanceManager({
   const [addAccountId, setAddAccountId] = useState('')
   const [manualName, setManualName] = useState('')
   const [exporting, setExporting] = useState(false)
+  const [pushing, setPushing] = useState(false)
   // 编辑态：只有进入编辑后才能改格子和备注，点保存才落库
   const [editing, setEditing] = useState(false)
   // 框选范围：row 为「成员序号 × 2 + 上午/下午」，用于矩形批量填充
@@ -522,6 +525,28 @@ export function AttendanceManager({
     })
   }
 
+  async function handlePush() {
+    if (!sheet || pushing) return
+    setPushing(true)
+    try {
+      const result = await pushAttendanceSheet({ sheet_id: sheet.id })
+      if (!result.ok) {
+        toast.error(result.error ?? '推送失败')
+        return
+      }
+      toast.success(
+        sheet.pushed_at
+          ? `已重新推送 ${monthLabel(sheet.month)} 考勤到员工后台`
+          : `已推送 ${monthLabel(sheet.month)} 考勤到员工后台`,
+      )
+      router.refresh()
+    } catch (error) {
+      toast.error(`推送失败：${error instanceof Error ? error.message : '未知错误'}`)
+    } finally {
+      setPushing(false)
+    }
+  }
+
   async function handleExport() {
     if (!sheet) return
     setExporting(true)
@@ -632,6 +657,11 @@ export function AttendanceManager({
             ))}
           </SelectContent>
         </Select>
+        {sheet && canManage && (
+          <Badge variant={sheet.pushed_at ? 'success' : 'outline'}>
+            {sheet.pushed_at ? `已推送 ${formatDate(sheet.pushed_at, true)}` : '未推送'}
+          </Badge>
+        )}
         {canManage && (
           <>
             {!editing && (
@@ -670,6 +700,10 @@ export function AttendanceManager({
                       <Download className="mr-1.5 h-4 w-4" />
                       {exporting ? '导出中…' : '导出本月'}
                     </Button>
+                    <Button variant="outline" disabled={pushing} onClick={handlePush}>
+                      <Send className="mr-1.5 h-4 w-4" />
+                      {pushing ? '推送中…' : sheet.pushed_at ? '重新推送' : '推送考勤'}
+                    </Button>
                     <Button variant="destructive" disabled={pending} onClick={() => setDeleteOpen(true)}>
                       删除本月
                     </Button>
@@ -679,7 +713,12 @@ export function AttendanceManager({
             )}
           </>
         )}
-        {!canManage && sheet && <Badge variant="secondary">{monthLabel(sheet.month)}</Badge>}
+        {!canManage && sheet && (
+          <div className="flex items-center gap-2">
+            <Badge variant="secondary">{monthLabel(sheet.month)}</Badge>
+            {sheet.pushed_at && <Badge variant="success">已推送</Badge>}
+          </div>
+        )}
       </div>
 
       {canManage && sheet && editing && (

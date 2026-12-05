@@ -188,6 +188,40 @@ export async function updateAttendanceSheetNote(input: {
   return { ok: true }
 }
 
+export async function pushAttendanceSheet(input: {
+  sheet_id: string
+}): Promise<ActionResult & { pushed_at?: string }> {
+  const profile = await requireFinanceManager()
+  const parsed = sheetIdSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, error: '参数不合法' }
+  const supabase = await createClient()
+
+  const { data: sheet, error: sheetError } = await supabase
+    .from('attendance_sheets')
+    .select('id')
+    .eq('id', parsed.data.sheet_id)
+    .maybeSingle()
+  if (sheetError) return { ok: false, error: `读取考勤表失败：${sheetError.message}` }
+  if (!sheet) return { ok: false, error: '考勤表不存在' }
+
+  const { count, error: countError } = await supabase
+    .from('attendance_members')
+    .select('id', { count: 'exact', head: true })
+    .eq('sheet_id', parsed.data.sheet_id)
+  if (countError) return { ok: false, error: `读取考勤人员失败：${countError.message}` }
+  if (!count) return { ok: false, error: '本月考勤还没有人员，无法推送' }
+
+  const pushedAt = new Date().toISOString()
+  const { error } = await supabase
+    .from('attendance_sheets')
+    .update({ pushed_at: pushedAt, pushed_by: profile.id })
+    .eq('id', parsed.data.sheet_id)
+  if (error) return { ok: false, error: `推送失败：${error.message}` }
+
+  revalidateAttendance()
+  return { ok: true, pushed_at: pushedAt }
+}
+
 export async function deleteAttendanceSheet(input: { sheet_id: string }): Promise<ActionResult> {
   await requireFinanceManager()
   const parsed = sheetIdSchema.safeParse(input)

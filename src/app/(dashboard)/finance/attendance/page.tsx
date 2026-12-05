@@ -58,8 +58,8 @@ export default async function AttendancePage({
         <h1 className="text-2xl font-semibold">{canManage ? '考勤表' : '我的考勤'}</h1>
         <p className="text-sm text-muted-foreground">
           {canManage
-            ? '按月份维护考勤，点选单元格或用笔刷刷选符号；支持手动添加无账号人员；汇总列按考勤符号自动统计。'
-            : '查看本人当月考勤记录。'}
+            ? '按月份维护考勤，点选单元格或用笔刷刷选符号；支持手动添加无账号人员；确认无误后推送，员工端只显示已推送月份。'
+            : '查看本人已推送月份的考勤记录。'}
         </p>
       </div>
       <AttendanceManager

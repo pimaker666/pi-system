@@ -1916,6 +1916,10 @@ export interface AttendanceSheet {
   id: string
   month: string
   note: string | null
+  /** 推送时间；未推送时员工端不可见。 */
+  pushed_at: string | null
+  /** 最近一次推送操作人。 */
+  pushed_by: string | null
   created_by: string | null
   created_at: string
   updated_at: string
