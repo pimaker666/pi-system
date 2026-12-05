@@ -1,7 +1,7 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Ban, Check, CircleCheckBig, Download, Eye, Pencil, Plus, Trash2, Upload, X } from 'lucide-react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Ban, Check, ChevronRight, CircleCheckBig, Download, Eye, Pencil, Plus, Trash2, Upload, X } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   completeReimbursementRequest,
@@ -14,7 +14,11 @@ import { formatCny } from '@/lib/finance'
 import { useFileDrop, useFilePaste, validateImageFile } from '@/lib/hooks/use-file-drop'
 import { createClient } from '@/lib/supabase/client'
 import { cn, displayProfileName, formatDate } from '@/lib/utils'
-import type { FinanceReimbursementRequest, FinanceReimbursementStatus } from '@/types'
+import type {
+  FinanceReimbursementItem,
+  FinanceReimbursementRequest,
+  FinanceReimbursementStatus,
+} from '@/types'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -61,6 +65,44 @@ const STATUS_FILTERS: Array<{ value: FinanceReimbursementStatus | 'all'; label: 
   { value: 'completed', label: '已完成' },
 ]
 
+const STATUS_SUMMARY_ORDER: FinanceReimbursementStatus[] = [
+  'pending',
+  'approved',
+  'completed',
+  'rejected',
+]
+
+function expenseMonthKey(expenseDate: string) {
+  return expenseDate.slice(0, 7)
+}
+
+function monthTitle(month: string) {
+  const [year, monthNumber] = month.split('-')
+  return `${year} 年 ${Number(monthNumber)} 月`
+}
+
+function requestTotal(request: FinanceReimbursementRequest) {
+  return (request.items ?? []).reduce((sum, item) => sum + Number(item.amount), 0)
+}
+
+function latestExpenseMonth(requests: FinanceReimbursementRequest[]) {
+  return requests.reduce((latest, request) => {
+    const month = expenseMonthKey(request.expense_date)
+    return month > latest ? month : latest
+  }, '')
+}
+
+interface ReimbursementMonthGroup {
+  month: string
+  requests: FinanceReimbursementRequest[]
+  itemCount: number
+  validTotal: number
+  rejectedTotal: number
+  completedTotal: number
+  pendingTotal: number
+  statusCounts: Record<FinanceReimbursementStatus, number>
+}
+
 interface ReimbursementManagerProps {
   requests: FinanceReimbursementRequest[]
   canReview: boolean
@@ -81,6 +123,11 @@ export function ReimbursementManager({
   const [rejectTarget, setRejectTarget] = useState<FinanceReimbursementRequest | null>(null)
   const [rejectReason, setRejectReason] = useState('')
   const [pending, setPending] = useState(false)
+  const [expandedMonths, setExpandedMonths] = useState<Set<string>>(() => {
+    const month = latestExpenseMonth(requests)
+    return month ? new Set([month]) : new Set()
+  })
+  const [expandedRequests, setExpandedRequests] = useState<Set<string>>(new Set())
 
   const counts = useMemo(() => {
     const map = new Map<FinanceReimbursementStatus, number>()
@@ -97,6 +144,81 @@ export function ReimbursementManager({
         : requests.filter((request) => request.status === statusFilter),
     [requests, statusFilter],
   )
+
+  const summary = useMemo(() => {
+    let validTotal = 0
+    let rejectedTotal = 0
+    let pendingTotal = 0
+    for (const request of filtered) {
+      const total = requestTotal(request)
+      if (request.status === 'rejected') {
+        rejectedTotal += total
+        continue
+      }
+      validTotal += total
+      if (request.status !== 'completed') pendingTotal += total
+    }
+    return { validTotal, rejectedTotal, pendingTotal }
+  }, [filtered])
+
+  const monthGroups = useMemo(() => {
+    const map = new Map<string, ReimbursementMonthGroup>()
+    for (const request of filtered) {
+      const month = expenseMonthKey(request.expense_date)
+      let group = map.get(month)
+      if (!group) {
+        group = {
+          month,
+          requests: [],
+          itemCount: 0,
+          validTotal: 0,
+          rejectedTotal: 0,
+          completedTotal: 0,
+          pendingTotal: 0,
+          statusCounts: { pending: 0, approved: 0, rejected: 0, completed: 0 },
+        }
+        map.set(month, group)
+      }
+      const total = requestTotal(request)
+      group.requests.push(request)
+      group.itemCount += request.items?.length ?? 0
+      group.statusCounts[request.status] += 1
+      if (request.status === 'rejected') {
+        group.rejectedTotal += total
+        continue
+      }
+      group.validTotal += total
+      if (request.status === 'completed') group.completedTotal += total
+      else group.pendingTotal += total
+    }
+    return [...map.values()].sort((a, b) => b.month.localeCompare(a.month))
+  }, [filtered])
+
+  function changeStatusFilter(value: FinanceReimbursementStatus | 'all') {
+    setStatusFilter(value)
+    setExpandedRequests(new Set())
+    const next = value === 'all' ? requests : requests.filter((request) => request.status === value)
+    const month = latestExpenseMonth(next)
+    setExpandedMonths(month ? new Set([month]) : new Set())
+  }
+
+  function toggleMonth(month: string) {
+    setExpandedMonths((current) => {
+      const next = new Set(current)
+      if (next.has(month)) next.delete(month)
+      else next.add(month)
+      return next
+    })
+  }
+
+  function toggleRequest(requestId: string) {
+    setExpandedRequests((current) => {
+      const next = new Set(current)
+      if (next.has(requestId)) next.delete(requestId)
+      else next.add(requestId)
+      return next
+    })
+  }
 
   // detailTarget 只是打开时的快照，审批/完成后的最新状态要从刷新后的 requests 里取回
   const detailRequest = useMemo(
@@ -180,7 +302,7 @@ export function ReimbursementManager({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as typeof statusFilter)}>
+        <Select value={statusFilter} onValueChange={(value) => changeStatusFilter(value as typeof statusFilter)}>
           <SelectTrigger className="w-36">
             <SelectValue />
           </SelectTrigger>
@@ -201,93 +323,264 @@ export function ReimbursementManager({
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground">
+        <span>
+          共 <span className="font-medium text-foreground">{filtered.length}</span> 张报销单
+        </span>
+        {statusFilter === 'rejected' ? (
+          <span>
+            驳回金额{' '}
+            <span className="font-medium text-foreground">{formatCny(summary.rejectedTotal)}</span>
+          </span>
+        ) : (
+          <>
+            <span>
+              有效金额{' '}
+              <span className="font-medium text-foreground">{formatCny(summary.validTotal)}</span>
+            </span>
+            <span>
+              待处理{' '}
+              <span className="font-medium text-foreground">{formatCny(summary.pendingTotal)}</span>
+            </span>
+          </>
+        )}
+      </div>
+
       <div className="rounded-md border">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="w-28">报销日期</TableHead>
-              <TableHead>报销人</TableHead>
-              <TableHead>项目名称</TableHead>
-              <TableHead className="text-right">明细数</TableHead>
-              <TableHead className="text-right">合计金额</TableHead>
-              <TableHead className="w-24">状态</TableHead>
-              <TableHead>审批信息</TableHead>
-              <TableHead className="w-44" />
+              <TableHead className="w-52">月份</TableHead>
+              <TableHead className="w-20 text-right">报销单</TableHead>
+              <TableHead className="w-24 text-right">明细条数</TableHead>
+              <TableHead className="w-56 text-right">
+                {statusFilter === 'rejected' ? '驳回金额' : '有效金额'}
+              </TableHead>
+              <TableHead>状态分布</TableHead>
+              <TableHead className="w-24" />
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filtered.map((request) => {
-              const total = (request.items ?? []).reduce((sum, item) => sum + Number(item.amount), 0)
-              const editable = request.applicant_id === currentUserId && ['pending', 'rejected'].includes(request.status)
+            {monthGroups.map((group) => {
+              const open = expandedMonths.has(group.month)
               return (
-                <TableRow key={request.id}>
-                  <TableCell>{formatDate(request.expense_date)}</TableCell>
-                  <TableCell className="font-medium">{displayProfileName(request.applicant)}</TableCell>
-                  <TableCell>{request.project_name ?? '—'}</TableCell>
-                  <TableCell className="text-right">{request.items?.length ?? 0}</TableCell>
-                  <TableCell className="text-right font-medium">{formatCny(total)}</TableCell>
-                  <TableCell>
-                    <Badge variant={STATUS_VARIANTS[request.status]}>{STATUS_LABELS[request.status]}</Badge>
-                  </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {request.status === 'rejected' && request.reject_reason
-                      ? `驳回：${request.reject_reason}`
-                      : request.status === 'completed' && request.completed_at
-                        ? `确认报销：${displayProfileName(request.completer)} · ${formatDate(request.completed_at, true)}`
-                        : request.reviewed_at
-                          ? `审批：${displayProfileName(request.reviewer)} · ${formatDate(request.reviewed_at, true)}`
-                          : '—'}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex items-center justify-end">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        disabled={pending}
-                        onClick={() => setDetailTarget(request)}
-                        aria-label="查看明细"
-                      >
-                        <Eye className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        disabled={pending}
-                        onClick={() => window.open(`/api/reimbursement/export?request_id=${request.id}`, '_blank')}
-                        aria-label="下载报销单"
-                      >
-                        <Download className="h-4 w-4" />
-                      </Button>
-                      {editable && (
-                        <>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            disabled={pending}
-                            onClick={() => openEdit(request)}
-                            aria-label="编辑报销单"
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            disabled={pending}
-                            onClick={() => handleDelete(request)}
-                            aria-label="删除报销单"
-                          >
-                            <Trash2 className="h-4 w-4 text-destructive" />
-                          </Button>
-                        </>
-                      )}
-                    </div>
-                  </TableCell>
-                </TableRow>
+                <Fragment key={group.month}>
+                  <TableRow
+                    className={cn(
+                      'cursor-pointer hover:bg-muted/50',
+                      open ? 'bg-muted/40' : 'bg-muted/20',
+                    )}
+                    tabIndex={0}
+                    aria-expanded={open}
+                    onClick={() => toggleMonth(group.month)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault()
+                        toggleMonth(group.month)
+                      }
+                    }}
+                  >
+                    <TableCell>
+                      <div className="flex items-center gap-2">
+                        <ChevronRight
+                          className={cn(
+                            'h-4 w-4 shrink-0 text-muted-foreground transition-transform',
+                            open && 'rotate-90',
+                          )}
+                        />
+                        <span className="font-medium">{monthTitle(group.month)}</span>
+                        {group.month === today.slice(0, 7) && (
+                          <Badge variant="secondary" className="text-[11px]">
+                            本月
+                          </Badge>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-right">{group.requests.length} 张</TableCell>
+                    <TableCell className="text-right">{group.itemCount} 条</TableCell>
+                    <TableCell className="text-right">
+                      <div className="font-medium">
+                        {formatCny(
+                          statusFilter === 'rejected' ? group.rejectedTotal : group.validTotal,
+                        )}
+                      </div>
+                      <div className="mt-0.5 text-xs text-muted-foreground">
+                        {statusFilter === 'rejected'
+                          ? `共 ${group.requests.length} 张已驳回`
+                          : `已报销 ${formatCny(group.completedTotal)} · 待处理 ${formatCny(group.pendingTotal)}`}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap gap-1">
+                        {STATUS_SUMMARY_ORDER.map((status) => {
+                          const count = group.statusCounts[status]
+                          if (!count) return null
+                          return (
+                            <Badge
+                              key={status}
+                              variant={STATUS_VARIANTS[status]}
+                              className="text-[11px]"
+                            >
+                              {STATUS_LABELS[status]} {count}
+                            </Badge>
+                          )
+                        })}
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-right text-xs text-muted-foreground">
+                      {open ? '收起明细' : '展开明细'}
+                    </TableCell>
+                  </TableRow>
+
+                  {open && (
+                    <TableRow>
+                      <TableCell colSpan={6} className="bg-background p-0">
+                        <div className="border-t px-3 py-2">
+                          <Table>
+                            <TableHeader>
+                              <TableRow>
+                                <TableHead className="w-32">报销日期</TableHead>
+                                <TableHead className="w-28">报销人</TableHead>
+                                <TableHead>项目名称</TableHead>
+                                <TableHead className="w-20 text-right">明细数</TableHead>
+                                <TableHead className="w-32 text-right">合计金额</TableHead>
+                                <TableHead className="w-24">状态</TableHead>
+                                <TableHead>审批信息</TableHead>
+                                <TableHead className="w-44" />
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {group.requests.map((request) => {
+                                const editable =
+                                  request.applicant_id === currentUserId &&
+                                  ['pending', 'rejected'].includes(request.status)
+                                const itemsOpen = expandedRequests.has(request.id)
+                                return (
+                                  <Fragment key={request.id}>
+                                    <TableRow>
+                                      <TableCell>
+                                        <div className="flex items-center gap-1.5">
+                                          <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            className="h-6 w-6 shrink-0"
+                                            disabled={pending}
+                                            onClick={() => toggleRequest(request.id)}
+                                            aria-label={itemsOpen ? '收起费用明细' : '展开费用明细'}
+                                            aria-expanded={itemsOpen}
+                                          >
+                                            <ChevronRight
+                                              className={cn(
+                                                'h-4 w-4 transition-transform',
+                                                itemsOpen && 'rotate-90',
+                                              )}
+                                            />
+                                          </Button>
+                                          <span className="whitespace-nowrap">
+                                            {formatDate(request.expense_date)}
+                                          </span>
+                                        </div>
+                                      </TableCell>
+                                      <TableCell className="font-medium">
+                                        {displayProfileName(request.applicant)}
+                                      </TableCell>
+                                      <TableCell>{request.project_name ?? '—'}</TableCell>
+                                      <TableCell className="text-right">
+                                        {request.items?.length ?? 0}
+                                      </TableCell>
+                                      <TableCell className="text-right font-medium">
+                                        {formatCny(requestTotal(request))}
+                                      </TableCell>
+                                      <TableCell>
+                                        <Badge variant={STATUS_VARIANTS[request.status]}>
+                                          {STATUS_LABELS[request.status]}
+                                        </Badge>
+                                      </TableCell>
+                                      <TableCell className="whitespace-normal break-words text-sm text-muted-foreground">
+                                        {request.status === 'rejected' && request.reject_reason
+                                          ? `驳回：${request.reject_reason}`
+                                          : request.status === 'completed' && request.completed_at
+                                            ? `确认报销：${displayProfileName(request.completer)} · ${formatDate(request.completed_at, true)}`
+                                            : request.reviewed_at
+                                              ? `审批：${displayProfileName(request.reviewer)} · ${formatDate(request.reviewed_at, true)}`
+                                              : '—'}
+                                      </TableCell>
+                                      <TableCell>
+                                        <div className="flex items-center justify-end">
+                                          <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            disabled={pending}
+                                            onClick={() => setDetailTarget(request)}
+                                            aria-label="查看详情与审批"
+                                          >
+                                            <Eye className="h-4 w-4" />
+                                          </Button>
+                                          <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            disabled={pending}
+                                            onClick={() =>
+                                              window.open(
+                                                `/api/reimbursement/export?request_id=${request.id}`,
+                                                '_blank',
+                                              )
+                                            }
+                                            aria-label="下载报销单"
+                                          >
+                                            <Download className="h-4 w-4" />
+                                          </Button>
+                                          {editable && (
+                                            <>
+                                              <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                disabled={pending}
+                                                onClick={() => openEdit(request)}
+                                                aria-label="编辑报销单"
+                                              >
+                                                <Pencil className="h-4 w-4" />
+                                              </Button>
+                                              <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                disabled={pending}
+                                                onClick={() => handleDelete(request)}
+                                                aria-label="删除报销单"
+                                              >
+                                                <Trash2 className="h-4 w-4 text-destructive" />
+                                              </Button>
+                                            </>
+                                          )}
+                                        </div>
+                                      </TableCell>
+                                    </TableRow>
+                                    {itemsOpen && (
+                                      <TableRow className="bg-muted/20 hover:bg-muted/20">
+                                        <TableCell colSpan={8} className="p-0">
+                                          <div className="px-4 py-3">
+                                            <ReimbursementItemsTable
+                                              items={request.items ?? []}
+                                            />
+                                          </div>
+                                        </TableCell>
+                                      </TableRow>
+                                    )}
+                                  </Fragment>
+                                )
+                              })}
+                            </TableBody>
+                          </Table>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </Fragment>
               )
             })}
-            {filtered.length === 0 && (
+            {monthGroups.length === 0 && (
               <TableRow>
-                <TableCell colSpan={8} className="py-12 text-center text-muted-foreground">
+                <TableCell colSpan={6} className="py-12 text-center text-muted-foreground">
                   暂无报销单
                 </TableCell>
               </TableRow>
@@ -295,6 +588,9 @@ export function ReimbursementManager({
           </TableBody>
         </Table>
       </div>
+      <p className="text-xs text-muted-foreground">
+        月份按「报销日期」归集；有效金额不含已驳回单。
+      </p>
 
       <ReimbursementFormDialog
         open={formOpen}
@@ -805,6 +1101,109 @@ function ReceiptUploader({
 // 明细查看（含凭证图、审批操作）
 // ---------------------------------------------------------------------------
 
+function ReimbursementItemsTable({ items }: { items: FinanceReimbursementItem[] }) {
+  const [receiptUrls, setReceiptUrls] = useState<Record<string, string>>({})
+  const receiptPathsKey = useMemo(
+    () => [...new Set(items.flatMap((item) => item.receipt_paths ?? []))].join('\n'),
+    [items],
+  )
+
+  useEffect(() => {
+    const paths = receiptPathsKey ? receiptPathsKey.split('\n') : []
+    if (paths.length === 0) {
+      setReceiptUrls({})
+      return
+    }
+    let cancelled = false
+    createClient()
+      .storage.from(RECEIPT_BUCKET)
+      .createSignedUrls(paths, 60 * 60)
+      .then(({ data }) => {
+        if (cancelled || !data) return
+        const map: Record<string, string> = {}
+        for (const entry of data) {
+          if (entry.path && entry.signedUrl) map[entry.path] = entry.signedUrl
+        }
+        setReceiptUrls(map)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [receiptPathsKey])
+
+  const total = items.reduce((sum, item) => sum + Number(item.amount), 0)
+
+  return (
+    <div className="rounded-md border">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>摘要</TableHead>
+            <TableHead className="w-24 text-right">单价</TableHead>
+            <TableHead className="w-20 text-right">数量</TableHead>
+            <TableHead className="w-24 text-right">金额</TableHead>
+            <TableHead className="w-44">凭证</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {items.map((item) => (
+            <TableRow key={item.id}>
+              <TableCell className="whitespace-pre-wrap break-words font-medium">
+                {item.summary}
+              </TableCell>
+              <TableCell className="text-right">{formatCny(Number(item.unit_price))}</TableCell>
+              <TableCell className="text-right">{Number(item.quantity)}</TableCell>
+              <TableCell className="text-right font-medium">
+                {formatCny(Number(item.amount))}
+              </TableCell>
+              <TableCell>
+                {(item.receipt_paths ?? []).length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {(item.receipt_paths ?? []).map((path) =>
+                      receiptUrls[path] ? (
+                        <ImagePreview
+                          key={path}
+                          src={receiptUrls[path]}
+                          alt="报销凭证"
+                          size="h-14 w-20"
+                          sizes="80px"
+                          rawSrc
+                        />
+                      ) : (
+                        <span key={path} className="text-xs text-muted-foreground">
+                          凭证加载中…
+                        </span>
+                      ),
+                    )}
+                  </div>
+                ) : (
+                  <span className="text-xs text-muted-foreground">无凭证</span>
+                )}
+              </TableCell>
+            </TableRow>
+          ))}
+          {items.length === 0 && (
+            <TableRow>
+              <TableCell colSpan={5} className="py-6 text-center text-muted-foreground">
+                暂无费用明细
+              </TableCell>
+            </TableRow>
+          )}
+          {items.length > 0 && (
+            <TableRow>
+              <TableCell colSpan={3} className="font-medium">
+                合计
+              </TableCell>
+              <TableCell className="text-right font-semibold">{formatCny(total)}</TableCell>
+              <TableCell />
+            </TableRow>
+          )}
+        </TableBody>
+      </Table>
+    </div>
+  )
+}
+
 function ReimbursementDetailDialog({
   request,
   onClose,
@@ -822,35 +1221,6 @@ function ReimbursementDetailDialog({
   onReject: (request: FinanceReimbursementRequest) => void
   onComplete: (request: FinanceReimbursementRequest) => void
 }) {
-  const [receiptUrls, setReceiptUrls] = useState<Record<string, string>>({})
-
-  useEffect(() => {
-    if (!request) {
-      setReceiptUrls({})
-      return
-    }
-    const paths = (request.items ?? []).flatMap((item) => item.receipt_paths ?? [])
-    if (paths.length === 0) return
-    let cancelled = false
-    const supabase = createClient()
-    supabase.storage
-      .from(RECEIPT_BUCKET)
-      .createSignedUrls(paths, 60 * 60)
-      .then(({ data }) => {
-        if (cancelled || !data) return
-        const map: Record<string, string> = {}
-        for (const entry of data) {
-          if (entry.path && entry.signedUrl) map[entry.path] = entry.signedUrl
-        }
-        setReceiptUrls(map)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [request])
-
-  const total = (request?.items ?? []).reduce((sum, item) => sum + Number(item.amount), 0)
-
   return (
     <Dialog open={!!request} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
@@ -865,60 +1235,7 @@ function ReimbursementDetailDialog({
         </DialogHeader>
         {request && (
           <div className="space-y-4">
-            <div className="rounded-md border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>摘要</TableHead>
-                    <TableHead className="w-24 text-right">单价</TableHead>
-                    <TableHead className="w-20 text-right">数量</TableHead>
-                    <TableHead className="w-24 text-right">金额</TableHead>
-                    <TableHead className="w-44">凭证</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {(request.items ?? []).map((item) => (
-                    <TableRow key={item.id}>
-                      <TableCell className="whitespace-pre-wrap font-medium">{item.summary}</TableCell>
-                      <TableCell className="text-right">{formatCny(Number(item.unit_price))}</TableCell>
-                      <TableCell className="text-right">{Number(item.quantity)}</TableCell>
-                      <TableCell className="text-right font-medium">{formatCny(Number(item.amount))}</TableCell>
-                      <TableCell>
-                        {(item.receipt_paths ?? []).length > 0 ? (
-                          <div className="flex flex-wrap gap-1.5">
-                            {(item.receipt_paths ?? []).map((path) =>
-                              receiptUrls[path] ? (
-                                <ImagePreview
-                                  key={path}
-                                  src={receiptUrls[path]}
-                                  alt="报销凭证"
-                                  size="h-14 w-20"
-                                  sizes="80px"
-                                  rawSrc
-                                />
-                              ) : (
-                                <span key={path} className="text-xs text-muted-foreground">
-                                  凭证加载中…
-                                </span>
-                              ),
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">无凭证</span>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                  <TableRow>
-                    <TableCell colSpan={3} className="font-medium">
-                      合计
-                    </TableCell>
-                    <TableCell className="text-right font-semibold">{formatCny(total)}</TableCell>
-                    <TableCell />
-                  </TableRow>
-                </TableBody>
-              </Table>
-            </div>
+            <ReimbursementItemsTable items={request.items ?? []} />
 
             <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm text-muted-foreground">
               <span>
