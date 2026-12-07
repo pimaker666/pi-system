@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { CommissionClearanceDetails } from '@/components/finance/commission-clearance-details'
 import { CommissionManager } from '@/components/finance/commission-manager'
+import { OperatorCommissionClearanceDetails } from '@/components/finance/operator-commission-clearance-details'
 import { OperatorCommissionManager } from '@/components/finance/operator-commission-manager'
 import { hasCurrentPermission, requireApproved } from '@/lib/auth'
 import {
@@ -14,6 +15,7 @@ import { fetchDailyOrderOptions } from '@/lib/daily-orders-server'
 import {
   fetchOperatorCandidates,
   fetchOperatorCommission,
+  fetchOperatorCommissionClearanceDetails,
   fetchShopOperatorRules,
 } from '@/lib/operator-commission-server'
 import { createClient } from '@/lib/supabase/server'
@@ -74,7 +76,7 @@ export default async function FinanceCommissionPage({
 
   if (view === 'operator') {
     const operatorFilter = scalar(search.operatorId) || null
-    const [options, operatorResult, shopRules, operators, operatorRules, businessRules] =
+    const [options, operatorResult, shopRules, operators, operatorRules, businessRules, clearanceDetails] =
       await Promise.all([
         fetchDailyOrderOptions(supabase),
         fetchOperatorCommission(supabase, filters, { operatorId: operatorFilter }),
@@ -82,6 +84,9 @@ export default async function FinanceCommissionPage({
         fetchOperatorCandidates(supabase),
         fetchCommissionRules(supabase, 'operator'),
         fetchCommissionRules(supabase, 'business'),
+        canManageCategoryRates
+          ? fetchOperatorCommissionClearanceDetails(supabase)
+          : Promise.resolve([]),
       ])
     // 运营规则也支持按客户标记命中，标记选项沿用业务线的标记规则。
     const tagOptions = businessRules
@@ -102,6 +107,7 @@ export default async function FinanceCommissionPage({
             </div>
             {tab}
           </div>
+          {canManageCategoryRates && <OperatorCommissionClearanceDetails rows={clearanceDetails} />}
         </section>
         <OperatorCommissionManager
           rows={operatorResult.rows}

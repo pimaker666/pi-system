@@ -5,6 +5,7 @@ import type {
   BusinessOrderOperatorCommissionClearance,
   OperatorCommissionProductLine,
   OperatorCommissionRow,
+  OperatorCommissionClearanceDetail,
   OperatorCommissionSummaryTotal,
   ShopOperatorRule,
 } from '@/types'
@@ -484,4 +485,76 @@ export async function fetchOperatorCommissionAttentionCount(
     .eq('status', 'pending')
   if (error) throw new Error(`运营提成待确认读取失败：${error.message}`)
   return count ?? 0
+}
+
+/** 运营提成结清确认明细（近期 500 条），供财务核对推送、确认与驳回结果。 */
+export async function fetchOperatorCommissionClearanceDetails(
+  supabase: SupabaseClient,
+): Promise<OperatorCommissionClearanceDetail[]> {
+  const { data, error } = await supabase
+    .from('finance_business_order_operator_commission_clearances')
+    .select(
+      'business_order_id, operator_id, period, status, submitted_at, confirmed_at, rejected_reason, operator:profiles!operator_id(chinese_name, full_name, email), submitter:profiles!submitted_by(chinese_name, full_name, email), confirmer:profiles!confirmed_by(chinese_name, full_name, email)',
+    )
+    .order('submitted_at', { ascending: false })
+    // 明细只做近期追溯，加宽裕上限避免历史记录无限增长后拖慢整页。
+    .limit(500)
+  if (error) throw new Error(`运营提成结清明细读取失败：${error.message}`)
+
+  const clearances = (data ?? []) as unknown as Array<{
+    business_order_id: string
+    operator_id: string
+    period: string
+    status: OperatorCommissionClearanceDetail['status']
+    submitted_at: string
+    confirmed_at: string | null
+    rejected_reason: string | null
+    operator: Pick<OperatorProfileRow, 'chinese_name' | 'full_name' | 'email'> | null
+    submitter: Pick<OperatorProfileRow, 'chinese_name' | 'full_name' | 'email'> | null
+    confirmer: Pick<OperatorProfileRow, 'chinese_name' | 'full_name' | 'email'> | null
+  }>
+  if (clearances.length === 0) return []
+
+  const orderMeta = new Map<
+    string,
+    { order_number: string; external_order_number: string | null; shop_name: string | null }
+  >()
+  for (const chunk of chunkIds([...new Set(clearances.map((row) => row.business_order_id))])) {
+    const { data: orders, error: orderError } = await supabase
+      .from('business_orders')
+      .select('id, order_number, external_order_number, shop_name_snapshot')
+      .in('id', chunk)
+    if (orderError) throw new Error(`运营提成结清订单读取失败：${orderError.message}`)
+    for (const order of (orders ?? []) as Array<{
+      id: string
+      order_number: string
+      external_order_number: string | null
+      shop_name_snapshot: string | null
+    }>) {
+      orderMeta.set(order.id, {
+        order_number: order.order_number,
+        external_order_number: order.external_order_number,
+        shop_name: order.shop_name_snapshot,
+      })
+    }
+  }
+
+  return clearances.map((row) => {
+    const meta = orderMeta.get(row.business_order_id)
+    return {
+      business_order_id: row.business_order_id,
+      operator_id: row.operator_id,
+      order_number: meta?.order_number ?? row.business_order_id,
+      external_order_number: meta?.external_order_number ?? null,
+      shop_name: meta?.shop_name ?? null,
+      operator_name: displayProfileName(row.operator),
+      period: row.period.slice(0, 7),
+      status: row.status,
+      submitted_by_name: row.submitter ? displayProfileName(row.submitter) : null,
+      submitted_at: row.submitted_at,
+      confirmed_by_name: row.confirmer ? displayProfileName(row.confirmer) : null,
+      confirmed_at: row.confirmed_at,
+      rejected_reason: row.rejected_reason,
+    }
+  })
 }

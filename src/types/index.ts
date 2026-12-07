@@ -778,6 +778,24 @@ export interface OperatorCommissionSummaryTotal {
   missingRateCount: number
 }
 
+/** 运营提成结清确认明细一行 = 订单 × 运营人（与业务提成结清明细同层级展示）。 */
+export interface OperatorCommissionClearanceDetail {
+  business_order_id: string
+  operator_id: string
+  order_number: string
+  external_order_number: string | null
+  shop_name: string | null
+  operator_name: string
+  /** 结清归属年月（YYYY-MM）。 */
+  period: string
+  status: CommissionClearanceStatus
+  submitted_by_name: string | null
+  submitted_at: string
+  confirmed_by_name: string | null
+  confirmed_at: string | null
+  rejected_reason: string | null
+}
+
 export interface BusinessOrderCommissionClearance {
   business_order_item_id: string
   period: string

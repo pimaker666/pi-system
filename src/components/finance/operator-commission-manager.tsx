@@ -798,6 +798,15 @@ export function OperatorCommissionManager({
                     </tr>
                   ))}
                 </tbody>
+                <tfoot>
+                  <tr className="border-t-2 font-semibold">
+                    {actorRole !== 'operations' && <td className="px-3 py-2">合计</td>}
+                    <td className="px-3 py-2 text-muted-foreground">共 {summary.length} 条汇总</td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {formatCommissionAmount(summary.reduce((sum, total) => sum + total.amount, 0))}
+                    </td>
+                  </tr>
+                </tfoot>
               </table>
             </div>
           )}
