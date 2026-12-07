@@ -162,7 +162,9 @@ async function buildXlsx(
       if (first) {
         groups.push({ key, firstRow: excelRow.number, lastRow: excelRow.number })
       } else {
-        last.lastRow = excelRow.number
+        // 同一订单的多条产品行走在同一轮循环里，必须取刚压入的分组，
+        // 不能用循环外捕获的 last，否则会把上一个订单的合并区间拉长。
+        groups[groups.length - 1].lastRow = excelRow.number
       }
     })
   }
