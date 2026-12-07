@@ -87,7 +87,12 @@ function normalizeFilters(filters: BusinessOrderCommissionFilters) {
 
 async function buildXlsx(
   filters: BusinessOrderCommissionFilters,
-  options: { scope: 'pending' | 'settled'; operatorId?: string | null; pendingOnly: boolean },
+  options: {
+    scope: 'pending' | 'settled'
+    operatorId?: string | null
+    pendingOnly: boolean
+    selectedKeys?: Set<string> | null
+  },
 ) {
   const supabase = await createClient()
   const result = await fetchOperatorCommission(supabase, filters, {
@@ -96,6 +101,10 @@ async function buildXlsx(
     pendingOnly: options.pendingOnly,
     all: true,
   })
+  const selectedKeys = options.selectedKeys
+  const rows = selectedKeys
+    ? result.rows.filter((row) => selectedKeys.has(`${row.order_id}\u0000${row.operator_id}`))
+    : result.rows
 
   const workbook = new ExcelJS.Workbook()
   workbook.creator = 'PI System'
@@ -109,7 +118,7 @@ async function buildXlsx(
     lastRow: number
   }
   const groups: OrderGroup[] = []
-  for (const row of result.rows) {
+  for (const row of rows) {
     const key = `${row.order_id}\u0000${row.operator_id}`
     const last = groups[groups.length - 1]
     const isFirst = !last || last.key !== key
@@ -191,10 +200,34 @@ export async function POST(request: Request) {
   }
 
   const body = (await request.json().catch(() => null)) as
-    | { filterQuery?: string; scope?: string; pendingOnly?: boolean }
+    | {
+        filterQuery?: string
+        scope?: string
+        pendingOnly?: boolean
+        items?: Array<{ business_order_id?: unknown; operator_id?: unknown }>
+      }
     | null
   if (!body || typeof body.filterQuery !== 'string') {
     return NextResponse.json({ error: '请求格式错误' }, { status: 400 })
+  }
+
+  let selectedKeys: Set<string> | null = null
+  if (body.items !== undefined) {
+    if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > 5000) {
+      return NextResponse.json({ error: '勾选记录格式错误' }, { status: 400 })
+    }
+    const keys = new Set<string>()
+    for (const item of body.items) {
+      if (
+        !item ||
+        typeof item.business_order_id !== 'string' ||
+        typeof item.operator_id !== 'string'
+      ) {
+        return NextResponse.json({ error: '勾选记录格式错误' }, { status: 400 })
+      }
+      keys.add(`${item.business_order_id}\u0000${item.operator_id}`)
+    }
+    selectedKeys = keys
   }
 
   const filters = normalizeFilters(
@@ -211,6 +244,7 @@ export async function POST(request: Request) {
       scope,
       operatorId,
       pendingOnly: scope === 'pending' && body.pendingOnly === true,
+      selectedKeys,
     })
   } catch (error) {
     console.error('[finance/operator-commissions/export] failed', error)

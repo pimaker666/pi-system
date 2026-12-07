@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useMemo, useState, useTransition } from 'react'
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { CheckCircle2, Download, Plus, RotateCcw, Save, Settings2, Trash2, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
@@ -299,6 +299,8 @@ function RateModeSelect({
   )
 }
 
+type OperatorCommissionExportMode = 'filtered' | 'all' | 'selected'
+
 interface OperatorCommissionManagerProps {
   rows: OperatorCommissionRow[]
   totalCount: number
@@ -368,7 +370,7 @@ export function OperatorCommissionManager({
   const [rulesRows, setRulesRows] = useState<RuleDraft[]>([])
   const [assignmentTarget, setAssignmentTarget] = useState<OperatorCommissionRow | null>(null)
   const [assignmentRows, setAssignmentRows] = useState<RuleDraft[]>([])
-  const [exportPending, setExportPending] = useState(false)
+  const [exportingMode, setExportingMode] = useState<OperatorCommissionExportMode | null>(null)
 
   const keyOf = (row: OperatorCommissionRow) => `${row.order_id}\u0000${row.operator_id}`
   const selectedRows = useMemo(
@@ -379,6 +381,17 @@ export function OperatorCommissionManager({
     business_order_id: row.order_id,
     operator_id: row.operator_id,
   }))
+  const exportPending = exportingMode !== null
+  const selectableRows = useMemo(() => rows.filter(rowHasRate), [rows])
+  const allSelectableSelected =
+    selectableRows.length > 0 && selectableRows.every((row) => selected.has(keyOf(row)))
+  const someSelectableSelected = selectableRows.some((row) => selected.has(keyOf(row)))
+  const selectAllRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = someSelectableSelected && !allSelectableSelected
+    }
+  }, [someSelectableSelected, allSelectableSelected])
   const currentExchangeRate = useMemo(() => {
     const value = Number(exchangeRate)
     return Number.isFinite(value) && value > 0 ? value : null
@@ -429,6 +442,18 @@ export function OperatorCommissionManager({
       const next = new Set(current)
       if (next.has(key)) next.delete(key)
       else next.add(key)
+      return next
+    })
+  }
+
+  function toggleSelectAll(checked: boolean) {
+    setSelected((current) => {
+      const next = new Set(current)
+      for (const row of selectableRows) {
+        const key = keyOf(row)
+        if (checked) next.add(key)
+        else next.delete(key)
+      }
       return next
     })
   }
@@ -641,17 +666,20 @@ export function OperatorCommissionManager({
     })
   }
 
-  async function downloadExport() {
+  async function downloadExport(mode: OperatorCommissionExportMode = 'filtered') {
     if (exportPending) return
-    setExportPending(true)
+    if (mode === 'selected' && selectedItems.length === 0) return
+    setExportingMode(mode)
     try {
       const response = await fetch('/api/finance/operator-commissions/export/xlsx', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          filterQuery: businessOrderCommissionFilterQuery({ ...filters, page: 1 }),
+          filterQuery:
+            mode === 'all' ? '' : businessOrderCommissionFilterQuery({ ...filters, page: 1 }),
           scope: exportScope,
           pendingOnly: exportPendingOnly,
+          items: mode === 'selected' ? selectedItems : undefined,
         }),
       })
       if (!response.ok) {
@@ -677,11 +705,17 @@ export function OperatorCommissionManager({
       link.download = fileName
       link.click()
       URL.revokeObjectURL(url)
-      toast.success(`已导出当前筛选的 ${totalCount} 个订单提成`)
+      toast.success(
+        mode === 'all'
+          ? '已导出全部运营提成记录'
+          : mode === 'selected'
+            ? `已导出勾选的 ${selectedItems.length} 单运营提成`
+            : `已导出当前筛选的 ${totalCount} 个订单提成`,
+      )
     } catch {
       toast.error('导出失败，请稍后重试')
     } finally {
-      setExportPending(false)
+      setExportingMode(null)
     }
   }
 
@@ -689,18 +723,46 @@ export function OperatorCommissionManager({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-2 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
         <span className="text-xs text-muted-foreground">
-          导出当前筛选的全部记录（不受分页限制），一个产品一行。
+          导出一个产品一行；可导出当前筛选、全部记录或勾选记录，均不受分页限制。
         </span>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={exportPending}
-          onClick={downloadExport}
-        >
-          <Download className="mr-1.5 h-4 w-4" />
-          {exportPending ? '导出中…' : '导出 Excel'}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {selectedRows.length > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              disabled={exportPending}
+              onClick={() => downloadExport('selected')}
+              title="只导出当前勾选的记录"
+            >
+              <Download className="mr-1.5 h-4 w-4" />
+              {exportingMode === 'selected'
+                ? '导出中…'
+                : `导出勾选（${selectedRows.length}）`}
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={exportPending}
+            onClick={() => downloadExport('filtered')}
+            title="按当前筛选导出全部匹配记录（不受分页限制）"
+          >
+            <Download className="mr-1.5 h-4 w-4" />
+            {exportingMode === 'filtered' ? '导出中…' : `导出当前筛选（${totalCount}）`}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={exportPending}
+            onClick={() => downloadExport('all')}
+            title="忽略筛选条件，导出该范围下的全部记录"
+          >
+            <Download className="mr-1.5 h-4 w-4" />
+            {exportingMode === 'all' ? '导出中…' : '导出全部'}
+          </Button>
+        </div>
       </div>
       {showSummary && summary && (
         <section className="space-y-3 rounded-xl border bg-card p-4 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
@@ -906,7 +968,19 @@ export function OperatorCommissionManager({
           <TableHeader>
             <TableRow className="bg-background">
               {!readOnly && (
-                <TableHead className="sticky top-0 z-20 w-9 bg-background shadow-sm"></TableHead>
+                <TableHead className="sticky top-0 z-20 w-9 bg-background shadow-sm">
+                  {selectableRows.length > 0 && (
+                    <input
+                      ref={selectAllRef}
+                      type="checkbox"
+                      className="h-4 w-4 rounded border-gray-300"
+                      aria-label="全选本页可结清记录"
+                      title="全选本页可结清记录"
+                      checked={allSelectableSelected}
+                      onChange={(event) => toggleSelectAll(event.target.checked)}
+                    />
+                  )}
+                </TableHead>
               )}
               <TableHead className="sticky top-0 z-20 bg-background shadow-sm">订单日期</TableHead>
               <TableHead className="sticky top-0 z-20 bg-background shadow-sm">订单号</TableHead>
