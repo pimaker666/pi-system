@@ -72,9 +72,29 @@ const operatorExchangeRateSchema = z.object({
   settlement_exchange_rate_to_cny: z.number().positive('汇率必须大于 0').max(1000, '汇率超出允许范围'),
 })
 
+const operatorCommissionOverrideSchema = z.object({
+  business_order_id: z.string().uuid('订单 ID 无效'),
+  operator_id: z.string().uuid('运营人员 ID 无效'),
+  product_commission_rate: percentRate.nullable(),
+  share_percent: sharePercent.nullable(),
+  commission_amount: z
+    .number({ invalid_type_error: '提成金额必须是数字' })
+    .min(0, '提成金额不能为负')
+    .max(999999999999, '提成金额超出允许范围')
+    .refine((value) => value === Math.round(value * 10000) / 10000, '提成金额最多保留 4 位小数')
+    .nullable(),
+  note: z.string().trim().max(200, '备注最多 200 字').optional().nullable(),
+})
+
 function revalidateOperatorCommission() {
   revalidatePath('/finance/commission')
   revalidatePath('/finance/my-commission')
+}
+
+function overrideWriteError(message: string) {
+  return message.includes('locked by an active clearance')
+    ? '已提交或已确认结清，请先撤回结清后再修改运营提成'
+    : message
 }
 
 function dedupeRules(rules: z.infer<typeof operatorRuleSchema>[]): z.infer<typeof operatorRuleSchema>[] {
@@ -218,6 +238,93 @@ export async function saveOrderOperatorAssignments(input: {
       .in('id', chunk)
     if (error) return { ok: false, error: error.message }
   }
+
+  revalidateOperatorCommission()
+  return { ok: true }
+}
+
+/**
+ * 手动调整某订单 × 运营人的运营提成。
+ * 提点 / 份额 / 金额三者至少填一项；全部传 null 即恢复自动计算。
+ * 已提交或已确认结清时锁定，必须先撤回结清。
+ */
+export async function saveOperatorCommissionOverride(input: {
+  business_order_id: string
+  operator_id: string
+  product_commission_rate: number | null
+  share_percent: number | null
+  commission_amount: number | null
+  note?: string | null
+}): Promise<ActionResult> {
+  const profile = await requireFinanceAccess()
+  const parsed = operatorCommissionOverrideSchema.safeParse(input)
+  if (!parsed.success) {
+    return { ok: false, fieldErrors: parsed.error.flatten().fieldErrors }
+  }
+  const supabase = await createClient()
+
+  // 复用结清上下文校验：订单已审核未作废，且该运营确实归属此订单。
+  const context = await loadClearanceContext(supabase, [
+    {
+      business_order_id: parsed.data.business_order_id,
+      operator_id: parsed.data.operator_id,
+    },
+  ])
+  if (!context.ok) return { ok: false, error: context.error }
+
+  const { data: clearance, error: clearanceError } = await supabase
+    .from('finance_business_order_operator_commission_clearances')
+    .select('status')
+    .eq('business_order_id', parsed.data.business_order_id)
+    .eq('operator_id', parsed.data.operator_id)
+    .maybeSingle()
+  if (clearanceError) return { ok: false, error: clearanceError.message }
+  if (clearance?.status === 'pending' || clearance?.status === 'confirmed') {
+    return { ok: false, error: '已提交或已确认结清，请先撤回结清后再修改运营提成' }
+  }
+
+  const hasValue =
+    parsed.data.product_commission_rate != null ||
+    parsed.data.share_percent != null ||
+    parsed.data.commission_amount != null
+
+  if (!hasValue) {
+    const { error } = await supabase
+      .from('finance_business_order_operator_commission_overrides')
+      .delete()
+      .eq('business_order_id', parsed.data.business_order_id)
+      .eq('operator_id', parsed.data.operator_id)
+    if (error) return { ok: false, error: overrideWriteError(error.message) }
+    revalidateOperatorCommission()
+    return { ok: true }
+  }
+
+  const { data: existing, error: existingError } = await supabase
+    .from('finance_business_order_operator_commission_overrides')
+    .select('business_order_id')
+    .eq('business_order_id', parsed.data.business_order_id)
+    .eq('operator_id', parsed.data.operator_id)
+    .maybeSingle()
+  if (existingError) return { ok: false, error: existingError.message }
+
+  const now = new Date().toISOString()
+  const { error } = await supabase
+    .from('finance_business_order_operator_commission_overrides')
+    .upsert(
+      {
+        business_order_id: parsed.data.business_order_id,
+        operator_id: parsed.data.operator_id,
+        product_commission_rate: parsed.data.product_commission_rate,
+        share_percent: parsed.data.share_percent,
+        commission_amount: parsed.data.commission_amount,
+        note: parsed.data.note?.trim() || null,
+        updated_by: profile.id,
+        updated_at: now,
+        ...(existing ? {} : { created_by: profile.id }),
+      },
+      { onConflict: 'business_order_id,operator_id' },
+    )
+  if (error) return { ok: false, error: overrideWriteError(error.message) }
 
   revalidateOperatorCommission()
   return { ok: true }

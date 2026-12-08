@@ -126,6 +126,7 @@ export default async function FinanceCommissionPage({
           canManageRules={canManageCategoryRates}
           canManageClearance={canManageCategoryRates}
           canManageExchangeRate={canManageExchangeRate}
+          canEditCommission={canManageCategoryRates}
           commissionRules={operatorRules}
           tagOptions={tagOptions}
         />

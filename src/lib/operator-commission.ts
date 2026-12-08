@@ -48,6 +48,10 @@ export function resolveOrderOperators(
   return shopRules.map((row) => ({ ...row, has_assignment: false }))
 }
 
+function round4(value: number) {
+  return Math.round(value * 10000) / 10000
+}
+
 /** 运营提成（原币）= 产品实收 × 提点% × 本人份额%。份额按人独立，不要求合计 100%。 */
 export function calculateOperatorCommission(
   productReceivedAmount: number,
@@ -55,6 +59,36 @@ export function calculateOperatorCommission(
   sharePercent: number,
 ) {
   return Math.round(((productReceivedAmount * ratePercent) / 100) * (sharePercent / 100) * 10000) / 10000
+}
+
+/**
+ * 手动覆盖提成金额时，把订单总额按产品行权重拆分，末行补差额，
+ * 确保各产品行展示金额合计精确等于手动金额。
+ * 权重通常用各产品行按公式计算的提成；全为 0 时退回产品实收。
+ */
+export function allocateOperatorCommissionAmount(
+  totalAmount: number,
+  weights: number[],
+): number[] {
+  if (weights.length === 0) return []
+  const total = Math.max(0, round4(totalAmount))
+  const positive = weights.map((weight) =>
+    Number.isFinite(weight) && weight > 0 ? weight : 0,
+  )
+  const weightTotal = positive.reduce((sum, weight) => sum + weight, 0)
+  let allocated = 0
+  return positive.map((weight, index) => {
+    if (index === positive.length - 1) return round4(total - allocated)
+    const raw =
+      weightTotal > 0
+        ? round4((total * weight) / weightTotal)
+        : index === 0
+          ? total
+          : 0
+    const amount = Math.min(raw, round4(total - allocated))
+    allocated = round4(allocated + amount)
+    return amount
+  })
 }
 
 /** 已确认结清行按「运营人 + 结清归属月」汇总；美元行按结清时锁定的汇率折算。 */

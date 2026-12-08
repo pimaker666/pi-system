@@ -3,6 +3,7 @@ import type {
   BusinessOrderCommissionRow,
   BusinessOrderOperatorAssignment,
   BusinessOrderOperatorCommissionClearance,
+  BusinessOrderOperatorCommissionOverride,
   OperatorCommissionProductLine,
   OperatorCommissionRow,
   OperatorCommissionClearanceDetail,
@@ -16,6 +17,7 @@ import { matchCommissionRule, type CommissionRuleContext } from '@/lib/commissio
 import { fetchCommissionOrderContext, fetchCommissionRules } from '@/lib/commission-rules-server'
 import {
   OPERATOR_COMMISSION_PAGE_SIZE,
+  allocateOperatorCommissionAmount,
   calculateOperatorCommission,
   resolveOrderOperators,
   summarizeOperatorCommission,
@@ -213,6 +215,22 @@ async function fetchOperatorClearances(
   return rows
 }
 
+async function fetchOperatorCommissionOverrides(
+  supabase: SupabaseClient,
+  orderIds: string[],
+): Promise<BusinessOrderOperatorCommissionOverride[]> {
+  const rows: BusinessOrderOperatorCommissionOverride[] = []
+  for (const chunk of chunkIds(orderIds)) {
+    const { data, error } = await supabase
+      .from('finance_business_order_operator_commission_overrides')
+      .select('*')
+      .in('business_order_id', chunk)
+    if (error) throw new Error(`运营提成手动调整读取失败：${error.message}`)
+    rows.push(...((data ?? []) as BusinessOrderOperatorCommissionOverride[]))
+  }
+  return rows
+}
+
 function toRuleInput(row: {
   operator_id: string
   share_percent: number
@@ -267,10 +285,11 @@ export async function fetchOperatorCommission(
   const shopIds = [...orderMeta.values()]
     .map((meta) => meta.shop_id)
     .filter((id): id is string => typeof id === 'string' && id.length > 0)
-  const [assignments, shopRules, clearances] = await Promise.all([
+  const [assignments, shopRules, clearances, overrides] = await Promise.all([
     fetchAssignmentsForOrders(supabase, orderIds),
     fetchShopRulesForShops(supabase, shopIds),
     fetchOperatorClearances(supabase, orderIds),
+    fetchOperatorCommissionOverrides(supabase, orderIds),
   ])
 
   const profileIds = [
@@ -296,6 +315,10 @@ export async function fetchOperatorCommission(
   const clearanceMap = new Map<string, BusinessOrderOperatorCommissionClearance>()
   for (const row of clearances) {
     clearanceMap.set(`${row.business_order_id}\u0000${row.operator_id}`, row)
+  }
+  const overrideMap = new Map<string, BusinessOrderOperatorCommissionOverride>()
+  for (const row of overrides) {
+    overrideMap.set(`${row.business_order_id}\u0000${row.operator_id}`, row)
   }
 
   interface OrderAggregate {
@@ -370,9 +393,44 @@ export async function fetchOperatorCommission(
       const matchedRule = operator.rate_mode === 'rules'
         ? matchCommissionRule(operatorRules, ruleContext)
         : null
-      const effectiveRate = operator.rate_mode === 'rules'
+      const baseRate = operator.rate_mode === 'rules'
         ? matchedRule?.rate ?? 0
         : operator.product_commission_rate
+      const override = overrideMap.get(`${orderId}\u0000${operator.operator_id}`)
+      const overrideRate = override?.product_commission_rate == null
+        ? null
+        : Number(override.product_commission_rate)
+      const overrideShare = override?.share_percent == null
+        ? null
+        : Number(override.share_percent)
+      const overrideAmount = override?.commission_amount == null
+        ? null
+        : Number(override.commission_amount)
+      const effectiveRate = overrideRate ?? baseRate
+      const effectiveShare = overrideShare ?? operator.share_percent
+      const autoCommissionAmount = calculateOperatorCommission(
+        aggregate.product_received_amount,
+        effectiveRate,
+        effectiveShare,
+      )
+      const finalCommissionAmount = overrideAmount ?? autoCommissionAmount
+      const products = orderProducts.get(orderId) ?? []
+      const productAutoAmounts = products.map((product) =>
+        calculateOperatorCommission(
+          product.product_received_amount,
+          effectiveRate,
+          effectiveShare,
+        ),
+      )
+      // 手动覆盖金额时按公式比例拆分到产品行；公式全为 0 时退回按产品实收拆分。
+      const productAmounts = overrideAmount == null
+        ? productAutoAmounts
+        : allocateOperatorCommissionAmount(
+            finalCommissionAmount,
+            productAutoAmounts.some((amount) => amount > 0)
+              ? productAutoAmounts
+              : products.map((product) => product.product_received_amount),
+          )
       built.push({
         order_id: orderId,
         order_number: aggregate.order_number,
@@ -383,16 +441,20 @@ export async function fetchOperatorCommission(
         salesperson_name: aggregate.salesperson_name,
         operator_id: operator.operator_id,
         operator_name: nameOf(operator.operator_id),
-        share_percent: operator.share_percent,
+        share_percent: effectiveShare,
+        base_share_percent: operator.share_percent,
         product_commission_rate: effectiveRate,
+        base_product_commission_rate: baseRate,
         rate_mode: operator.rate_mode,
         commission_rule_name: matchedRule ? matchedRule.rule.name : null,
         product_received_amount: aggregate.product_received_amount,
-        commission_amount: calculateOperatorCommission(
-          aggregate.product_received_amount,
-          effectiveRate,
-          operator.share_percent,
-        ),
+        commission_amount: finalCommissionAmount,
+        auto_commission_amount: autoCommissionAmount,
+        has_manual_override: override != null,
+        override_product_commission_rate: overrideRate,
+        override_share_percent: overrideShare,
+        override_commission_amount: overrideAmount,
+        override_note: override?.note ?? null,
         currency: aggregate.currency,
         settlement_exchange_rate_to_cny:
           clearance?.settlement_exchange_rate_to_cny ?? settlementRates.get(orderId) ?? null,
@@ -402,13 +464,9 @@ export async function fetchOperatorCommission(
         shipping_dates: meta?.shipping_dates ?? [],
         shipping_number: meta?.shipping_number ?? null,
         shop_group_name: meta?.shop_group_name ?? null,
-        products: (orderProducts.get(orderId) ?? []).map((product) => ({
+        products: products.map((product, index) => ({
           ...product,
-          commission_amount: calculateOperatorCommission(
-            product.product_received_amount,
-            effectiveRate,
-            operator.share_percent,
-          ),
+          commission_amount: productAmounts[index] ?? 0,
         })),
       })
     }

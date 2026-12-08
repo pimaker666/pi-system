@@ -744,17 +744,34 @@ export interface OperatorCommissionRow {
   salesperson_name: string
   operator_id: string
   operator_name: string
+  /** 实际生效份额：手动份额优先，否则取归属规则。 */
   share_percent: number
-  /** 实际生效的产品提点（rate_mode='rules' 时为规则命中值）。 */
+  /** 归属规则中的份额（未手动调整时的基数）。 */
+  base_share_percent: number
+  /** 实际生效的产品提点：手动提点优先，否则取固定点数或规则命中值。 */
   product_commission_rate: number
+  /** 归属规则中的提点（未手动调整时的基数）。 */
+  base_product_commission_rate: number
   /** 该归属的提点方式：固定点数或按运营规则线匹配。 */
   rate_mode: OperatorRateMode
   /** 命中运营规则名称；固定点数或未命中时为 null。 */
   commission_rule_name: string | null
   /** 订单产品实收合计（原币）。 */
   product_received_amount: number
-  /** 运营提成（原币）= 产品实收 × 提点% × 份额%。 */
+  /** 最终运营提成（原币）；存在手动金额时取手动值。 */
   commission_amount: number
+  /** 按当前提点/份额公式计算的原币提成（不含手动金额覆盖）。 */
+  auto_commission_amount: number
+  /** 是否启用了任一手动调整。 */
+  has_manual_override: boolean
+  /** 手动覆盖的提点；null = 沿用归属规则。 */
+  override_product_commission_rate: number | null
+  /** 手动覆盖的份额；null = 沿用归属规则。 */
+  override_share_percent: number | null
+  /** 手动覆盖的提成金额（原币）；null = 按公式计算。 */
+  override_commission_amount: number | null
+  /** 手动调整备注。 */
+  override_note: string | null
   currency: CurrencyCode
   settlement_exchange_rate_to_cny: number | null
   clearance_status: CommissionClearanceStatus | null
@@ -769,6 +786,20 @@ export interface OperatorCommissionRow {
   shop_group_name: string | null
   /** 该订单下的产品行，界面按「一个产品一行」展开。 */
   products: OperatorCommissionProductLine[]
+}
+
+/** 运营提成手动调整（订单 × 运营人）。三列至少一列非空。 */
+export interface BusinessOrderOperatorCommissionOverride {
+  business_order_id: string
+  operator_id: string
+  product_commission_rate: number | null
+  share_percent: number | null
+  commission_amount: number | null
+  note: string | null
+  created_by: string | null
+  updated_by: string | null
+  created_at: string
+  updated_at: string
 }
 
 export interface OperatorCommissionSummaryTotal {
