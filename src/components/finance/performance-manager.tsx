@@ -1,9 +1,9 @@
 'use client'
 
 import Link from 'next/link'
-import { useMemo, useState, useTransition } from 'react'
+import { Fragment, useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { Check, ChevronsUpDown, Download } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, ChevronsUpDown, Download } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -17,6 +17,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableFooter,
   TableHead,
   TableHeader,
   TableRow,
@@ -147,6 +148,114 @@ function multiDimensionValue(
       : row.dimension_3_label
 
   return key === null || label === null ? null : { value: key, label }
+}
+
+type MultiMetric = 'amount' | 'orders' | 'qty'
+
+const MULTI_METRIC_LABELS: Record<MultiMetric, string> = {
+  amount: '销售额',
+  orders: '订单数',
+  qty: '销售数量',
+}
+
+interface MultiAgg {
+  orders: number
+  qty: number
+  cny: number
+  usd: number
+}
+
+interface MultiTreeRow {
+  key: string
+  label: string
+  agg: MultiAgg
+  cells: Map<string, MultiAgg>
+}
+
+interface MultiTreeGroup {
+  key: string
+  label: string
+  agg: MultiAgg
+  rows: MultiTreeRow[]
+  cells: Map<string, MultiAgg>
+}
+
+interface MultiTreeColumn {
+  key: string
+  label: string
+  agg: MultiAgg
+}
+
+interface MultiTree {
+  groups: MultiTreeGroup[]
+  columns: MultiTreeColumn[]
+  grand: MultiAgg
+  hasRows: boolean
+  hasColumns: boolean
+}
+
+function emptyMultiAgg(): MultiAgg {
+  return { orders: 0, qty: 0, cny: 0, usd: 0 }
+}
+
+function addMultiAgg(target: MultiAgg, row: BusinessPerformanceMultiDimensionRow) {
+  target.orders += Number(row.order_count)
+  target.qty += Number(row.sales_quantity)
+  target.cny += Number(row.sales_amount_cny)
+  target.usd += Number(row.sales_amount_usd)
+}
+
+const EMPTY_MULTI_AGG = emptyMultiAgg()
+
+function multiMetricScore(agg: MultiAgg, metric: MultiMetric, rate: number | null) {
+  if (metric === 'orders') return agg.orders
+  if (metric === 'qty') return agg.qty
+  // 有汇率时按折合人民币排序；没有汇率时退回订单数，避免 USD 行被低估。
+  return rate ? agg.cny + agg.usd * rate : agg.orders
+}
+
+function MultiMetricValue({
+  cell,
+  metric,
+  rate,
+}: {
+  cell: MultiAgg
+  metric: MultiMetric
+  rate: number | null
+}) {
+  if (metric === 'orders') {
+    return (
+      <span className={cell.orders > 0 ? 'tabular-nums' : 'text-muted-foreground/60'}>
+        {cell.orders > 0 ? wholeNumberFormat.format(cell.orders) : '—'}
+      </span>
+    )
+  }
+  if (metric === 'qty') {
+    return (
+      <span className={cell.qty > 0 ? 'tabular-nums' : 'text-muted-foreground/60'}>
+        {cell.qty > 0 ? formatQuantityWhole(cell.qty) : '—'}
+      </span>
+    )
+  }
+  if (rate) {
+    const converted = cell.cny + cell.usd * rate
+    return (
+      <span className={converted > 0 ? 'tabular-nums' : 'text-muted-foreground/60'}>
+        {converted > 0 ? formatCnyWhole(converted) : '—'}
+      </span>
+    )
+  }
+  if (cell.cny <= 0 && cell.usd <= 0) {
+    return <span className="text-muted-foreground/60">—</span>
+  }
+  return (
+    <span className="flex flex-col items-end leading-5">
+      {cell.cny > 0 && <span className="tabular-nums">{formatCnyWhole(cell.cny)}</span>}
+      {cell.usd > 0 && (
+        <span className="text-xs font-normal tabular-nums text-muted-foreground">{formatUsdWhole(cell.usd)}</span>
+      )}
+    </span>
+  )
 }
 
 function MultiSelect({
@@ -366,6 +475,8 @@ export function PerformanceManager({
   const [exchangeRate, setExchangeRate] = useState('')
   const [selectedDimensions, setSelectedDimensions] = useState(multiDimensions)
   const [selectedDimensionValues, setSelectedDimensionValues] = useState<[string[], string[], string[]]>([[], [], []])
+  const [multiMetric, setMultiMetric] = useState<MultiMetric>('amount')
+  const [collapsedMultiGroups, setCollapsedMultiGroups] = useState<Set<string>>(new Set())
   const [exporting, setExporting] = useState<'group' | 'multi' | null>(null)
 
   const rate = useMemo(() => {
@@ -439,6 +550,7 @@ export function PerformanceManager({
   }
 
   function updateDimension(index: 0 | 1 | 2, value: BusinessPerformanceDimension | null) {
+    if (index === 2 && value && !selectedDimensions[1]) return
     const next = [...selectedDimensions] as [
       BusinessPerformanceDimension,
       BusinessPerformanceDimension | null,
@@ -447,6 +559,8 @@ export function PerformanceManager({
     if (index === 0 && value) next[0] = value
     if (index === 1) next[1] = value
     if (index === 2) next[2] = value
+    // 第三层依附第二层：取消第二层时一并清空第三层。
+    if (index === 1 && !value) next[2] = null
 
     const used = new Set<BusinessPerformanceDimension>()
     next.forEach((dimension, position) => {
@@ -456,7 +570,17 @@ export function PerformanceManager({
     })
     setSelectedDimensions(next)
     setSelectedDimensionValues([[], [], []])
+    setCollapsedMultiGroups(new Set())
     navigate(buildUrl({ dimensions: next }))
+  }
+
+  function toggleMultiGroup(key: string) {
+    setCollapsedMultiGroups((current) => {
+      const next = new Set(current)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
   }
 
   const multiDimensionOptions = useMemo(() => {
@@ -479,6 +603,92 @@ export function PerformanceManager({
       })
     })
   }, [multiDimensionRows, selectedDimensionValues])
+
+  // 树形汇总：第一层维度做分组行，第二层维度做分组内的明细行，第三层维度做列。
+  // 每个分组末尾给「汇总」行，表尾给「总计」；顺序按当前指标降序，切换汇率后重新计算。
+  const multiTree = useMemo<MultiTree>(() => {
+    const hasRows = Boolean(multiDimensions[1])
+    const hasColumns = Boolean(multiDimensions[2])
+    const groupIndex = new Map<
+      string,
+      { group: MultiTreeGroup; rows: Map<string, MultiTreeRow> }
+    >()
+    const columnIndex = new Map<string, MultiTreeColumn>()
+    const grand = emptyMultiAgg()
+
+    for (const row of filteredMultiDimensionRows) {
+      const groupValue = multiDimensionValue(row, 0)
+      if (!groupValue) continue
+      const rowValue = hasRows ? multiDimensionValue(row, 1) : null
+      const columnValue = hasColumns ? multiDimensionValue(row, 2) : null
+      const rowKey = rowValue?.value ?? ''
+      const columnKey = columnValue?.value ?? ''
+
+      let entry = groupIndex.get(groupValue.value)
+      if (!entry) {
+        entry = {
+          group: {
+            key: groupValue.value,
+            label: groupValue.label,
+            agg: emptyMultiAgg(),
+            rows: [],
+            cells: new Map(),
+          },
+          rows: new Map(),
+        }
+        groupIndex.set(groupValue.value, entry)
+      }
+      let child = entry.rows.get(rowKey)
+      if (!child) {
+        child = {
+          key: rowKey,
+          label: rowValue?.label ?? groupValue.label,
+          agg: emptyMultiAgg(),
+          cells: new Map(),
+        }
+        entry.rows.set(rowKey, child)
+        entry.group.rows.push(child)
+      }
+
+      addMultiAgg(entry.group.agg, row)
+      addMultiAgg(child.agg, row)
+      addMultiAgg(grand, row)
+
+      if (hasColumns) {
+        let column = columnIndex.get(columnKey)
+        if (!column) {
+          column = { key: columnKey, label: columnValue?.label ?? '—', agg: emptyMultiAgg() }
+          columnIndex.set(columnKey, column)
+        }
+        addMultiAgg(column.agg, row)
+
+        let groupCell = entry.group.cells.get(columnKey)
+        if (!groupCell) {
+          groupCell = emptyMultiAgg()
+          entry.group.cells.set(columnKey, groupCell)
+        }
+        addMultiAgg(groupCell, row)
+
+        let childCell = child.cells.get(columnKey)
+        if (!childCell) {
+          childCell = emptyMultiAgg()
+          child.cells.set(columnKey, childCell)
+        }
+        addMultiAgg(childCell, row)
+      }
+    }
+
+    const score = (agg: MultiAgg) => multiMetricScore(agg, multiMetric, rate)
+    const groups = [...groupIndex.values()]
+      .map(({ group }) => ({
+        ...group,
+        rows: [...group.rows].sort((a, b) => score(b.agg) - score(a.agg)),
+      }))
+      .sort((a, b) => score(b.agg) - score(a.agg))
+    const columns = [...columnIndex.values()].sort((a, b) => score(b.agg) - score(a.agg))
+
+    return { groups, columns, grand, hasRows, hasColumns }
+  }, [filteredMultiDimensionRows, multiDimensions, multiMetric, rate])
 
   const consolidatedOrderTotal = rate
     ? summary.order_total_cny_native + summary.order_total_usd * rate
@@ -733,12 +943,31 @@ export function PerformanceManager({
       )
       return values
     })
+    const exportTotals = filteredMultiDimensionRows.reduce(
+      (acc, row) => {
+        acc.orders += Number(row.order_count)
+        acc.qty += Number(row.sales_quantity)
+        acc.cny += Number(row.sales_amount_cny)
+        acc.usd += Number(row.sales_amount_usd)
+        return acc
+      },
+      { orders: 0, qty: 0, cny: 0, usd: 0 },
+    )
+    const totalRow: Array<string | number | null> = [
+      '合计',
+      ...Array(Math.max(0, multiDimensionLabels.length - 1)).fill(''),
+      exportTotals.orders,
+      roundWhole(exportTotals.qty),
+      roundWhole(exportTotals.cny),
+      roundWhole(exportTotals.usd),
+    ]
     downloadTableExport(
       {
         fileName: fileNameFor(`多维销售总览_${multiDimensionLabels.join('-')}`),
         sheetName: '多维销售总览',
         columns,
         rows,
+        totalRow,
       },
       'multi',
     )
@@ -1221,7 +1450,7 @@ export function PerformanceManager({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="font-semibold">多维销售总览</h2>
-            <p className="text-sm text-muted-foreground">按最多三层维度交叉汇总销售产品行，沿用上方筛选条件。</p>
+            <p className="text-sm text-muted-foreground">第一层维度分组、第二层维度做明细行、第三层维度做列，分组可折叠并带汇总行；金额按页面汇率折合，未填汇率时分别显示 CNY 与 USD；沿用上方筛选条件。</p>
           </div>
           <Button
             variant="outline"
@@ -1234,11 +1463,12 @@ export function PerformanceManager({
           </Button>
         </div>
         <div className="grid gap-3 md:grid-cols-3">
-          {(['第一层维度', '第二层维度', '第三层维度'] as const).map((label, index) => (
+          {(['第一层维度（行）', '第二层维度（子行）', '第三层维度（列）'] as const).map((label, index) => (
             <div key={label} className="space-y-1.5">
               <label className="text-xs font-medium text-muted-foreground">{label}</label>
               <Select
                 value={selectedDimensions[index] ?? 'none'}
+                disabled={index === 2 && !selectedDimensions[1]}
                 onValueChange={(value) => updateDimension(
                   index as 0 | 1 | 2,
                   value === 'none' ? null : value as BusinessPerformanceDimension,
@@ -1261,54 +1491,293 @@ export function PerformanceManager({
             </div>
           ))}
         </div>
-        <div className="overflow-x-auto rounded-md border">
-          <Table className="min-w-[900px]">
-            <TableHeader>
-              <TableRow>
-                {multiDimensionLabels.map((label, index) => (
-                  <TableHead key={label} className="min-w-44">
-                    <MultiSelect
-                      options={multiDimensionOptions[index]}
-                      value={selectedDimensionValues[index]}
-                      onChange={(value) => {
-                        setSelectedDimensionValues((current) => {
-                          const next = [...current] as [string[], string[], string[]]
-                          next[index] = value
-                          return next
-                        })
-                      }}
-                      placeholder={`全部${label}`}
-                      className="h-8 bg-background px-2 text-xs"
-                    />
-                  </TableHead>
-                ))}
-                <TableHead className="text-right">订单数</TableHead>
-                <TableHead className="text-right">销售数量</TableHead>
-                <TableHead className="text-right">产品销售额（不含运费，CNY）</TableHead>
-                <TableHead className="text-right">产品销售额（不含运费，USD）</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filteredMultiDimensionRows.map((row) => (
-                <TableRow key={[row.dimension_1_key, row.dimension_2_key, row.dimension_3_key].join('|')}>
-                  <TableCell className="font-medium">{row.dimension_1_label}</TableCell>
-                  {multiDimensions[1] && <TableCell>{row.dimension_2_label}</TableCell>}
-                  {multiDimensions[2] && <TableCell>{row.dimension_3_label}</TableCell>}
-                  <TableCell className="text-right tabular-nums">{row.order_count.toLocaleString()}</TableCell>
-                  <TableCell className="text-right tabular-nums">{formatQuantityWhole(row.sales_quantity)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{formatCnyWhole(row.sales_amount_cny)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{formatUsdWhole(row.sales_amount_usd)}</TableCell>
-                </TableRow>
-              ))}
-              {filteredMultiDimensionRows.length === 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {multiDimensions.map((dimension, index) => {
+              if (!dimension) return null
+              const label = DIMENSION_OPTIONS.find((option) => option.value === dimension)?.label ?? dimension
+              return (
+                <MultiSelect
+                  key={`${index}-${dimension}`}
+                  options={multiDimensionOptions[index]}
+                  value={selectedDimensionValues[index]}
+                  onChange={(value) => {
+                    setSelectedDimensionValues((current) => {
+                      const next = [...current] as [string[], string[], string[]]
+                      next[index] = value
+                      return next
+                    })
+                  }}
+                  placeholder={`全部${label}`}
+                  className="h-8 w-44 bg-background px-2 text-xs"
+                />
+              )
+            })}
+          </div>
+          {(multiDimensions[1] || multiDimensions[2]) && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-muted-foreground">{multiDimensionLabels.join(' × ')}</span>
+              {multiDimensions[2] && (
+                <div className="inline-flex overflow-hidden rounded-md border">
+                  {(['amount', 'orders', 'qty'] as const).map((metric) => (
+                    <Button
+                      key={metric}
+                      type="button"
+                      size="sm"
+                      variant={multiMetric === metric ? 'default' : 'ghost'}
+                      className="h-8 rounded-none px-3 text-xs"
+                      onClick={() => setMultiMetric(metric)}
+                    >
+                      {MULTI_METRIC_LABELS[metric]}
+                    </Button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+        <div className="overflow-hidden rounded-md border">
+          {multiTree.hasColumns ? (
+            <Table className="min-w-[900px]" containerClassName="max-h-[560px]">
+              <TableHeader>
                 <TableRow>
-                  <TableCell colSpan={multiDimensionLabels.length + 4} className="py-12 text-center text-muted-foreground">
-                    暂无符合筛选条件的数据
+                  <TableHead className="sticky left-0 top-0 z-30 min-w-40 bg-background">
+                    {multiDimensionLabels[0]}
+                    {multiTree.hasRows ? ` / ${multiDimensionLabels[1]}` : ''}
+                  </TableHead>
+                  {multiTree.columns.map((column) => (
+                    <TableHead
+                      key={column.key}
+                      className="sticky top-0 z-20 whitespace-nowrap bg-background text-right"
+                    >
+                      {column.label}
+                    </TableHead>
+                  ))}
+                  <TableHead className="sticky top-0 z-20 bg-background text-right">合计</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {multiTree.groups.map((group) => {
+                  const collapsed = collapsedMultiGroups.has(group.key)
+                  return (
+                    <Fragment key={group.key}>
+                      {multiTree.hasRows && (
+                        <TableRow
+                          className="cursor-pointer bg-muted/40 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                          title={collapsed ? '展开' : '折叠'}
+                          tabIndex={0}
+                          aria-expanded={!collapsed}
+                          onClick={() => toggleMultiGroup(group.key)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault()
+                              toggleMultiGroup(group.key)
+                            }
+                          }}
+                        >
+                          <TableCell className="sticky left-0 z-10 bg-muted/40 font-medium">
+                            <span className="inline-flex items-center gap-1">
+                              {collapsed ? (
+                                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                              ) : (
+                                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                              )}
+                              {group.label}
+                              <span className="ml-1 text-xs font-normal text-muted-foreground">
+                                {wholeNumberFormat.format(group.agg.orders)} 单
+                              </span>
+                            </span>
+                          </TableCell>
+                          <TableCell colSpan={multiTree.columns.length + 1} className="bg-muted/40" />
+                        </TableRow>
+                      )}
+                      {(!multiTree.hasRows || !collapsed) &&
+                        group.rows.map((row) => (
+                          <TableRow key={row.key}>
+                            <TableCell
+                              className={cn(
+                                'sticky left-0 z-10 bg-background font-normal',
+                                multiTree.hasRows && 'pl-8',
+                              )}
+                            >
+                              <div className="truncate">{row.label}</div>
+                            </TableCell>
+                            {multiTree.columns.map((column) => (
+                              <TableCell key={column.key} className="text-right align-middle">
+                                <MultiMetricValue
+                                  cell={row.cells.get(column.key) ?? EMPTY_MULTI_AGG}
+                                  metric={multiMetric}
+                                  rate={rate}
+                                />
+                              </TableCell>
+                            ))}
+                            <TableCell className="text-right align-middle font-medium">
+                              <MultiMetricValue cell={row.agg} metric={multiMetric} rate={rate} />
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      {multiTree.hasRows && (
+                        <TableRow className="bg-muted/20">
+                          <TableCell className="sticky left-0 z-10 bg-muted/20 pl-4 text-xs font-medium text-muted-foreground">
+                            {group.label} 汇总
+                          </TableCell>
+                          {multiTree.columns.map((column) => (
+                            <TableCell key={column.key} className="text-right align-middle font-medium">
+                              <MultiMetricValue
+                                cell={group.cells.get(column.key) ?? EMPTY_MULTI_AGG}
+                                metric={multiMetric}
+                                rate={rate}
+                              />
+                            </TableCell>
+                          ))}
+                          <TableCell className="text-right align-middle font-semibold">
+                            <MultiMetricValue cell={group.agg} metric={multiMetric} rate={rate} />
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </Fragment>
+                  )
+                })}
+                {multiTree.groups.length === 0 && (
+                  <TableRow>
+                    <TableCell
+                      colSpan={multiTree.columns.length + 2}
+                      className="py-12 text-center text-muted-foreground"
+                    >
+                      暂无符合筛选条件的数据
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+              <TableFooter>
+                <TableRow>
+                  <TableCell className="sticky bottom-0 left-0 z-20 bg-muted font-medium">总计</TableCell>
+                  {multiTree.columns.map((column) => (
+                    <TableCell key={column.key} className="sticky bottom-0 z-10 bg-muted text-right font-medium">
+                      <MultiMetricValue cell={column.agg} metric={multiMetric} rate={rate} />
+                    </TableCell>
+                  ))}
+                  <TableCell className="sticky bottom-0 z-10 bg-muted text-right font-semibold">
+                    <MultiMetricValue cell={multiTree.grand} metric={multiMetric} rate={rate} />
                   </TableCell>
                 </TableRow>
-              )}
-            </TableBody>
-          </Table>
+              </TableFooter>
+            </Table>
+          ) : (
+            <Table className="min-w-[760px]" containerClassName="max-h-[560px]">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="sticky left-0 top-0 z-30 min-w-40 bg-background">
+                    {multiDimensionLabels[0]}
+                    {multiTree.hasRows ? ` / ${multiDimensionLabels[1]}` : ''}
+                  </TableHead>
+                  <TableHead className="sticky top-0 z-20 bg-background text-right">
+                    销售额{rate ? '（折合 CNY）' : '（CNY / USD）'}
+                  </TableHead>
+                  <TableHead className="sticky top-0 z-20 bg-background text-right">订单数</TableHead>
+                  <TableHead className="sticky top-0 z-20 bg-background text-right">销售数量</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {multiTree.groups.map((group) => {
+                  const collapsed = collapsedMultiGroups.has(group.key)
+                  return (
+                    <Fragment key={group.key}>
+                      {multiTree.hasRows && (
+                        <TableRow
+                          className="cursor-pointer bg-muted/40 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                          title={collapsed ? '展开' : '折叠'}
+                          tabIndex={0}
+                          aria-expanded={!collapsed}
+                          onClick={() => toggleMultiGroup(group.key)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault()
+                              toggleMultiGroup(group.key)
+                            }
+                          }}
+                        >
+                          <TableCell className="sticky left-0 z-10 bg-muted/40 font-medium">
+                            <span className="inline-flex items-center gap-1">
+                              {collapsed ? (
+                                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                              ) : (
+                                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                              )}
+                              {group.label}
+                              <span className="ml-1 text-xs font-normal text-muted-foreground">
+                                {wholeNumberFormat.format(group.agg.orders)} 单
+                              </span>
+                            </span>
+                          </TableCell>
+                          <TableCell colSpan={3} className="bg-muted/40" />
+                        </TableRow>
+                      )}
+                      {(!multiTree.hasRows || !collapsed) &&
+                        group.rows.map((row) => (
+                          <TableRow key={row.key}>
+                            <TableCell
+                              className={cn(
+                                'sticky left-0 z-10 bg-background font-normal',
+                                multiTree.hasRows && 'pl-8',
+                              )}
+                            >
+                              <div className="truncate">{row.label}</div>
+                            </TableCell>
+                            <TableCell className="text-right align-middle">
+                              <MultiMetricValue cell={row.agg} metric="amount" rate={rate} />
+                            </TableCell>
+                            <TableCell className="text-right align-middle tabular-nums">
+                              {row.agg.orders > 0 ? wholeNumberFormat.format(row.agg.orders) : '—'}
+                            </TableCell>
+                            <TableCell className="text-right align-middle tabular-nums">
+                              {row.agg.qty > 0 ? formatQuantityWhole(row.agg.qty) : '—'}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      {multiTree.hasRows && (
+                        <TableRow className="bg-muted/20 font-medium">
+                          <TableCell className="sticky left-0 z-10 bg-muted/20 pl-4 text-xs font-medium text-muted-foreground">
+                            {group.label} 汇总
+                          </TableCell>
+                          <TableCell className="text-right align-middle">
+                            <MultiMetricValue cell={group.agg} metric="amount" rate={rate} />
+                          </TableCell>
+                          <TableCell className="text-right align-middle tabular-nums">
+                            {wholeNumberFormat.format(group.agg.orders)}
+                          </TableCell>
+                          <TableCell className="text-right align-middle tabular-nums">
+                            {formatQuantityWhole(group.agg.qty)}
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </Fragment>
+                  )
+                })}
+                {multiTree.groups.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={4} className="py-12 text-center text-muted-foreground">
+                      暂无符合筛选条件的数据
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+              <TableFooter>
+                <TableRow>
+                  <TableCell className="sticky bottom-0 left-0 z-20 bg-muted font-medium">总计</TableCell>
+                  <TableCell className="sticky bottom-0 z-10 bg-muted text-right font-medium">
+                    <MultiMetricValue cell={multiTree.grand} metric="amount" rate={rate} />
+                  </TableCell>
+                  <TableCell className="sticky bottom-0 z-10 bg-muted text-right font-medium tabular-nums">
+                    {wholeNumberFormat.format(multiTree.grand.orders)}
+                  </TableCell>
+                  <TableCell className="sticky bottom-0 z-10 bg-muted text-right font-medium tabular-nums">
+                    {formatQuantityWhole(multiTree.grand.qty)}
+                  </TableCell>
+                </TableRow>
+              </TableFooter>
+            </Table>
+          )}
         </div>
       </div>
 

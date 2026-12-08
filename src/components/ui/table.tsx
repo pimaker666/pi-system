@@ -45,6 +45,14 @@ const TableRow = React.forwardRef<
 ))
 TableRow.displayName = 'TableRow'
 
+const TableFooter = React.forwardRef<
+  HTMLTableSectionElement,
+  React.HTMLAttributes<HTMLTableSectionElement>
+>(({ className, ...props }, ref) => (
+  <tfoot ref={ref} className={cn('bg-muted/50 font-medium', className)} {...props} />
+))
+TableFooter.displayName = 'TableFooter'
+
 const TableHead = React.forwardRef<
   HTMLTableCellElement,
   React.ThHTMLAttributes<HTMLTableCellElement>
@@ -68,4 +76,4 @@ const TableCell = React.forwardRef<
 ))
 TableCell.displayName = 'TableCell'
 
-export { Table, TableHeader, TableBody, TableRow, TableHead, TableCell }
+export { Table, TableHeader, TableBody, TableFooter, TableRow, TableHead, TableCell }
