@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
-import { CheckCircle2, Download, Pencil, Plus, RotateCcw, Save, Settings2, Trash2, XCircle } from 'lucide-react'
+import { CheckCircle2, Download, Plus, RotateCcw, Save, Settings2, Trash2, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   AlertDialog,
@@ -75,15 +75,6 @@ interface RuleDraft {
   product_commission_rate: string
   rate_mode: OperatorRateMode
 }
-
-interface OverrideDraft {
-  rate: string
-  share: string
-  amount: string
-  note: string
-}
-
-const EMPTY_OVERRIDE_DRAFT: OverrideDraft = { rate: '', share: '', amount: '', note: '' }
 
 function toDraft(rules: OperatorRuleInput[]): RuleDraft[] {
   return rules.map((rule) => ({
@@ -161,6 +152,169 @@ function overrideSummary(row: OperatorCommissionRow) {
   }
   const summary = parts.length > 0 ? parts.join(' · ') : '手动调整'
   return row.override_note ? `${summary}；备注：${row.override_note}` : summary
+}
+
+type InlineOverrideField = 'rate' | 'share' | 'amount'
+
+const INLINE_FIELD_LABELS: Record<InlineOverrideField, string> = {
+  rate: '提点',
+  share: '份额',
+  amount: '提成金额',
+}
+
+const INLINE_SAVED_MESSAGES: Record<InlineOverrideField, string> = {
+  rate: '运营提点已保存',
+  share: '运营份额已保存',
+  amount: '运营提成金额已保存',
+}
+
+const INLINE_RESET_MESSAGES: Record<InlineOverrideField, string> = {
+  rate: '已恢复规则提点',
+  share: '已恢复规则份额',
+  amount: '已恢复按公式计算',
+}
+
+/**
+ * 表格内直接编辑：提点、份额、提成金额各一个输入框，回车或点保存生效。
+ * 留空保存即清除该字段的手动值；三个字段都为空时由服务端删除整条调整。
+ */
+function OperatorInlineOverride({
+  row,
+  field,
+}: {
+  row: OperatorCommissionRow
+  field: InlineOverrideField
+}) {
+  const router = useRouter()
+  const [pending, startTransition] = useTransition()
+  const overrideValue =
+    field === 'rate'
+      ? row.override_product_commission_rate
+      : field === 'share'
+        ? row.override_share_percent
+        : row.override_commission_amount
+  const initialValue = overrideValue == null ? '' : String(overrideValue)
+  const [draft, setDraft] = useState(initialValue)
+  const normalized = draft.trim()
+  const unchanged = normalized === initialValue
+
+  const effectiveValue =
+    field === 'rate'
+      ? row.product_commission_rate
+      : field === 'share'
+        ? row.share_percent
+        : row.auto_commission_amount
+
+  const hint =
+    field === 'rate'
+      ? overrideValue != null
+        ? '手动提点'
+        : row.rate_mode === 'rules'
+          ? (row.commission_rule_name ?? '规则未命中（0%）')
+          : '固定点数'
+      : field === 'share'
+        ? overrideValue != null
+          ? '手动份额'
+          : row.has_assignment
+            ? '订单指定份额'
+            : '规则份额'
+        : overrideValue != null
+          ? '本单合计 · 手动金额'
+          : '本单合计 · 按公式'
+
+  function save() {
+    let nextValue: number | null = null
+    if (normalized !== '') {
+      nextValue = Number(normalized)
+      if (!Number.isFinite(nextValue)) {
+        toast.error(`${INLINE_FIELD_LABELS[field]}必须是数字`)
+        return
+      }
+      if (field === 'rate' && (nextValue < 0 || nextValue > 100)) {
+        toast.error('提点必须是 0~100 的数字')
+        return
+      }
+      if (field === 'share' && (nextValue <= 0 || nextValue > 100)) {
+        toast.error('份额必须大于 0 且不超过 100')
+        return
+      }
+      if (field === 'amount' && nextValue < 0) {
+        toast.error('提成金额必须是大于等于 0 的数字')
+        return
+      }
+    }
+    const reset = nextValue == null
+    startTransition(async () => {
+      const result = await saveOperatorCommissionOverride({
+        business_order_id: row.order_id,
+        operator_id: row.operator_id,
+        product_commission_rate:
+          field === 'rate' ? nextValue : row.override_product_commission_rate,
+        share_percent: field === 'share' ? nextValue : row.override_share_percent,
+        commission_amount: field === 'amount' ? nextValue : row.override_commission_amount,
+        note: row.override_note,
+      })
+      if (!result.ok) {
+        const firstFieldError = Object.values(result.fieldErrors ?? {}).flat()[0]
+        toast.error(firstFieldError ?? result.error ?? '保存失败')
+        return
+      }
+      toast.success(reset ? INLINE_RESET_MESSAGES[field] : INLINE_SAVED_MESSAGES[field])
+      router.refresh()
+    })
+  }
+
+  return (
+    <div className="w-full min-w-0 leading-tight">
+      <div className="flex items-center justify-end gap-1">
+        <div className={cn('relative min-w-0', field === 'amount' ? 'w-28' : 'w-16')}>
+          <Input
+            type="number"
+            min={0}
+            max={field === 'amount' ? undefined : 100}
+            step="0.0001"
+            disabled={pending}
+            value={draft}
+            placeholder={String(effectiveValue)}
+            title={`当前 ${field === 'amount' ? money(effectiveValue, row.currency) : `${effectiveValue}%`}（${hint}）；留空保存恢复自动值`}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !pending && !unchanged) {
+                event.preventDefault()
+                save()
+              }
+            }}
+            className={cn('h-7 w-full px-1 text-xs', field === 'amount' ? 'pr-9' : 'pr-5')}
+            aria-label={`手动调整订单 ${row.order_number || row.order_id} 的运营${INLINE_FIELD_LABELS[field]}`}
+          />
+          <span className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground">
+            {field === 'amount' ? row.currency : '%'}
+          </span>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          className="h-7 w-7 shrink-0"
+          disabled={pending || unchanged}
+          onClick={save}
+          title="保存；留空则恢复自动值"
+          aria-label={`保存订单 ${row.order_number || row.order_id} 的运营${INLINE_FIELD_LABELS[field]}`}
+        >
+          <Save className="h-3.5 w-3.5" />
+        </Button>
+      </div>
+      <div
+        className={cn(
+          'mt-0.5 truncate text-[10px]',
+          overrideValue != null ? 'text-amber-600' : 'text-muted-foreground',
+        )}
+        title={hint}
+      >
+        {hint}
+      </div>
+    </div>
+  )
 }
 
 interface OperatorTotals {
@@ -403,9 +557,6 @@ export function OperatorCommissionManager({
   const [rulesRows, setRulesRows] = useState<RuleDraft[]>([])
   const [assignmentTarget, setAssignmentTarget] = useState<OperatorCommissionRow | null>(null)
   const [assignmentRows, setAssignmentRows] = useState<RuleDraft[]>([])
-  const [overrideTarget, setOverrideTarget] = useState<OperatorCommissionRow | null>(null)
-  const [overrideDraft, setOverrideDraft] = useState<OverrideDraft>(EMPTY_OVERRIDE_DRAFT)
-  const [overridePending, startOverrideTransition] = useTransition()
   const [exportingMode, setExportingMode] = useState<OperatorCommissionExportMode | null>(null)
 
   const keyOf = (row: OperatorCommissionRow) => `${row.order_id}\u0000${row.operator_id}`
@@ -456,7 +607,8 @@ export function OperatorCommissionManager({
   const canAssignOrders =
     !readOnly && (canManageClearance || actorRole === 'sales' || actorRole === 'supervisor')
   const isSalespersonView = actorRole === 'sales' || actorRole === 'supervisor'
-  const showActionColumn = !readOnly && (canAssignOrders || canEditCommission)
+  // 调整提成已改为表内直接编辑，操作列只在需要「指定运营」时出现。
+  const showActionColumn = !readOnly && canAssignOrders
   const [visibleColumns, setVisibleColumns] = useState<Set<OptionalOperatorColumn>>(new Set())
   const tableColumnCount =
     15 + (readOnly ? 0 : 1) + (showActionColumn ? 1 : 0) + visibleColumns.size
@@ -598,79 +750,6 @@ export function OperatorCommissionManager({
       toast.success(clear ? '已清除订单指定，恢复店铺规则' : '订单运营已指定')
       setAssignmentTarget(null)
       setSelected(new Set())
-      router.refresh()
-    })
-  }
-
-  function openOverrideDialog(row: OperatorCommissionRow) {
-    setOverrideTarget(row)
-    setOverrideDraft({
-      rate:
-        row.override_product_commission_rate == null
-          ? ''
-          : String(row.override_product_commission_rate),
-      share:
-        row.override_share_percent == null ? '' : String(row.override_share_percent),
-      amount:
-        row.override_commission_amount == null ? '' : String(row.override_commission_amount),
-      note: row.override_note ?? '',
-    })
-  }
-
-  function saveOverride(reset: boolean) {
-    if (!overrideTarget) return
-    let rate: number | null = null
-    let share: number | null = null
-    let amount: number | null = null
-    if (!reset) {
-      const rateText = overrideDraft.rate.trim()
-      const shareText = overrideDraft.share.trim()
-      const amountText = overrideDraft.amount.trim()
-      if (rateText !== '') {
-        rate = Number(rateText)
-        if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
-          toast.error('提点必须是 0~100 的数字')
-          return
-        }
-      }
-      if (shareText !== '') {
-        share = Number(shareText)
-        if (!Number.isFinite(share) || share <= 0 || share > 100) {
-          toast.error('份额必须大于 0 且不超过 100')
-          return
-        }
-      }
-      if (amountText !== '') {
-        amount = Number(amountText)
-        if (!Number.isFinite(amount) || amount < 0) {
-          toast.error('提成金额必须是大于等于 0 的数字')
-          return
-        }
-      }
-      if (rate == null && share == null && amount == null) {
-        toast.error('请至少填写提点、份额或提成金额；如需取消手动调整请点「恢复自动计算」')
-        return
-      }
-    }
-    const note = reset ? null : overrideDraft.note.trim() || null
-    const target = overrideTarget
-    startOverrideTransition(async () => {
-      const result = await saveOperatorCommissionOverride({
-        business_order_id: target.order_id,
-        operator_id: target.operator_id,
-        product_commission_rate: rate,
-        share_percent: share,
-        commission_amount: amount,
-        note,
-      })
-      if (!result.ok) {
-        const firstFieldError = Object.values(result.fieldErrors ?? {}).flat()[0]
-        toast.error(firstFieldError ?? result.error ?? '保存失败')
-        return
-      }
-      toast.success(reset ? '已恢复自动计算' : '运营提成调整已保存')
-      setOverrideTarget(null)
-      setOverrideDraft(EMPTY_OVERRIDE_DRAFT)
       router.refresh()
     })
   }
@@ -981,7 +1060,7 @@ export function OperatorCommissionManager({
             <CommissionRuleSettings line="operator" rules={commissionRules} tagOptions={tagOptions} />
           )}
           <span className="text-xs text-muted-foreground">
-            运营提成 = 产品实收 × 提点% × 本人份额%；订单指定运营后不再叠加店铺规则。未结清记录可逐行手动调整提点、份额或提成金额，提交结清后锁定。
+            运营提成 = 产品实收 × 提点% × 本人份额%；订单指定运营后不再叠加店铺规则。未结清记录可直接在表格内调整提点、份额或提成金额，留空保存即恢复自动值，提交结清后锁定。
           </span>
         </div>
       )}
@@ -1220,10 +1299,21 @@ export function OperatorCommissionManager({
                               </Badge>
                             ) : null}
                           </TableCell>
-                          <TableCell rowSpan={rowSpan} className="text-right align-middle tabular-nums">
-                            {row.share_percent}%
-                            {row.override_share_percent != null && (
-                              <div className="text-[10px] font-normal text-amber-600">手动</div>
+                          <TableCell rowSpan={rowSpan} className="min-w-[130px] text-right align-middle tabular-nums">
+                            {canEditCommission && commissionEditable ? (
+                              <OperatorInlineOverride row={row} field="share" />
+                            ) : (
+                              <>
+                                {row.share_percent}%
+                                {row.override_share_percent != null && (
+                                  <div className="text-[10px] font-normal text-amber-600">手动</div>
+                                )}
+                                {canEditCommission && !commissionEditable && (
+                                  <div className="text-[10px] font-normal text-muted-foreground" title="已提交或已确认结清，需先撤回结清后才能修改">
+                                    已锁定
+                                  </div>
+                                )}
+                              </>
                             )}
                           </TableCell>
                         </>
@@ -1260,25 +1350,36 @@ export function OperatorCommissionManager({
                               </Badge>
                             )}
                           </TableCell>
-                          <TableCell rowSpan={rowSpan} className="text-right align-middle tabular-nums">
-                            {row.product_commission_rate}%
-                            {row.override_product_commission_rate != null ? (
-                              <div className="text-[10px] font-normal text-amber-600">手动提点</div>
-                            ) : row.rate_mode === 'rules' ? (
-                              <div className="text-[10px] font-normal text-muted-foreground">
-                                {row.commission_rule_name ?? '规则未命中（0%）'}
-                              </div>
-                            ) : null}
+                          <TableCell rowSpan={rowSpan} className="min-w-[130px] text-right align-middle tabular-nums">
+                            {canEditCommission && commissionEditable ? (
+                              <OperatorInlineOverride row={row} field="rate" />
+                            ) : (
+                              <>
+                                {row.product_commission_rate}%
+                                {row.override_product_commission_rate != null ? (
+                                  <div className="text-[10px] font-normal text-amber-600">手动提点</div>
+                                ) : row.rate_mode === 'rules' ? (
+                                  <div className="text-[10px] font-normal text-muted-foreground">
+                                    {row.commission_rule_name ?? '规则未命中（0%）'}
+                                  </div>
+                                ) : null}
+                              </>
+                            )}
                           </TableCell>
                         </>
                       )}
-                      <TableCell className="text-right align-top font-medium tabular-nums">
-                        {product ? money(product.commission_amount, row.currency) : '—'}
-                        {isFirst && row.override_commission_amount != null && (
-                          <div className="text-[10px] font-normal text-amber-600">
-                            手动金额 {money(row.override_commission_amount, row.currency)}
-                          </div>
-                        )}
+                      <TableCell className="min-w-[150px] text-right align-top font-medium tabular-nums">
+                        <div>{product ? money(product.commission_amount, row.currency) : '—'}</div>
+                        {isFirst &&
+                          (canEditCommission && commissionEditable ? (
+                            <div className="mt-1">
+                              <OperatorInlineOverride row={row} field="amount" />
+                            </div>
+                          ) : row.override_commission_amount != null ? (
+                            <div className="text-[10px] font-normal text-amber-600">
+                              手动金额 {money(row.override_commission_amount, row.currency)}
+                            </div>
+                          ) : null)}
                       </TableCell>
                       {isFirst && (
                         <>
@@ -1293,30 +1394,6 @@ export function OperatorCommissionManager({
                           {showActionColumn && (
                             <TableCell rowSpan={rowSpan} className="align-middle">
                               <div className="flex flex-wrap gap-1.5">
-                                {canEditCommission &&
-                                  (commissionEditable ? (
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant="outline"
-                                      className="whitespace-nowrap"
-                                      onClick={() => openOverrideDialog(row)}
-                                    >
-                                      <Pencil className="mr-1 h-3.5 w-3.5" />
-                                      调整提成
-                                    </Button>
-                                  ) : (
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant="outline"
-                                      className="whitespace-nowrap"
-                                      disabled
-                                      title="已提交或已确认结清，需先撤回结清后才能修改"
-                                    >
-                                      已锁定
-                                    </Button>
-                                  ))}
                                 {canAssignOrders && (
                                   <Button
                                     type="button"
@@ -1577,132 +1654,6 @@ export function OperatorCommissionManager({
             <Button type="button" disabled={pending || !rulesShopId} onClick={saveRules}>
               <Save className="mr-1.5 h-4 w-4" />
               保存规则
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        open={overrideTarget !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            setOverrideTarget(null)
-            setOverrideDraft(EMPTY_OVERRIDE_DRAFT)
-          }
-        }}
-      >
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>
-              手动调整运营提成
-              {overrideTarget?.order_number ? ` · ${overrideTarget.order_number}` : ''}
-            </DialogTitle>
-          </DialogHeader>
-          {overrideTarget && (
-            <div className="space-y-3">
-              <div className="space-y-1 rounded-md bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
-                <div>
-                  运营：{overrideTarget.operator_name}；币种：{overrideTarget.currency}
-                </div>
-                <div>
-                  归属：{overrideTarget.has_assignment ? '订单指定' : '店铺规则'}；原提点{' '}
-                  {overrideTarget.base_product_commission_rate}%；原份额{' '}
-                  {overrideTarget.base_share_percent}%
-                </div>
-                <div>
-                  按提点 × 份额公式计算：
-                  {money(overrideTarget.auto_commission_amount, overrideTarget.currency)}
-                </div>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="space-y-1 text-xs font-medium">
-                  提点%
-                  <Input
-                    type="number"
-                    min={0}
-                    max={100}
-                    step="0.0001"
-                    disabled={overridePending}
-                    value={overrideDraft.rate}
-                    placeholder={`沿用 ${overrideTarget.base_product_commission_rate}%`}
-                    onChange={(event) =>
-                      setOverrideDraft((current) => ({ ...current, rate: event.target.value }))
-                    }
-                  />
-                </label>
-                <label className="space-y-1 text-xs font-medium">
-                  份额%
-                  <Input
-                    type="number"
-                    min={0}
-                    max={100}
-                    step="0.0001"
-                    disabled={overridePending}
-                    value={overrideDraft.share}
-                    placeholder={`沿用 ${overrideTarget.base_share_percent}%`}
-                    onChange={(event) =>
-                      setOverrideDraft((current) => ({ ...current, share: event.target.value }))
-                    }
-                  />
-                </label>
-              </div>
-              <label className="block space-y-1 text-xs font-medium">
-                提成金额（{overrideTarget.currency}，原币）
-                <Input
-                  type="number"
-                  min={0}
-                  step="0.0001"
-                  disabled={overridePending}
-                  value={overrideDraft.amount}
-                  placeholder={`按公式 ${money(overrideTarget.auto_commission_amount, overrideTarget.currency)}`}
-                  onChange={(event) =>
-                    setOverrideDraft((current) => ({ ...current, amount: event.target.value }))
-                  }
-                />
-              </label>
-              <label className="block space-y-1 text-xs font-medium">
-                备注（可选）
-                <Textarea
-                  rows={2}
-                  maxLength={200}
-                  disabled={overridePending}
-                  value={overrideDraft.note}
-                  placeholder="例如：本月特殊结算、补发上月差额"
-                  onChange={(event) =>
-                    setOverrideDraft((current) => ({ ...current, note: event.target.value }))
-                  }
-                />
-              </label>
-              <p className="text-xs leading-5 text-muted-foreground">
-                提点、份额留空则沿用归属规则；提成金额留空则按提点 × 份额公式计算。填写提成金额后以金额为准，产品行按公式比例拆分展示。
-              </p>
-            </div>
-          )}
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={overridePending}
-              onClick={() => {
-                setOverrideTarget(null)
-                setOverrideDraft(EMPTY_OVERRIDE_DRAFT)
-              }}
-            >
-              取消
-            </Button>
-            {overrideTarget?.has_manual_override && (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={overridePending}
-                onClick={() => saveOverride(true)}
-              >
-                恢复自动计算
-              </Button>
-            )}
-            <Button type="button" disabled={overridePending} onClick={() => saveOverride(false)}>
-              <Save className="mr-1.5 h-4 w-4" />
-              保存调整
             </Button>
           </DialogFooter>
         </DialogContent>
