@@ -30,6 +30,8 @@ interface CustomerComboboxProps {
   onChange: (customer: Customer | null) => void
   allowCreate?: boolean
   allowClear?: boolean
+  /** 当前账号 ID：该账号负责（customers.created_by）的客户置顶并单独分组。 */
+  preferredOwnerId?: string | null
 }
 
 export function CustomerCombobox({
@@ -39,6 +41,7 @@ export function CustomerCombobox({
   onChange,
   allowCreate = true,
   allowClear = false,
+  preferredOwnerId = null,
 }: CustomerComboboxProps) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -48,9 +51,55 @@ export function CustomerCombobox({
   useEffect(() => setLocalCustomers(customers), [customers])
 
   const sorted = useMemo(
-    () => [...localCustomers].sort((a, b) => a.name.localeCompare(b.name)),
-    [localCustomers],
+    () =>
+      [...localCustomers].sort((a, b) => {
+        if (preferredOwnerId) {
+          const aOwn = a.created_by === preferredOwnerId ? 0 : 1
+          const bOwn = b.created_by === preferredOwnerId ? 0 : 1
+          if (aOwn !== bOwn) return aOwn - bOwn
+        }
+        return a.name.localeCompare(b.name)
+      }),
+    [localCustomers, preferredOwnerId],
   )
+  const ownCustomers = useMemo(
+    () =>
+      preferredOwnerId
+        ? sorted.filter((customer) => customer.created_by === preferredOwnerId)
+        : [],
+    [sorted, preferredOwnerId],
+  )
+  const otherCustomers = useMemo(
+    () =>
+      preferredOwnerId
+        ? sorted.filter((customer) => customer.created_by !== preferredOwnerId)
+        : sorted,
+    [sorted, preferredOwnerId],
+  )
+
+  function renderCustomer(c: Customer) {
+    return (
+      <CommandItem
+        key={c.id}
+        value={`${c.name} ${c.company ?? ''}`}
+        onSelect={() => {
+          onChange(c)
+          setOpen(false)
+        }}
+      >
+        <Check
+          className={cn(
+            'mr-2 h-4 w-4',
+            value?.id === c.id ? 'opacity-100' : 'opacity-0',
+          )}
+        />
+        <span className="truncate">
+          {c.name}
+          {c.company ? ` · ${c.company}` : ''}
+        </span>
+      </CommandItem>
+    )
+  }
 
   return (
     <div className="flex gap-2">
@@ -79,29 +128,20 @@ export function CustomerCombobox({
             <CommandInput placeholder="搜索客户名称/公司…" />
             <CommandList>
               <CommandEmpty>未找到客户</CommandEmpty>
-              <CommandGroup>
-                {sorted.map((c) => (
-                  <CommandItem
-                    key={c.id}
-                    value={`${c.name} ${c.company ?? ''}`}
-                    onSelect={() => {
-                      onChange(c)
-                      setOpen(false)
-                    }}
-                  >
-                    <Check
-                      className={cn(
-                        'mr-2 h-4 w-4',
-                        value?.id === c.id ? 'opacity-100' : 'opacity-0',
-                      )}
-                    />
-                    <span className="truncate">
-                      {c.name}
-                      {c.company ? ` · ${c.company}` : ''}
-                    </span>
-                  </CommandItem>
-                ))}
-              </CommandGroup>
+              {ownCustomers.length > 0 ? (
+                <>
+                  <CommandGroup heading="我的客户">
+                    {ownCustomers.map(renderCustomer)}
+                  </CommandGroup>
+                  {otherCustomers.length > 0 && (
+                    <CommandGroup heading="其他客户">
+                      {otherCustomers.map(renderCustomer)}
+                    </CommandGroup>
+                  )}
+                </>
+              ) : (
+                <CommandGroup>{sorted.map(renderCustomer)}</CommandGroup>
+              )}
             </CommandList>
           </Command>
         </PopoverContent>

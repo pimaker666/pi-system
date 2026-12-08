@@ -883,6 +883,7 @@ export function BusinessDailyOrderTable({
               groups={customerGroups}
               value={customerDraft}
               onChange={setCustomerDraft}
+              preferredOwnerId={actor.id}
               allowCreate
             />
           </div>

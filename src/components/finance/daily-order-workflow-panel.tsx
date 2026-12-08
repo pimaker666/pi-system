@@ -284,6 +284,7 @@ export function DailyOrderWorkflowPanel({
                       groups={groups}
                       value={customerDraft}
                       onChange={setCustomerDraft}
+                      preferredOwnerId={profile.id}
                     />
                   </div>
                   <Button onClick={handleBind} disabled={pending} variant="secondary">
