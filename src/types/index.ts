@@ -300,6 +300,13 @@ export interface SettledOrderRow {
   quantity: number
   unit_cost: number | null
   total_cost: number | null
+  /** 产品实收（订单币种）：USD 订单需按订单汇率折算人民币后才计入汇总。 */
+  product_received_amount: number | null
+  /** 订单级兑人民币汇率；为空表示美元订单尚未维护汇率。 */
+  exchange_rate_to_cny: number | null
+  /** 订单状态与特别关闭时间：特别关闭的订单不允许在汇总页改汇率。 */
+  order_status: string
+  order_closed_at: string | null
   /** 结算归属年月（YYYY-MM）。 */
   period: string
   settled_by_name: string | null

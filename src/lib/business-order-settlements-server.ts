@@ -5,6 +5,7 @@ import {
 } from '@/lib/business-order-financials'
 import { fetchProductFinancialLabelsCached } from '@/lib/business-order-financials-server'
 import { customerNameFromSnapshot } from '@/lib/customer-snapshot'
+import { summarizeSettledOrders, type SettledOrderSummary } from '@/lib/settled-order-summary'
 import { displayProfileName } from '@/lib/utils'
 import type {
   BusinessOrderItemSourceType,
@@ -14,6 +15,14 @@ import type {
 } from '@/types'
 
 const PAGE_SIZE = 1000
+
+const SHIPPING_CATEGORIES: DailyOrderShippingCategory[] = [
+  'stock',
+  'sample',
+  'custom_sample',
+  'custom',
+  'purchase',
+]
 
 interface ProfileSnapshot {
   id: string
@@ -36,12 +45,16 @@ interface SettlementQueryRow {
     product_id: string | null
     source_type: BusinessOrderItemSourceType
     daily_shipping_category: DailyOrderShippingCategory | null
+    product_received_amount: number | string | null
     order: {
       id: string
       order_number: string
       external_order_number: string | null
       order_date: string
       currency: CurrencyCode
+      exchange_rate_to_cny: number | string | null
+      status: string
+      closed_at: string | null
       voided_at: string | null
       shop_name_snapshot: string | null
       shop_group_name_snapshot: string | null
@@ -62,8 +75,10 @@ const SELECT = `
   settled_by_profile:profiles!settled_by(id, chinese_name, full_name, email),
   item:business_order_items!inner(
     id, name_snapshot, sku_snapshot, product_id, source_type, daily_shipping_category,
+    product_received_amount,
     order:business_orders!inner(
-      id, order_number, external_order_number, order_date, currency, voided_at,
+      id, order_number, external_order_number, order_date, currency, exchange_rate_to_cny,
+      status, closed_at, voided_at,
       shop_name_snapshot, shop_group_name_snapshot, customer_snapshot,
       salesperson_name_snapshot, salesperson_display_name_snapshot,
       salesperson:profiles!salesperson_id(id, chinese_name, full_name, email)
@@ -72,28 +87,72 @@ const SELECT = `
 `
 
 export interface SettledOrderFilters {
+  /** 兼容旧链接：单个结算年月。 */
   period: string | null
+  periodFrom: string | null
+  periodTo: string | null
+  shop: string | null
+  salesperson: string | null
+  category: DailyOrderShippingCategory | null
   q: string
+}
+
+function parsePeriod(value: string | string[] | undefined): string | null {
+  return typeof value === 'string' && /^\d{4}-\d{2}$/.test(value) ? value : null
 }
 
 export function parseSettledOrderFilters(
   searchParams: Record<string, string | string[] | undefined>,
 ): SettledOrderFilters {
-  const rawPeriod = searchParams.period
-  const period = typeof rawPeriod === 'string' && /^\d{4}-\d{2}$/.test(rawPeriod) ? rawPeriod : null
+  const period = parsePeriod(searchParams.period)
+  let periodFrom = parsePeriod(searchParams.periodFrom)
+  let periodTo = parsePeriod(searchParams.periodTo)
+  if (period) {
+    periodFrom = period
+    periodTo = period
+  }
+  if (periodFrom && periodTo && periodFrom > periodTo) {
+    ;[periodFrom, periodTo] = [periodTo, periodFrom]
+  }
   const rawQ = searchParams.q
   const q = (typeof rawQ === 'string' ? rawQ : '').trim()
-  return { period, q }
+  const rawShop = searchParams.shop
+  const rawSalesperson = searchParams.salesperson
+  const rawCategory = searchParams.category
+  const category =
+    typeof rawCategory === 'string' &&
+    (SHIPPING_CATEGORIES as string[]).includes(rawCategory)
+      ? (rawCategory as DailyOrderShippingCategory)
+      : null
+  return {
+    period,
+    periodFrom,
+    periodTo,
+    shop: typeof rawShop === 'string' && rawShop.trim() ? rawShop.trim() : null,
+    salesperson:
+      typeof rawSalesperson === 'string' && rawSalesperson.trim()
+        ? rawSalesperson.trim()
+        : null,
+    category,
+    q,
+  }
+}
+
+export interface SettledOrderFilterOptions {
+  shops: string[]
+  salespeople: string[]
 }
 
 export interface SettledOrdersResult {
   periods: string[]
   rows: SettledOrderRow[]
+  options: SettledOrderFilterOptions
+  summary: SettledOrderSummary
 }
 
 /**
- * 已结算订单归档：年月下拉只读 period 一列，行列表按选中年月在数据库过滤，
- * 关键字筛选仍在内存执行。两段查询同时发出。
+ * 已结算订单归档：年月区间在数据库过滤，店铺/业务员/发货分类/关键字仍在内存执行。
+ * 汇总口径见 settled-order-summary：金额只统计可折算人民币且成本大于 0 的产品行。
  * 产品名称/编码按每日订单口径解析财务标签：财务维护了产品名称时优先展示，
  * 同时保留英文快照名 product_name_snapshot 供页面二次展示。
  */
@@ -102,7 +161,6 @@ export async function fetchSettledOrders(
   filters: SettledOrderFilters,
 ): Promise<SettledOrdersResult> {
   const keyword = filters.q.toLocaleLowerCase()
-  const periodDate = filters.period ? `${filters.period}-01` : null
 
   const periodsPromise = (async () => {
     const periods = new Set<string>()
@@ -136,7 +194,8 @@ export async function fetchSettledOrders(
       .select(SELECT)
       .order('period', { ascending: false })
       .order('settled_at', { ascending: false })
-    if (periodDate) query = query.eq('period', periodDate)
+    if (filters.periodFrom) query = query.gte('period', `${filters.periodFrom}-01`)
+    if (filters.periodTo) query = query.lte('period', `${filters.periodTo}-01`)
     const { data, error } = await query.range(from, from + PAGE_SIZE - 1)
     if (error) throw new Error(`已结算订单读取失败：${error.message}`)
     const page = (data ?? []) as unknown as SettlementQueryRow[]
@@ -158,7 +217,7 @@ export async function fetchSettledOrders(
     ? await fetchProductFinancialLabelsCached(supabase)
     : new Map<string, ProductFinancialLabel>()
 
-  const rows: SettledOrderRow[] = []
+  const allRows: SettledOrderRow[] = []
   for (const { record, item, order } of pending) {
     const period = String(record.period).slice(0, 7)
 
@@ -175,21 +234,7 @@ export async function fetchSettledOrders(
     const productName = display?.name || productNameSnapshot || '—'
     const productSku = display ? display.sku ?? productSkuSnapshot : productSkuSnapshot
 
-    if (keyword) {
-      const haystack = [
-        order.order_number,
-        order.external_order_number ?? '',
-        productNameSnapshot,
-        productSkuSnapshot,
-        productName,
-        productSku,
-      ]
-        .join(' ')
-        .toLocaleLowerCase()
-      if (!haystack.includes(keyword)) continue
-    }
-
-    rows.push({
+    allRows.push({
       business_order_item_id: record.business_order_item_id,
       order_id: order.id,
       order_number: order.order_number,
@@ -210,6 +255,12 @@ export async function fetchSettledOrders(
       quantity,
       unit_cost: unitCost,
       total_cost: unitCost == null ? null : Math.round(unitCost * quantity * 10000) / 10000,
+      product_received_amount:
+        item.product_received_amount == null ? null : Number(item.product_received_amount),
+      exchange_rate_to_cny:
+        order.exchange_rate_to_cny == null ? null : Number(order.exchange_rate_to_cny),
+      order_status: order.status,
+      order_closed_at: order.closed_at,
       period,
       settled_by_name: record.settled_by_profile
         ? displayProfileName(record.settled_by_profile)
@@ -218,8 +269,40 @@ export async function fetchSettledOrders(
     })
   }
 
+  const shops = [
+    ...new Set(
+      allRows
+        .map((row) => row.shop_name?.trim())
+        .filter((name): name is string => Boolean(name)),
+    ),
+  ].sort((a, b) => a.localeCompare(b, 'zh-CN'))
+  const salespeople = [
+    ...new Set(allRows.map((row) => row.salesperson_name.trim()).filter(Boolean)),
+  ].sort((a, b) => a.localeCompare(b, 'zh-CN'))
+
+  const rows = allRows.filter((row) => {
+    if (filters.shop && (row.shop_name ?? '').trim() !== filters.shop) return false
+    if (filters.salesperson && row.salesperson_name.trim() !== filters.salesperson) return false
+    if (filters.category && row.shipping_category !== filters.category) return false
+    if (keyword) {
+      const haystack = [
+        row.order_number,
+        row.external_order_number ?? '',
+        row.product_name_snapshot,
+        row.product_sku,
+        row.product_name,
+      ]
+        .join(' ')
+        .toLocaleLowerCase()
+      if (!haystack.includes(keyword)) return false
+    }
+    return true
+  })
+
   return {
     periods: await periodsPromise,
     rows,
+    options: { shops, salespeople },
+    summary: summarizeSettledOrders(rows),
   }
 }

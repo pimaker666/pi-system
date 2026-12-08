@@ -6,7 +6,6 @@ import { RotateCcw } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -53,11 +52,9 @@ function quantityText(value: number) {
 
 export interface SettledOrderTableProps {
   rows: SettledOrderRow[]
-  periods: string[]
-  filters: { period: string | null; q: string }
 }
 
-export function SettledOrderTable({ rows, periods, filters }: SettledOrderTableProps) {
+export function SettledOrderTable({ rows }: SettledOrderTableProps) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
   const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set())
@@ -140,68 +137,28 @@ export function SettledOrderTable({ rows, periods, filters }: SettledOrderTableP
 
   return (
     <section className="space-y-4">
-      <form className="flex flex-wrap items-end gap-3 rounded-md border p-4">
-        <div className="grid gap-1">
-          <label className="text-xs text-muted-foreground" htmlFor="settled-period">
-            结算年月
-          </label>
-          <select
-            id="settled-period"
-            name="period"
-            defaultValue={filters.period ?? ''}
-            className="h-10 rounded-md border bg-background px-3 text-sm"
-          >
-            <option value="">全部年月</option>
-            {periods.map((period) => (
-              <option key={period} value={period}>
-                {period}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="grid flex-1 gap-1">
-          <label className="text-xs text-muted-foreground" htmlFor="settled-q">
-            搜索
-          </label>
-          <Input
-            id="settled-q"
-            name="q"
-            defaultValue={filters.q}
-            placeholder="订单号/平台单号/产品/SKU"
-            className="min-w-56"
+      <div className="flex flex-wrap items-center gap-3 rounded-md border bg-card p-3">
+        <label className="flex h-9 items-center gap-1.5 text-sm text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={pinnedCol !== null}
+            onChange={(event) => togglePin(event.target.checked)}
+            className="accent-primary"
           />
-        </div>
-        <div className="flex items-center gap-2">
-          <Button type="submit">筛选</Button>
-          <Button asChild type="button" variant="outline">
-            <Link href="/finance/settled-orders">清空</Link>
-          </Button>
-          <label className="flex h-10 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-sm text-muted-foreground">
-            <input
-              type="checkbox"
-              checked={pinnedCol !== null}
-              onChange={(event) => togglePin(event.target.checked)}
-              className="accent-primary"
-            />
-            固定当前列
-          </label>
-        </div>
-      </form>
-
-      {rows.length > 0 && (
-        <div className="flex flex-wrap items-center gap-3 rounded-md border bg-card p-3">
-          <span className="text-sm text-muted-foreground">已选 {selectedItemIds.size} 个产品行</span>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={selectedItemIds.size === 0 || pending}
-            onClick={() => setUnsettleItemIds([...selectedItemIds])}
-          >
-            <RotateCcw className="mr-1.5 h-4 w-4" />
-            取消结算
-          </Button>
-        </div>
-      )}
+          固定当前列
+        </label>
+        <span className="text-sm text-muted-foreground">已选 {selectedItemIds.size} 个产品行</span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={selectedItemIds.size === 0 || pending}
+          onClick={() => setUnsettleItemIds([...selectedItemIds])}
+        >
+          <RotateCcw className="mr-1.5 h-4 w-4" />
+          取消结算
+        </Button>
+      </div>
 
       <Table
         ref={tableRef}

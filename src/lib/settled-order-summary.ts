@@ -1,0 +1,358 @@
+import type { SettledOrderRow } from '@/types'
+
+/**
+ * 已结算订单汇总口径：
+ * - 金额只统计「产品实收可按人民币折算」且「结算成本大于 0」的产品行；
+ * - 人民币订单实收即人民币；美元订单实收 × 订单汇率折算人民币；
+ * - 缺汇率、缺实收、成本为空或 0 的产品行只计入条数与数量，不计金额，
+ *   缺汇率的行单独提示「待补汇率」；
+ * - 产品毛利 = 产品实收（人民币）− 结算成本，只算产品本身，不扣运费/提成/手续费。
+ */
+
+export const SETTLED_UNASSIGNED_SHOP = '未指定店铺'
+
+const round4 = (value: number) => Math.round(value * 10000) / 10000
+
+export interface SettledMoney {
+  revenue: number
+  cost: number
+  profit: number
+  margin: number | null
+}
+
+export interface SettledOrderTotals extends SettledMoney {
+  orderCount: number
+  lineCount: number
+  quantity: number
+  averageOrderRevenue: number | null
+}
+
+export interface SettledPeriodSummary extends SettledMoney {
+  period: string
+  orderCount: number
+  lineCount: number
+  quantity: number
+  /** 相对上一个自然月的毛利环比（%）；没有可比月份或上期为 0 时为空。 */
+  profitChange: number | null
+}
+
+export interface SettledDimensionSummary extends SettledMoney {
+  key: string
+  label: string
+  sublabel: string | null
+  orderCount: number
+  lineCount: number
+  quantity: number
+}
+
+export interface SettledSkippedLines {
+  /** 美元订单缺订单汇率的产品行 / 订单数。 */
+  missingRateLineCount: number
+  missingRateOrderCount: number
+  /** 除缺汇率外，缺实收或成本为空/0、未计入金额的产品行。 */
+  uncountedLineCount: number
+}
+
+export interface SettledRatePlan {
+  totalOrders: number
+  usdOrders: number
+  cnyOrders: number
+  /** 当前筛选内全部美元订单（含已特别关闭）。 */
+  usdOrderIds: string[]
+  /** 可写入汇率的美元订单（排除已特别关闭）。 */
+  editableUsdOrderIds: string[]
+  /** 已特别关闭、数据库冻结不能改汇率的美元订单。 */
+  lockedUsdOrderIds: string[]
+  /** 全部美元订单里缺汇率的订单。 */
+  missingRateOrderIds: string[]
+  /** 可写订单里缺汇率的订单。 */
+  editableMissingRateOrderIds: string[]
+  editableRatedUsdOrderCount: number
+  /** 已冻结且缺汇率的美元订单数。 */
+  lockedMissingRateOrderCount: number
+  /** 最近一笔已填汇率订单的汇率，作为输入框默认值。 */
+  suggestedRate: number | null
+}
+
+export interface SettledOrderSummary {
+  totals: SettledOrderTotals
+  monthly: SettledPeriodSummary[]
+  shops: SettledDimensionSummary[]
+  salespeople: SettledDimensionSummary[]
+  products: SettledDimensionSummary[]
+  skipped: SettledSkippedLines
+  ratePlan: SettledRatePlan
+}
+
+/** 单行产品实收折算人民币；美元订单缺汇率时返回 null。 */
+export function settledLineRevenueCny(row: SettledOrderRow): number | null {
+  const received = row.product_received_amount
+  if (received == null || !Number.isFinite(received)) return null
+  if (row.currency === 'CNY') return received
+  const rate = row.exchange_rate_to_cny
+  if (rate == null || !Number.isFinite(rate) || rate <= 0) return null
+  return round4(received * rate)
+}
+
+function marginOf(profit: number, revenue: number): number | null {
+  if (!Number.isFinite(revenue) || revenue <= 0) return null
+  return profit / revenue
+}
+
+interface Accumulator {
+  revenue: number
+  cost: number
+  profit: number
+  orderIds: Set<string>
+  lineCount: number
+  quantity: number
+}
+
+function createAccumulator(): Accumulator {
+  return { revenue: 0, cost: 0, profit: 0, orderIds: new Set(), lineCount: 0, quantity: 0 }
+}
+
+function moneyOf(acc: Accumulator): SettledMoney {
+  const revenue = round4(acc.revenue)
+  const cost = round4(acc.cost)
+  const profit = round4(acc.profit)
+  return { revenue, cost, profit, margin: marginOf(profit, revenue) }
+}
+
+/**
+ * 条数与数量总是累加；金额只在 revenue/cost 都可折算时累加。
+ * 这样缺汇率、缺实收或成本为 0 的产品行仍计入条数与数量，但不影响毛利口径。
+ */
+function addRow(
+  acc: Accumulator,
+  row: SettledOrderRow,
+  revenue: number | null,
+  cost: number | null,
+) {
+  acc.orderIds.add(row.order_id)
+  acc.lineCount += 1
+  acc.quantity += row.quantity
+  if (revenue == null || cost == null) return
+  acc.revenue += revenue
+  acc.cost += cost
+  acc.profit += revenue - cost
+}
+
+export function summarizeSettledOrders(rows: SettledOrderRow[]): SettledOrderSummary {
+  const totalsAcc = createAccumulator()
+  const monthlyMap = new Map<string, Accumulator>()
+  const shopMap = new Map<string, { acc: Accumulator; label: string; sublabel: string | null }>()
+  const salespersonMap = new Map<string, { acc: Accumulator; label: string }>()
+  const productMap = new Map<
+    string,
+    { acc: Accumulator; label: string; skus: Set<string> }
+  >()
+
+  let missingRateLineCount = 0
+  let uncountedLineCount = 0
+  const missingRateOrderIds = new Set<string>()
+
+  const orders = new Map<string, { currency: SettledOrderRow['currency']; closed: boolean }>()
+  let suggestedRate: number | null = null
+  let suggestedAt = ''
+
+  for (const row of rows) {
+    const existingOrder = orders.get(row.order_id)
+    if (!existingOrder) {
+      orders.set(row.order_id, {
+        currency: row.currency,
+        closed: row.order_closed_at != null,
+      })
+    }
+
+    if (
+      row.currency !== 'CNY' &&
+      row.exchange_rate_to_cny != null &&
+      row.settled_at >= suggestedAt
+    ) {
+      suggestedRate = row.exchange_rate_to_cny
+      suggestedAt = row.settled_at
+    }
+
+    const revenue = settledLineRevenueCny(row)
+    const cost = row.total_cost
+    const countable = revenue != null && cost != null && cost > 0
+    if (!countable) {
+      if (row.currency !== 'CNY' && (row.exchange_rate_to_cny == null || row.exchange_rate_to_cny <= 0)) {
+        missingRateLineCount += 1
+        missingRateOrderIds.add(row.order_id)
+      } else {
+        uncountedLineCount += 1
+      }
+    }
+    const moneyRevenue = countable ? revenue : null
+    const moneyCost = countable ? cost : null
+
+    addRow(totalsAcc, row, moneyRevenue, moneyCost)
+
+    let monthAcc = monthlyMap.get(row.period)
+    if (!monthAcc) {
+      monthAcc = createAccumulator()
+      monthlyMap.set(row.period, monthAcc)
+    }
+    addRow(monthAcc, row, moneyRevenue, moneyCost)
+
+    const shopKey = row.shop_name?.trim() || SETTLED_UNASSIGNED_SHOP
+    let shop = shopMap.get(shopKey)
+    if (!shop) {
+      shop = { acc: createAccumulator(), label: shopKey, sublabel: row.shop_group_name }
+      shopMap.set(shopKey, shop)
+    }
+    addRow(shop.acc, row, moneyRevenue, moneyCost)
+
+    const salespersonKey = row.salesperson_name?.trim() || '未指定业务员'
+    let salesperson = salespersonMap.get(salespersonKey)
+    if (!salesperson) {
+      salesperson = { acc: createAccumulator(), label: salespersonKey }
+      salespersonMap.set(salespersonKey, salesperson)
+    }
+    addRow(salesperson.acc, row, moneyRevenue, moneyCost)
+
+    const productKey = row.product_name.trim().toLocaleLowerCase() || '未命名产品'
+    let product = productMap.get(productKey)
+    if (!product) {
+      product = { acc: createAccumulator(), label: row.product_name.trim() || '未命名产品', skus: new Set() }
+      productMap.set(productKey, product)
+    }
+    if (row.product_sku.trim()) product.skus.add(row.product_sku.trim())
+    addRow(product.acc, row, moneyRevenue, moneyCost)
+  }
+
+  const totalsMoney = moneyOf(totalsAcc)
+  const totals: SettledOrderTotals = {
+    ...totalsMoney,
+    orderCount: totalsAcc.orderIds.size,
+    lineCount: totalsAcc.lineCount,
+    quantity: round4(totalsAcc.quantity),
+    averageOrderRevenue:
+      totalsAcc.orderIds.size > 0 && totalsMoney.revenue > 0
+        ? round4(totalsMoney.revenue / totalsAcc.orderIds.size)
+        : null,
+  }
+
+  const monthly: SettledPeriodSummary[] = [...monthlyMap.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([period, acc]) => {
+      const money = moneyOf(acc)
+      return {
+        ...money,
+        period,
+        orderCount: acc.orderIds.size,
+        lineCount: acc.lineCount,
+        quantity: round4(acc.quantity),
+        profitChange: null,
+      }
+    })
+  const monthlyByPeriod = new Map(monthly.map((item) => [item.period, item]))
+  for (const item of monthly) {
+    const previous = previousPeriod(item.period)
+    const previousItem = previous ? monthlyByPeriod.get(previous) : undefined
+    if (previousItem && previousItem.profit !== 0) {
+      item.profitChange = (item.profit - previousItem.profit) / Math.abs(previousItem.profit)
+    }
+  }
+
+  const toDimension = (
+    entries: Iterable<[string, { acc: Accumulator; label: string; sublabel?: string | null }]>,
+  ): SettledDimensionSummary[] =>
+    [...entries]
+      .map(([key, entry]) => ({
+        ...moneyOf(entry.acc),
+        key,
+        label: entry.label,
+        sublabel: entry.sublabel ?? null,
+        orderCount: entry.acc.orderIds.size,
+        lineCount: entry.acc.lineCount,
+        quantity: round4(entry.acc.quantity),
+      }))
+      .sort((a, b) => b.profit - a.profit || b.revenue - a.revenue)
+
+  const shops = toDimension(shopMap.entries())
+  const salespeople = toDimension(salespersonMap.entries())
+  const products = toDimension(
+    [...productMap.entries()].map(([key, entry]) => [
+      key,
+      {
+        acc: entry.acc,
+        label: entry.label,
+        sublabel: entry.skus.size === 1 ? [...entry.skus][0] : null,
+      },
+    ] as [string, { acc: Accumulator; label: string; sublabel: string | null }]),
+  )
+
+  const usdOrderIds: string[] = []
+  const lockedUsdOrderIds: string[] = []
+  let cnyOrders = 0
+  for (const [orderId, order] of orders) {
+    if (order.currency === 'CNY') {
+      cnyOrders += 1
+      continue
+    }
+    usdOrderIds.push(orderId)
+    if (order.closed) lockedUsdOrderIds.push(orderId)
+  }
+  const missingRateOrderIdsInFilter = usdOrderIds.filter((id) => missingRateOrderIds.has(id))
+  const lockedSet = new Set(lockedUsdOrderIds)
+  const editableUsdOrderIds = usdOrderIds.filter((id) => !lockedSet.has(id))
+  const editableMissingRateOrderIds = editableUsdOrderIds.filter((id) =>
+    missingRateOrderIds.has(id),
+  )
+
+  return {
+    totals,
+    monthly,
+    shops,
+    salespeople,
+    products,
+    skipped: {
+      missingRateLineCount,
+      missingRateOrderCount: missingRateOrderIdsInFilter.length,
+      uncountedLineCount,
+    },
+    ratePlan: {
+      totalOrders: orders.size,
+      usdOrders: usdOrderIds.length,
+      cnyOrders,
+      usdOrderIds,
+      editableUsdOrderIds,
+      lockedUsdOrderIds,
+      missingRateOrderIds: missingRateOrderIdsInFilter,
+      editableMissingRateOrderIds,
+      editableRatedUsdOrderCount: editableUsdOrderIds.length - editableMissingRateOrderIds.length,
+      lockedMissingRateOrderCount: lockedUsdOrderIds.filter((id) =>
+        missingRateOrderIds.has(id),
+      ).length,
+      suggestedRate,
+    },
+  }
+}
+
+/** YYYY-MM 的上一个自然月。 */
+export function previousPeriod(period: string): string | null {
+  const match = /^(\d{4})-(\d{2})$/.exec(period)
+  if (!match) return null
+  const year = Number(match[1])
+  const month = Number(match[2])
+  if (month < 1 || month > 12) return null
+  return month === 1
+    ? `${year - 1}-12`
+    : `${year}-${String(month - 1).padStart(2, '0')}`
+}
+
+/** 导出文件名用的年月范围标签。 */
+export function formatSettledPeriodLabel(
+  periodFrom: string | null,
+  periodTo: string | null,
+): string {
+  if (periodFrom && periodTo) {
+    return periodFrom === periodTo ? periodFrom : `${periodFrom}至${periodTo}`
+  }
+  if (periodFrom) return `${periodFrom}起`
+  if (periodTo) return `${periodTo}止`
+  return '全部年月'
+}

@@ -1,0 +1,134 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+
+import {
+  formatSettledPeriodLabel,
+  previousPeriod,
+  settledLineRevenueCny,
+  summarizeSettledOrders,
+} from '../src/lib/settled-order-summary.ts'
+import type { SettledOrderRow } from '../src/types/index.ts'
+
+function row(overrides: Partial<SettledOrderRow> & { order_id: string; period: string }): SettledOrderRow {
+  return {
+    business_order_item_id: `${overrides.order_id}-${overrides.product_name ?? 'p'}-${overrides.period}`,
+    order_number: overrides.order_id,
+    external_order_number: null,
+    order_date: '2026-09-10',
+    shop_name: '佛山京妍',
+    shop_group_name: null,
+    salesperson_name: '陈泽彬',
+    customer_name: null,
+    currency: 'USD',
+    product_name: '湿敷棉',
+    product_sku: 'MC-01',
+    product_name_snapshot: 'Facial cotton',
+    shipping_category: 'stock',
+    quantity: 10,
+    unit_cost: 20,
+    total_cost: 200,
+    product_received_amount: 100,
+    exchange_rate_to_cny: 7,
+    order_status: 'completed',
+    order_closed_at: null,
+    settled_by_name: null,
+    settled_at: '2026-10-01T00:00:00Z',
+    ...overrides,
+  }
+}
+
+test('美元订单实收按订单汇率折算人民币，人民币订单固定为 1', () => {
+  assert.equal(
+    settledLineRevenueCny(row({ order_id: 'o1', period: '2026-09', product_received_amount: 100, exchange_rate_to_cny: 7.1 })),
+    710,
+  )
+  assert.equal(
+    settledLineRevenueCny(row({ order_id: 'o2', period: '2026-09', currency: 'CNY', exchange_rate_to_cny: null, product_received_amount: 300 })),
+    300,
+  )
+  assert.equal(
+    settledLineRevenueCny(row({ order_id: 'o3', period: '2026-09', exchange_rate_to_cny: null })),
+    null,
+  )
+})
+
+test('汇总按产品实收减结算成本计算毛利，缺汇率行只计条数与数量', () => {
+  const rows: SettledOrderRow[] = [
+    row({ order_id: 'o1', period: '2026-09', product_received_amount: 100, exchange_rate_to_cny: 7.1, total_cost: 500 }),
+    row({ order_id: 'o1', period: '2026-09', currency: 'CNY', exchange_rate_to_cny: null, product_received_amount: 300, total_cost: 250, quantity: 5 }),
+    row({ order_id: 'o2', period: '2026-10', exchange_rate_to_cny: null, total_cost: 300, quantity: 3 }),
+  ]
+  const summary = summarizeSettledOrders(rows)
+
+  assert.equal(summary.totals.revenue, 1010)
+  assert.equal(summary.totals.cost, 750)
+  assert.equal(summary.totals.profit, 260)
+  assert.equal(summary.totals.margin, 260 / 1010)
+  // 条数与数量包含缺汇率行
+  assert.equal(summary.totals.lineCount, 3)
+  assert.equal(summary.totals.quantity, 18)
+  assert.equal(summary.totals.orderCount, 2)
+
+  assert.equal(summary.skipped.missingRateLineCount, 1)
+  assert.equal(summary.skipped.missingRateOrderCount, 1)
+  assert.deepEqual(summary.ratePlan.missingRateOrderIds, ['o2'])
+
+  const october = summary.monthly.find((item) => item.period === '2026-10')
+  assert.ok(october)
+  assert.equal(october.revenue, 0)
+  assert.equal(october.lineCount, 1)
+  assert.equal(october.margin, null)
+})
+
+test('成本为 0 的产品行不计金额，但保留在维度条数中', () => {
+  const rows = [
+    row({ order_id: 'o1', period: '2026-09', total_cost: 0 }),
+    row({ order_id: 'o2', period: '2026-09', total_cost: 100 }),
+  ]
+  const summary = summarizeSettledOrders(rows)
+  assert.equal(summary.totals.revenue, 700)
+  assert.equal(summary.totals.cost, 100)
+  assert.equal(summary.totals.lineCount, 2)
+  assert.equal(summary.skipped.uncountedLineCount, 1)
+  assert.equal(summary.skipped.missingRateLineCount, 0)
+  assert.equal(summary.shops[0]?.lineCount, 2)
+})
+
+test('毛利环比按上一个自然月计算，缺上期则为空', () => {
+  const rows = [
+    row({ order_id: 'o1', period: '2026-09', product_received_amount: 100, exchange_rate_to_cny: 7, total_cost: 500 }),
+    row({ order_id: 'o2', period: '2026-10', product_received_amount: 100, exchange_rate_to_cny: 7, total_cost: 400 }),
+  ]
+  const summary = summarizeSettledOrders(rows)
+  const september = summary.monthly.find((item) => item.period === '2026-09')!
+  const october = summary.monthly.find((item) => item.period === '2026-10')!
+  assert.equal(september.profitChange, null)
+  assert.equal(october.profitChange, (300 - 200) / 200)
+})
+
+test('汇率条计划区分美元/人民币、冻结订单与默认汇率', () => {
+  const rows = [
+    row({ order_id: 'o1', period: '2026-09', exchange_rate_to_cny: 7.1, settled_at: '2026-10-01T00:00:00Z' }),
+    row({ order_id: 'o2', period: '2026-09', exchange_rate_to_cny: null, settled_at: '2026-10-02T00:00:00Z' }),
+    row({ order_id: 'o3', period: '2026-09', currency: 'CNY', exchange_rate_to_cny: null }),
+    row({ order_id: 'o4', period: '2026-09', exchange_rate_to_cny: 7.2, settled_at: '2026-10-06T00:00:00Z', order_closed_at: '2026-10-05T00:00:00Z' }),
+  ]
+  const summary = summarizeSettledOrders(rows)
+  assert.equal(summary.ratePlan.totalOrders, 4)
+  assert.equal(summary.ratePlan.usdOrders, 3)
+  assert.equal(summary.ratePlan.cnyOrders, 1)
+  assert.deepEqual(summary.ratePlan.missingRateOrderIds, ['o2'])
+  assert.deepEqual(summary.ratePlan.lockedUsdOrderIds, ['o4'])
+  assert.deepEqual(summary.ratePlan.editableUsdOrderIds, ['o1', 'o2'])
+  assert.deepEqual(summary.ratePlan.editableMissingRateOrderIds, ['o2'])
+  assert.equal(summary.ratePlan.editableRatedUsdOrderCount, 1)
+  assert.equal(summary.ratePlan.lockedMissingRateOrderCount, 0)
+  assert.equal(summary.ratePlan.suggestedRate, 7.2)
+})
+
+test('年月辅助函数', () => {
+  assert.equal(previousPeriod('2026-01'), '2025-12')
+  assert.equal(previousPeriod('2026-09'), '2026-08')
+  assert.equal(formatSettledPeriodLabel('2026-09', '2026-11'), '2026-09至2026-11')
+  assert.equal(formatSettledPeriodLabel(null, null), '全部年月')
+})

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
-import { requireFinanceAccess } from '@/lib/auth'
+import { hasCurrentPermission, requireFinanceAccess } from '@/lib/auth'
 import { chinaToday } from '@/lib/daily-order-costs-server'
 import {
   isMergedBusinessDailyItemFullyPaid,
@@ -473,6 +473,96 @@ export async function unsettleBusinessOrderItems(input: {
 
   revalidateSettlement()
   return { ok: true }
+}
+
+const EXCHANGE_RATE_ID_CHUNK = 100
+
+const settledExchangeRateSchema = z.object({
+  business_order_ids: z
+    .array(z.string().uuid('订单 ID 无效'))
+    .min(1, '至少选择一笔美元订单')
+    .max(2000, '一次最多维护 2000 笔订单'),
+  exchange_rate_to_cny: z.preprocess(
+    (value) => (value === '' || value === null || value === undefined ? null : Number(value)),
+    z
+      .number({ invalid_type_error: '汇率必须是数字' })
+      .positive('汇率必须大于 0')
+      .max(1000000, '汇率超出允许范围'),
+  ),
+})
+
+export interface SettledExchangeRateResult extends ActionResult {
+  appliedCount?: number
+  unchangedCount?: number
+  skippedCount?: number
+  skipped?: { cny: number; closed: number; voided: number; notFound: number }
+}
+
+/**
+ * 已结算订单汇总页：把订单汇率应用到当前筛选内的美元订单。
+ * 已完成归档的订单走财务专用 RPC（普通订单编辑会拒绝 completed/closed），
+ * 只改汇率并写审计；人民币订单、特别关闭和已作废订单跳过。
+ */
+export async function saveSettledOrderExchangeRate(input: {
+  business_order_ids: string[]
+  exchange_rate_to_cny: number
+}): Promise<SettledExchangeRateResult> {
+  await requireFinanceAccess()
+  if (!(await hasCurrentPermission('finance.exchange_rate'))) {
+    return { ok: false, error: '当前账号没有维护订单汇率权限' }
+  }
+  const parsed = settledExchangeRateSchema.safeParse(input)
+  if (!parsed.success) {
+    return { ok: false, fieldErrors: parsed.error.flatten().fieldErrors }
+  }
+
+  const orderIds = [...new Set(parsed.data.business_order_ids)]
+  const supabase = await createClient()
+  const skipped = { cny: 0, closed: 0, voided: 0, notFound: 0 }
+  let appliedCount = 0
+  let unchangedCount = 0
+
+  for (let index = 0; index < orderIds.length; index += EXCHANGE_RATE_ID_CHUNK) {
+    const chunk = orderIds.slice(index, index + EXCHANGE_RATE_ID_CHUNK)
+    const { data, error } = await supabase.rpc('finance_set_business_order_exchange_rate', {
+      p_order_ids: chunk,
+      p_exchange_rate_to_cny: parsed.data.exchange_rate_to_cny,
+    })
+    if (error) return { ok: false, error: `保存汇率失败：${error.message}` }
+    for (const row of (data ?? []) as Array<{ out_order_id: string; out_outcome: string }>) {
+      switch (row.out_outcome) {
+        case 'applied':
+          appliedCount += 1
+          break
+        case 'unchanged':
+          unchangedCount += 1
+          break
+        case 'cny':
+          skipped.cny += 1
+          break
+        case 'closed':
+          skipped.closed += 1
+          break
+        case 'voided':
+          skipped.voided += 1
+          break
+        default:
+          skipped.notFound += 1
+          break
+      }
+    }
+  }
+
+  revalidateSettlement()
+  revalidatePath('/finance')
+  revalidatePath('/finance/performance')
+  return {
+    ok: true,
+    appliedCount,
+    unchangedCount,
+    skippedCount: skipped.cny + skipped.closed + skipped.voided + skipped.notFound,
+    skipped,
+  }
 }
 
 export async function deleteFinanceTransaction(id: string): Promise<ActionResult> {
