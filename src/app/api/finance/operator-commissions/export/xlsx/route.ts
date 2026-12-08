@@ -42,7 +42,7 @@ const COLUMNS = [
 const WIDTHS = [12, 18, 20, 20, 14, 24, 12, 12, 8, 32, 18, 10, 14, 8, 10, 10, 14, 12, 10]
 
 /** 订单 × 运营级字段：同一订单多产品行时纵向合并，只写首行。 */
-const ORDER_LEVEL_COLUMNS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 14, 15, 16, 18, 19]
+const ORDER_LEVEL_COLUMNS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 14, 15, 18, 19]
 
 function styleHeader(row: ExcelJS.Row) {
   row.height = 26
@@ -148,7 +148,7 @@ async function buildXlsx(
         product ? product.product_received_amount : row.product_received_amount,
         first ? row.currency : '',
         first ? exchangeRate : '',
-        first ? row.product_commission_rate : '',
+        product ? product.commission_rate : row.product_commission_rate,
         product ? product.commission_amount : row.commission_amount,
         first ? statusLabel(row.clearance_status) : '',
         first ? row.clearance_period ?? '' : '',

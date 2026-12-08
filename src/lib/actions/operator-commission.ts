@@ -86,6 +86,16 @@ const operatorCommissionOverrideSchema = z.object({
   note: z.string().trim().max(200, '备注最多 200 字').optional().nullable(),
 })
 
+const operatorCommissionItemRateSchema = z.object({
+  business_order_id: z.string().uuid('订单 ID 无效'),
+  operator_id: z.string().uuid('运营人员 ID 无效'),
+  business_order_item_ids: z
+    .array(z.string().uuid('产品行 ID 无效'))
+    .min(1, '缺少产品行')
+    .max(100, '单次最多调整 100 个产品行'),
+  product_commission_rate: percentRate.nullable(),
+})
+
 function revalidateOperatorCommission() {
   revalidatePath('/finance/commission')
   revalidatePath('/finance/my-commission')
@@ -324,6 +334,106 @@ export async function saveOperatorCommissionOverride(input: {
       },
       { onConflict: 'business_order_id,operator_id' },
     )
+  if (error) return { ok: false, error: overrideWriteError(error.message) }
+
+  revalidateOperatorCommission()
+  return { ok: true }
+}
+
+/**
+ * 按产品行手动调整运营提点。
+ * 一次保存覆盖该合并产品行下的全部明细行；提成金额由服务端按
+ * 「产品实收 × 提点% × 份额%」自动重算。传 null 即恢复自动提点。
+ * 已提交或已确认结清时锁定，必须先撤回结清。
+ */
+export async function saveOperatorCommissionItemRate(input: {
+  business_order_id: string
+  operator_id: string
+  business_order_item_ids: string[]
+  product_commission_rate: number | null
+}): Promise<ActionResult> {
+  const profile = await requireFinanceAccess()
+  const parsed = operatorCommissionItemRateSchema.safeParse(input)
+  if (!parsed.success) {
+    return { ok: false, fieldErrors: parsed.error.flatten().fieldErrors }
+  }
+  const supabase = await createClient()
+  const itemIds = [...new Set(parsed.data.business_order_item_ids)]
+
+  // 产品行必须属于该订单，避免跨订单写入提点。
+  const { data: items, error: itemsError } = await supabase
+    .from('business_order_items')
+    .select('id, order_id')
+    .in('id', itemIds)
+  if (itemsError) return { ok: false, error: itemsError.message }
+  const owned = new Set(
+    ((items ?? []) as Array<{ id: string; order_id: string }>)
+      .filter((row) => row.order_id === parsed.data.business_order_id)
+      .map((row) => row.id),
+  )
+  if (owned.size !== itemIds.length) {
+    return { ok: false, error: '产品行不存在或与订单不匹配，请刷新页面后重试' }
+  }
+
+  const context = await loadClearanceContext(supabase, [
+    {
+      business_order_id: parsed.data.business_order_id,
+      operator_id: parsed.data.operator_id,
+    },
+  ])
+  if (!context.ok) return { ok: false, error: context.error }
+
+  const { data: clearance, error: clearanceError } = await supabase
+    .from('finance_business_order_operator_commission_clearances')
+    .select('status')
+    .eq('business_order_id', parsed.data.business_order_id)
+    .eq('operator_id', parsed.data.operator_id)
+    .maybeSingle()
+  if (clearanceError) return { ok: false, error: clearanceError.message }
+  if (clearance?.status === 'pending' || clearance?.status === 'confirmed') {
+    return { ok: false, error: '已提交或已确认结清，请先撤回结清后再修改运营提点' }
+  }
+
+  const table = 'finance_business_order_operator_commission_item_rates'
+
+  if (parsed.data.product_commission_rate == null) {
+    const { error } = await supabase
+      .from(table)
+      .delete()
+      .eq('business_order_id', parsed.data.business_order_id)
+      .eq('operator_id', parsed.data.operator_id)
+      .in('business_order_item_id', itemIds)
+    if (error) return { ok: false, error: overrideWriteError(error.message) }
+    revalidateOperatorCommission()
+    return { ok: true }
+  }
+
+  const { data: existing, error: existingError } = await supabase
+    .from(table)
+    .select('business_order_item_id')
+    .eq('business_order_id', parsed.data.business_order_id)
+    .eq('operator_id', parsed.data.operator_id)
+    .in('business_order_item_id', itemIds)
+  if (existingError) return { ok: false, error: existingError.message }
+  const existingIds = new Set(
+    ((existing ?? []) as Array<{ business_order_item_id: string }>).map(
+      (row) => row.business_order_item_id,
+    ),
+  )
+
+  const now = new Date().toISOString()
+  const { error } = await supabase.from(table).upsert(
+    itemIds.map((itemId) => ({
+      business_order_id: parsed.data.business_order_id,
+      operator_id: parsed.data.operator_id,
+      business_order_item_id: itemId,
+      product_commission_rate: parsed.data.product_commission_rate,
+      updated_by: profile.id,
+      updated_at: now,
+      ...(existingIds.has(itemId) ? {} : { created_by: profile.id }),
+    })),
+    { onConflict: 'business_order_item_id,operator_id' },
+  )
   if (error) return { ok: false, error: overrideWriteError(error.message) }
 
   revalidateOperatorCommission()

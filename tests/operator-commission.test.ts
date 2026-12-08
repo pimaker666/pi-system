@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {
   allocateOperatorCommissionAmount,
   calculateOperatorCommission,
+  resolveProductLineRate,
 } from '../src/lib/operator-commission.ts'
 
 test('运营提成按实收 × 提点 × 份额计算并保留 4 位小数', () => {
@@ -35,4 +36,13 @@ test('权重全为 0 时首行承接全部金额', () => {
 test('没有产品行或金额为负时安全返回', () => {
   assert.deepEqual(allocateOperatorCommissionAmount(10, []), [])
   assert.deepEqual(allocateOperatorCommissionAmount(-10, [1, 1]), [0, 0])
+})
+
+test('产品行提点：全部明细一致时覆盖，否则回落订单统一提点', () => {
+  assert.deepEqual(resolveProductLineRate([], 3), { overrideRate: null, rate: 3 })
+  assert.deepEqual(resolveProductLineRate([null, undefined], 3), { overrideRate: null, rate: 3 })
+  assert.deepEqual(resolveProductLineRate([2.5, 2.5], 3), { overrideRate: 2.5, rate: 2.5 })
+  assert.deepEqual(resolveProductLineRate([2.5], 3), { overrideRate: 2.5, rate: 2.5 })
+  assert.deepEqual(resolveProductLineRate([2.5, null], 3), { overrideRate: 2.5, rate: 2.5 })
+  assert.deepEqual(resolveProductLineRate([2.5, 4], 3), { overrideRate: null, rate: 3 })
 })

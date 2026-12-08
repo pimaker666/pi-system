@@ -62,6 +62,20 @@ export function calculateOperatorCommission(
 }
 
 /**
+ * 合并产品行的手工提点：该行下所有明细提点一致时生效，否则回落到订单统一提点 / 规则。
+ * 部分明细缺失提点不影响判定（合并关系变化后按已有值继续生效）。
+ */
+export function resolveProductLineRate(
+  lineRates: Array<number | null | undefined>,
+  fallbackRate: number,
+): { overrideRate: number | null; rate: number } {
+  const values = lineRates.filter((value): value is number => value != null)
+  const unique = new Set(values)
+  const overrideRate = values.length > 0 && unique.size === 1 ? values[0] : null
+  return { overrideRate, rate: overrideRate ?? fallbackRate }
+}
+
+/**
  * 手动覆盖提成金额时，把订单总额按产品行权重拆分，末行补差额，
  * 确保各产品行展示金额合计精确等于手动金额。
  * 权重通常用各产品行按公式计算的提成；全为 0 时退回产品实收。

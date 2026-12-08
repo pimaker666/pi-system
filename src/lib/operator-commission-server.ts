@@ -3,6 +3,7 @@ import type {
   BusinessOrderCommissionRow,
   BusinessOrderOperatorAssignment,
   BusinessOrderOperatorCommissionClearance,
+  BusinessOrderOperatorCommissionItemRate,
   BusinessOrderOperatorCommissionOverride,
   OperatorCommissionProductLine,
   OperatorCommissionRow,
@@ -20,6 +21,7 @@ import {
   allocateOperatorCommissionAmount,
   calculateOperatorCommission,
   resolveOrderOperators,
+  resolveProductLineRate,
   summarizeOperatorCommission,
   type OperatorRuleInput,
 } from '@/lib/operator-commission'
@@ -231,6 +233,22 @@ async function fetchOperatorCommissionOverrides(
   return rows
 }
 
+async function fetchOperatorItemRates(
+  supabase: SupabaseClient,
+  orderIds: string[],
+): Promise<BusinessOrderOperatorCommissionItemRate[]> {
+  const rows: BusinessOrderOperatorCommissionItemRate[] = []
+  for (const chunk of chunkIds(orderIds)) {
+    const { data, error } = await supabase
+      .from('finance_business_order_operator_commission_item_rates')
+      .select('*')
+      .in('business_order_id', chunk)
+    if (error) throw new Error(`运营提成产品行提点读取失败：${error.message}`)
+    rows.push(...((data ?? []) as BusinessOrderOperatorCommissionItemRate[]))
+  }
+  return rows
+}
+
 function toRuleInput(row: {
   operator_id: string
   share_percent: number
@@ -285,11 +303,12 @@ export async function fetchOperatorCommission(
   const shopIds = [...orderMeta.values()]
     .map((meta) => meta.shop_id)
     .filter((id): id is string => typeof id === 'string' && id.length > 0)
-  const [assignments, shopRules, clearances, overrides] = await Promise.all([
+  const [assignments, shopRules, clearances, overrides, itemRates] = await Promise.all([
     fetchAssignmentsForOrders(supabase, orderIds),
     fetchShopRulesForShops(supabase, shopIds),
     fetchOperatorClearances(supabase, orderIds),
     fetchOperatorCommissionOverrides(supabase, orderIds),
+    fetchOperatorItemRates(supabase, orderIds),
   ])
 
   const profileIds = [
@@ -320,6 +339,13 @@ export async function fetchOperatorCommission(
   for (const row of overrides) {
     overrideMap.set(`${row.business_order_id}\u0000${row.operator_id}`, row)
   }
+  const itemRateMap = new Map<string, number>()
+  for (const row of itemRates) {
+    itemRateMap.set(
+      `${row.business_order_id}\u0000${row.operator_id}\u0000${row.business_order_item_id}`,
+      Number(row.product_commission_rate),
+    )
+  }
 
   interface OrderAggregate {
     order_number: string
@@ -335,7 +361,10 @@ export async function fetchOperatorCommission(
   const orderCategories = new Map<string, Set<string>>()
   const orderProducts = new Map<
     string,
-    Omit<OperatorCommissionProductLine, 'commission_amount'>[]
+    Pick<
+      OperatorCommissionProductLine,
+      'item_id' | 'item_ids' | 'product_name' | 'product_sku' | 'quantity' | 'unit_price' | 'product_received_amount'
+    >[]
   >()
   for (const row of commissionRows) {
     const aggregate = orderAggregate.get(row.order_id) ?? {
@@ -354,6 +383,7 @@ export async function fetchOperatorCommission(
     const products = orderProducts.get(row.order_id) ?? []
     products.push({
       item_id: row.item_id,
+      item_ids: row.item_ids.length > 0 ? row.item_ids : [row.item_id],
       product_name: row.product_name,
       product_sku: row.product_sku,
       quantity: Number(row.quantity),
@@ -408,20 +438,33 @@ export async function fetchOperatorCommission(
         : Number(override.commission_amount)
       const effectiveRate = overrideRate ?? baseRate
       const effectiveShare = overrideShare ?? operator.share_percent
-      const autoCommissionAmount = calculateOperatorCommission(
-        aggregate.product_received_amount,
-        effectiveRate,
-        effectiveShare,
-      )
-      const finalCommissionAmount = overrideAmount ?? autoCommissionAmount
       const products = orderProducts.get(orderId) ?? []
-      const productAutoAmounts = products.map((product) =>
+      // 产品行手动提点：仅当该合并行下所有明细的提点一致时生效，
+      // 与业务提成对合并行的覆盖判定保持一致。
+      const productRates = products.map((product) => {
+        const { overrideRate, rate } = resolveProductLineRate(
+          product.item_ids.map((itemId) =>
+            itemRateMap.get(`${orderId}\u0000${operator.operator_id}\u0000${itemId}`),
+          ),
+          effectiveRate,
+        )
+        return {
+          override_commission_rate: overrideRate,
+          commission_rate: rate,
+        }
+      })
+      const productAutoAmounts = products.map((product, index) =>
         calculateOperatorCommission(
           product.product_received_amount,
-          effectiveRate,
+          productRates[index].commission_rate,
           effectiveShare,
         ),
       )
+      const autoCommissionAmount = round4(
+        productAutoAmounts.reduce((sum, amount) => sum + amount, 0),
+      )
+      const finalCommissionAmount = overrideAmount ?? autoCommissionAmount
+      const hasItemOverride = productRates.some((line) => line.override_commission_rate != null)
       // 手动覆盖金额时按公式比例拆分到产品行；公式全为 0 时退回按产品实收拆分。
       const productAmounts = overrideAmount == null
         ? productAutoAmounts
@@ -450,7 +493,7 @@ export async function fetchOperatorCommission(
         product_received_amount: aggregate.product_received_amount,
         commission_amount: finalCommissionAmount,
         auto_commission_amount: autoCommissionAmount,
-        has_manual_override: override != null,
+        has_manual_override: override != null || hasItemOverride,
         override_product_commission_rate: overrideRate,
         override_share_percent: overrideShare,
         override_commission_amount: overrideAmount,
@@ -466,6 +509,9 @@ export async function fetchOperatorCommission(
         shop_group_name: meta?.shop_group_name ?? null,
         products: products.map((product, index) => ({
           ...product,
+          commission_rate: productRates[index].commission_rate,
+          base_commission_rate: baseRate,
+          override_commission_rate: productRates[index].override_commission_rate,
           commission_amount: productAmounts[index] ?? 0,
         })),
       })

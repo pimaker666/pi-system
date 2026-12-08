@@ -723,12 +723,20 @@ export interface BusinessOrderOperatorCommissionClearance {
 /** 运营提成订单下的单个产品行（已收齐且已发货的合并产品行）。 */
 export interface OperatorCommissionProductLine {
   item_id: string
+  /** 合并产品行包含的底层明细 ID，手动提点按这些 ID 落库。 */
+  item_ids: string[]
   product_name: string
   product_sku: string
   quantity: number
   unit_price: number
   /** 该产品行产品实收（原币）。 */
   product_received_amount: number
+  /** 该行实际生效提点：产品行手动提点优先，否则取订单手动提点或归属规则。 */
+  commission_rate: number
+  /** 归属规则 / 固定点数中的提点（未手动调整时的基数）。 */
+  base_commission_rate: number
+  /** 该产品行手动提点；null = 未手动覆盖。 */
+  override_commission_rate: number | null
   /** 该产品行运营提成（原币）= 本行产品实收 × 提点% × 份额%。 */
   commission_amount: number
 }
@@ -796,6 +804,18 @@ export interface BusinessOrderOperatorCommissionOverride {
   share_percent: number | null
   commission_amount: number | null
   note: string | null
+  created_by: string | null
+  updated_by: string | null
+  created_at: string
+  updated_at: string
+}
+
+/** 运营提成产品行手动提点（订单 × 运营人 × 产品明细行）。 */
+export interface BusinessOrderOperatorCommissionItemRate {
+  business_order_id: string
+  operator_id: string
+  business_order_item_id: string
+  product_commission_rate: number
   created_by: string | null
   updated_by: string | null
   created_at: string
