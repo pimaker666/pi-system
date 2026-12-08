@@ -25,7 +25,10 @@ function row(overrides: Partial<SettledOrderRow> & { order_id: string; period: s
     product_name: '湿敷棉',
     product_sku: 'MC-01',
     product_name_snapshot: 'Facial cotton',
+    product_group_id: null,
+    product_group_name: null,
     shipping_category: 'stock',
+    country: null,
     quantity: 10,
     unit_cost: 20,
     total_cost: 200,
@@ -154,4 +157,91 @@ test('静态产品实收为空时按行金额兜底', () => {
   assert.equal(settledItemStaticReceived(27000, 53784), 27000)
   assert.equal(settledItemStaticReceived(null, 53784), 53784)
   assert.equal(settledItemStaticReceived(null, null), null)
+})
+
+test('产品分组维度按分组聚合，未分组单列', () => {
+  const rows = [
+    row({
+      order_id: 'o1',
+      period: '2026-09',
+      currency: 'CNY',
+      exchange_rate_to_cny: null,
+      product_group_id: 'g1',
+      product_group_name: '湿敷棉类',
+      product_received_amount: 300,
+      total_cost: 200,
+    }),
+    row({
+      order_id: 'o2',
+      period: '2026-09',
+      currency: 'CNY',
+      exchange_rate_to_cny: null,
+      product_group_id: 'g1',
+      product_group_name: '湿敷棉类',
+      product_received_amount: 100,
+      total_cost: 50,
+    }),
+    row({
+      order_id: 'o3',
+      period: '2026-09',
+      currency: 'CNY',
+      exchange_rate_to_cny: null,
+      product_group_id: null,
+      product_group_name: null,
+      product_received_amount: 80,
+      total_cost: 60,
+    }),
+  ]
+  const summary = summarizeSettledOrders(rows)
+  assert.equal(summary.productGroups.length, 2)
+  const grouped = summary.productGroups.find((item) => item.key === 'g1')
+  assert.ok(grouped)
+  assert.equal(grouped.label, '湿敷棉类')
+  assert.equal(grouped.revenue, 400)
+  assert.equal(grouped.cost, 250)
+  assert.equal(grouped.orderCount, 2)
+  const ungrouped = summary.productGroups.find((item) => item.key === 'ungrouped')
+  assert.ok(ungrouped)
+  assert.equal(ungrouped.label, '(未分组)')
+  assert.equal(ungrouped.profit, 20)
+})
+
+test('发货分类与客户国家维度带兜底标签，未知维度不丢数据', () => {
+  const rows = [
+    row({
+      order_id: 'o1',
+      period: '2026-09',
+      currency: 'CNY',
+      exchange_rate_to_cny: null,
+      shipping_category: 'custom',
+      country: '美国',
+      product_received_amount: 300,
+      total_cost: 200,
+    }),
+    row({
+      order_id: 'o2',
+      period: '2026-09',
+      currency: 'CNY',
+      exchange_rate_to_cny: null,
+      shipping_category: null,
+      country: '  ',
+      product_received_amount: 100,
+      total_cost: 100,
+    }),
+  ]
+  const summary = summarizeSettledOrders(rows)
+  const custom = summary.shippingCategories.find((item) => item.key === 'custom')
+  assert.ok(custom)
+  assert.equal(custom.label, '定制')
+  assert.equal(custom.revenue, 300)
+  const uncategorized = summary.shippingCategories.find((item) => item.key === 'uncategorized')
+  assert.ok(uncategorized)
+  assert.equal(uncategorized.label, '(未分类)')
+  const usa = summary.countries.find((item) => item.key === '美国')
+  assert.ok(usa)
+  assert.equal(usa.profit, 100)
+  const unfilled = summary.countries.find((item) => item.key === '')
+  assert.ok(unfilled)
+  assert.equal(unfilled.label, '(未填写)')
+  assert.equal(unfilled.revenue, 100)
 })

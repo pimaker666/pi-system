@@ -15,6 +15,8 @@ import type {
 } from '@/types'
 
 const PAGE_SIZE = 1000
+/** Kong 网关 URL 有硬上限，按 id 批量查询每批最多 100 个 UUID。 */
+const ID_BATCH_SIZE = 100
 
 const SHIPPING_CATEGORIES: DailyOrderShippingCategory[] = [
   'stock',
@@ -43,6 +45,7 @@ interface SettlementQueryRow {
     name_snapshot: string | null
     sku_snapshot: string | null
     product_id: string | null
+    custom_product_id: string | null
     source_type: BusinessOrderItemSourceType
     daily_shipping_category: DailyOrderShippingCategory | null
     product_received_amount: number | string | null
@@ -60,6 +63,7 @@ interface SettlementQueryRow {
       shop_name_snapshot: string | null
       shop_group_name_snapshot: string | null
       customer_snapshot: unknown
+      customer: { country: string | null } | null
       salesperson_name_snapshot: string | null
       salesperson_display_name_snapshot: string | null
       salesperson: ProfileSnapshot | null
@@ -82,13 +86,14 @@ const SELECT = `
   settled_at,
   settled_by_profile:profiles!settled_by(id, chinese_name, full_name, email),
   item:business_order_items!inner(
-    id, name_snapshot, sku_snapshot, product_id, source_type, daily_shipping_category,
+    id, name_snapshot, sku_snapshot, product_id, custom_product_id, source_type, daily_shipping_category,
     product_received_amount,
     line_amount,
     order:business_orders!inner(
       id, order_number, external_order_number, order_date, currency, exchange_rate_to_cny,
       status, closed_at, voided_at,
       shop_name_snapshot, shop_group_name_snapshot, customer_snapshot,
+      customer:customers!customer_id(country),
       salesperson_name_snapshot, salesperson_display_name_snapshot,
       salesperson:profiles!salesperson_id(id, chinese_name, full_name, email),
       business_order_payment_allocations(
@@ -230,6 +235,80 @@ export async function fetchSettledOrders(
     ? await fetchProductFinancialLabelsCached(supabase)
     : new Map<string, ProductFinancialLabel>()
 
+  // 产品分组与业绩页口径一致：普通产品取 products.group_id，
+  // 定制产品取该定制产品最新版本（version_no 最大）的 product_group_id。
+  const productGroupByProduct = new Map<string, string | null>()
+  const latestGroupByCustomProduct = new Map<string, string | null>()
+  const groupNameById = new Map<string, string>()
+  const productIds = [
+    ...new Set(
+      pending
+        .map(({ item }) => item.product_id)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ]
+  const customProductIds = [
+    ...new Set(
+      pending
+        .map(({ item }) => item.custom_product_id)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ]
+  for (let offset = 0; offset < productIds.length; offset += ID_BATCH_SIZE) {
+    const { data, error } = await supabase
+      .from('products')
+      .select('id, group_id')
+      .in('id', productIds.slice(offset, offset + ID_BATCH_SIZE))
+    if (error) throw new Error(`产品分组读取失败：${error.message}`)
+    for (const product of (data ?? []) as { id: string; group_id: string | null }[]) {
+      productGroupByProduct.set(product.id, product.group_id ?? null)
+    }
+  }
+  for (let offset = 0; offset < customProductIds.length; offset += ID_BATCH_SIZE) {
+    const batch = customProductIds.slice(offset, offset + ID_BATCH_SIZE)
+    const seen = new Set<string>()
+    for (let from = 0; ; from += PAGE_SIZE) {
+      const { data, error } = await supabase
+        .from('business_custom_product_versions')
+        .select('custom_product_id, product_group_id, version_no')
+        .in('custom_product_id', batch)
+        .order('version_no', { ascending: false })
+        .range(from, from + PAGE_SIZE - 1)
+      if (error) throw new Error(`定制产品分组读取失败：${error.message}`)
+      const page = (data ?? []) as {
+        custom_product_id: string
+        product_group_id: string | null
+        version_no: number
+      }[]
+      for (const version of page) {
+        if (seen.has(version.custom_product_id)) continue
+        seen.add(version.custom_product_id)
+        latestGroupByCustomProduct.set(
+          version.custom_product_id,
+          version.product_group_id ?? null,
+        )
+      }
+      if (page.length < PAGE_SIZE || seen.size >= batch.length) break
+    }
+  }
+  const groupIds = [
+    ...new Set(
+      [...productGroupByProduct.values(), ...latestGroupByCustomProduct.values()].filter(
+        (id): id is string => Boolean(id),
+      ),
+    ),
+  ]
+  for (let offset = 0; offset < groupIds.length; offset += ID_BATCH_SIZE) {
+    const { data, error } = await supabase
+      .from('product_groups')
+      .select('id, name')
+      .in('id', groupIds.slice(offset, offset + ID_BATCH_SIZE))
+    if (error) throw new Error(`产品分组名称读取失败：${error.message}`)
+    for (const group of (data ?? []) as { id: string; name: string | null }[]) {
+      if (group.name?.trim()) groupNameById.set(group.id, group.name.trim())
+    }
+  }
+
   const allRows: SettledOrderRow[] = []
   // 一笔订单可能有多条结算明细，收款分摊按订单只解析一次。
   const allocationByOrder = new Map<string, Map<string, number>>()
@@ -265,6 +344,10 @@ export async function fetchSettledOrders(
     const itemAllocated = itemAllocations(order.id, order).get(item.id) ?? 0
     const productReceived =
       staticReceived == null ? null : Math.round((staticReceived + itemAllocated) * 10000) / 10000
+    const productGroupId =
+      (item.product_id ? productGroupByProduct.get(item.product_id) ?? null : null) ??
+      (item.custom_product_id ? latestGroupByCustomProduct.get(item.custom_product_id) ?? null : null)
+    const country = order.customer?.country?.trim() || null
 
     allRows.push({
       business_order_item_id: record.business_order_item_id,
@@ -283,7 +366,10 @@ export async function fetchSettledOrders(
       product_name: productName,
       product_sku: productSku,
       product_name_snapshot: productNameSnapshot,
+      product_group_id: productGroupId,
+      product_group_name: productGroupId ? groupNameById.get(productGroupId) ?? null : null,
       shipping_category: item.daily_shipping_category,
+      country,
       quantity,
       unit_cost: unitCost,
       total_cost: unitCost == null ? null : Math.round(unitCost * quantity * 10000) / 10000,

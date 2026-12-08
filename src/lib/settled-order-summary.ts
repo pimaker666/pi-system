@@ -1,6 +1,18 @@
 import type { SettledOrderRow } from '@/types'
 
 /**
+ * 发货分类标签：与 daily-orders 的 SHIPPING_LABELS 保持一致。
+ * 本文件被 node:test 直接加载，不能引入带运行时依赖的模块（@/ 别名）。
+ */
+const SHIPPING_LABELS: Record<string, string> = {
+  stock: '现货',
+  sample: '现货样品',
+  custom_sample: '定制打样',
+  custom: '定制',
+  purchase: '外采',
+}
+
+/**
  * 已结算订单汇总口径：
  * - 产品实收与台账一致：明细静态实收（为空时按行金额兜底）+ 未作废的产品行收款分摊；
  * - 金额只统计「产品实收可按人民币折算」且「结算成本大于 0」的产品行；
@@ -11,6 +23,9 @@ import type { SettledOrderRow } from '@/types'
  */
 
 export const SETTLED_UNASSIGNED_SHOP = '未指定店铺'
+export const SETTLED_UNGROUPED_PRODUCT = '(未分组)'
+export const SETTLED_UNCATEGORIZED_SHIPPING = '(未分类)'
+export const SETTLED_UNFILLED_COUNTRY = '(未填写)'
 
 const round4 = (value: number) => Math.round(value * 10000) / 10000
 
@@ -81,6 +96,9 @@ export interface SettledOrderSummary {
   shops: SettledDimensionSummary[]
   salespeople: SettledDimensionSummary[]
   products: SettledDimensionSummary[]
+  productGroups: SettledDimensionSummary[]
+  shippingCategories: SettledDimensionSummary[]
+  countries: SettledDimensionSummary[]
   skipped: SettledSkippedLines
   ratePlan: SettledRatePlan
 }
@@ -187,6 +205,9 @@ export function summarizeSettledOrders(rows: SettledOrderRow[]): SettledOrderSum
     string,
     { acc: Accumulator; label: string; skus: Set<string> }
   >()
+  const productGroupMap = new Map<string, { acc: Accumulator; label: string }>()
+  const shippingCategoryMap = new Map<string, { acc: Accumulator; label: string }>()
+  const countryMap = new Map<string, { acc: Accumulator; label: string }>()
 
   let missingRateLineCount = 0
   let uncountedLineCount = 0
@@ -261,6 +282,41 @@ export function summarizeSettledOrders(rows: SettledOrderRow[]): SettledOrderSum
     }
     if (row.product_sku.trim()) product.skus.add(row.product_sku.trim())
     addRow(product.acc, row, moneyRevenue, moneyCost)
+
+    const productGroupKey = row.product_group_id?.trim() || 'ungrouped'
+    let productGroup = productGroupMap.get(productGroupKey)
+    if (!productGroup) {
+      productGroup = {
+        acc: createAccumulator(),
+        label: row.product_group_name?.trim() || SETTLED_UNGROUPED_PRODUCT,
+      }
+      productGroupMap.set(productGroupKey, productGroup)
+    }
+    addRow(productGroup.acc, row, moneyRevenue, moneyCost)
+
+    const shippingKey = row.shipping_category ?? 'uncategorized'
+    let shipping = shippingCategoryMap.get(shippingKey)
+    if (!shipping) {
+      shipping = {
+        acc: createAccumulator(),
+        label: row.shipping_category
+          ? SHIPPING_LABELS[row.shipping_category]
+          : SETTLED_UNCATEGORIZED_SHIPPING,
+      }
+      shippingCategoryMap.set(shippingKey, shipping)
+    }
+    addRow(shipping.acc, row, moneyRevenue, moneyCost)
+
+    const countryKey = row.country?.trim() || ''
+    let country = countryMap.get(countryKey)
+    if (!country) {
+      country = {
+        acc: createAccumulator(),
+        label: countryKey || SETTLED_UNFILLED_COUNTRY,
+      }
+      countryMap.set(countryKey, country)
+    }
+    addRow(country.acc, row, moneyRevenue, moneyCost)
   }
 
   const totalsMoney = moneyOf(totalsAcc)
@@ -349,6 +405,9 @@ export function summarizeSettledOrders(rows: SettledOrderRow[]): SettledOrderSum
     shops,
     salespeople,
     products,
+    productGroups: toDimension(productGroupMap.entries()),
+    shippingCategories: toDimension(shippingCategoryMap.entries()),
+    countries: toDimension(countryMap.entries()),
     skipped: {
       missingRateLineCount,
       missingRateOrderCount: missingRateOrderIdsInFilter.length,

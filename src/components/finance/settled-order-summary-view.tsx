@@ -15,6 +15,9 @@ const DIMENSIONS = [
   { key: 'shop', label: '店铺', column: '店铺' },
   { key: 'salesperson', label: '业务员', column: '业务员' },
   { key: 'product', label: '产品', column: '产品' },
+  { key: 'productGroup', label: '产品分组', column: '产品分组' },
+  { key: 'shippingCategory', label: '发货分类', column: '发货分类' },
+  { key: 'country', label: '国家', column: '国家' },
 ] as const
 
 type DimensionKey = (typeof DIMENSIONS)[number]['key']
@@ -106,6 +109,9 @@ export function SettledOrderSummaryView({
     shop: summary.shops,
     salesperson: summary.salespeople,
     product: summary.products,
+    productGroup: summary.productGroups,
+    shippingCategory: summary.shippingCategories,
+    country: summary.countries,
   }
   const activeDimension = DIMENSIONS.find((item) => item.key === dimension)!
   const activeRows = dimensions[dimension]
@@ -428,7 +434,7 @@ export function SettledOrderSummaryView({
 
       <section className="overflow-hidden rounded-xl border bg-card shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
-          <div className="inline-flex rounded-full border bg-card p-0.5 text-sm">
+          <div className="inline-flex flex-wrap gap-0.5 rounded-full border bg-card p-0.5 text-sm">
             {DIMENSIONS.map((item) => (
               <button
                 key={item.key}
@@ -534,6 +540,7 @@ export function SettledOrderSummaryView({
         口径说明：产品毛利 = 产品实收 − 结算成本（单位成本 × 数量），只计算产品本身，不扣运费、提成与手续费；产品实收与台账一致，为明细静态实收加生效的产品行收款分摊；
         USD 订单按订单汇率折算人民币，缺汇率的行单列「待补汇率」、不进入毛利率。成本为 0 或未填的产品行计入条数与数量、不计金额；
         取消结算后对应产品行自动从汇总中移除。本页数据只用于已结算订单，不影响利润核算。
+        产品分组取产品库当前分组（定制产品取最新版本分组），未分组单列「未分组」；发货分类未填写时单列「未分类」；国家取客户当前国家，未填写单列「（未填写）」。
         {ratePlan.totalOrders > 0 && (
           <>
             {' '}当前筛选 {ratePlan.totalOrders} 笔订单，其中美元 {ratePlan.usdOrders} 笔、人民币{' '}

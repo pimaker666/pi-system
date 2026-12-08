@@ -296,7 +296,12 @@ export interface SettledOrderRow {
   product_sku: string
   /** 下单快照名称（销售英文名），与 product_name 相同时前端不再重复展示。 */
   product_name_snapshot: string
+  /** 产品分组：普通产品取产品库当前分组，定制产品取最新版本分组；未分组为空。 */
+  product_group_id: string | null
+  product_group_name: string | null
   shipping_category: DailyOrderShippingCategory | null
+  /** 客户当前国家（与业绩页一致）；未填写为空。 */
+  country: string | null
   quantity: number
   unit_cost: number | null
   total_cost: number | null
