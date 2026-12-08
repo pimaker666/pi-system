@@ -267,7 +267,10 @@ function OperatorInlineOverride({
   return (
     <div className="w-full min-w-0 leading-tight">
       <div className="flex items-center justify-end gap-1">
-        <div className={cn('relative min-w-0', field === 'amount' ? 'w-28' : 'w-16')}>
+        {field === 'amount' && (
+          <span className="shrink-0 text-[10px] text-muted-foreground">合计</span>
+        )}
+        <div className={cn('relative min-w-0', field === 'amount' ? 'w-24' : 'w-16')}>
           <Input
             type="number"
             min={0}
@@ -284,7 +287,11 @@ function OperatorInlineOverride({
                 save()
               }
             }}
-            className={cn('h-7 w-full px-1 text-xs', field === 'amount' ? 'pr-9' : 'pr-5')}
+            className={cn(
+              'h-7 w-full px-1 text-xs',
+              field === 'amount' ? 'pr-9' : 'pr-5',
+              overrideValue != null && 'border-amber-300 text-amber-700',
+            )}
             aria-label={`手动调整订单 ${row.order_number || row.order_id} 的运营${INLINE_FIELD_LABELS[field]}`}
           />
           <span className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground">
@@ -304,15 +311,17 @@ function OperatorInlineOverride({
           <Save className="h-3.5 w-3.5" />
         </Button>
       </div>
-      <div
-        className={cn(
-          'mt-0.5 truncate text-[10px]',
-          overrideValue != null ? 'text-amber-600' : 'text-muted-foreground',
-        )}
-        title={hint}
-      >
-        {hint}
-      </div>
+      {field !== 'amount' && (
+        <div
+          className={cn(
+            'mt-0.5 truncate text-[10px]',
+            overrideValue != null ? 'text-amber-600' : 'text-muted-foreground',
+          )}
+          title={hint}
+        >
+          {hint}
+        </div>
+      )}
     </div>
   )
 }
@@ -1218,7 +1227,7 @@ export function OperatorCommissionManager({
                 </TableCell>
               </TableRow>
             ) : (
-              rows.map((row) => {
+              rows.map((row, rowIndex) => {
                 const key = keyOf(row)
                 const isSelf = row.operator_id === actorId
                 const hasRate = rowHasRate(row)
@@ -1230,10 +1239,13 @@ export function OperatorCommissionManager({
                   return (
                     <TableRow
                       key={`${key}-${productIndex}-${product?.item_id ?? 'none'}`}
-                      className={cn(isSelf && 'bg-primary/[0.03]')}
+                      className={cn(
+                        isSelf && 'bg-primary/[0.03]',
+                        isFirst && rowIndex > 0 && 'border-t-2 border-t-border',
+                      )}
                     >
                       {isFirst && !readOnly && (
-                        <TableCell rowSpan={rowSpan} className="align-middle">
+                        <TableCell rowSpan={rowSpan} className="align-top">
                           <input
                             type="checkbox"
                             className="h-4 w-4 rounded border-gray-300"
@@ -1250,39 +1262,39 @@ export function OperatorCommissionManager({
                       )}
                       {isFirst && (
                         <>
-                          <TableCell rowSpan={rowSpan} className="whitespace-nowrap align-middle tabular-nums">
+                          <TableCell rowSpan={rowSpan} className="whitespace-nowrap align-top tabular-nums">
                             {row.order_date}
                           </TableCell>
-                          <TableCell rowSpan={rowSpan} className="whitespace-nowrap align-middle">
+                          <TableCell rowSpan={rowSpan} className="whitespace-nowrap align-top">
                             {row.order_number || '—'}
                           </TableCell>
                           <TableCell
                             rowSpan={rowSpan}
-                            className="max-w-40 whitespace-normal break-words align-middle text-xs"
+                            className="max-w-40 whitespace-normal break-words align-top text-xs"
                             title={row.shipping_number ?? undefined}
                           >
                             {row.shipping_number || '—'}
                           </TableCell>
-                          <TableCell rowSpan={rowSpan} className="max-w-36 truncate align-middle">
+                          <TableCell rowSpan={rowSpan} className="max-w-36 truncate align-top">
                             {row.shop_name || '—'}
                           </TableCell>
                           {visibleColumns.has('shipping_date') && (
-                            <TableCell rowSpan={rowSpan} className="whitespace-nowrap align-middle">
+                            <TableCell rowSpan={rowSpan} className="whitespace-nowrap align-top">
                               {row.shipping_dates.join('、') || '—'}
                             </TableCell>
                           )}
                           {visibleColumns.has('shop_group') && (
-                            <TableCell rowSpan={rowSpan} className="max-w-32 truncate align-middle">
+                            <TableCell rowSpan={rowSpan} className="max-w-32 truncate align-top">
                               {row.shop_group_name || '—'}
                             </TableCell>
                           )}
-                          <TableCell rowSpan={rowSpan} className="max-w-36 truncate align-middle">
+                          <TableCell rowSpan={rowSpan} className="max-w-36 truncate align-top">
                             {row.customer_name || '—'}
                           </TableCell>
-                          <TableCell rowSpan={rowSpan} className="max-w-32 truncate align-middle">
+                          <TableCell rowSpan={rowSpan} className="max-w-32 truncate align-top">
                             {row.salesperson_name}
                           </TableCell>
-                          <TableCell rowSpan={rowSpan} className="whitespace-nowrap align-middle">
+                          <TableCell rowSpan={rowSpan} className="whitespace-nowrap align-top">
                             {row.operator_name}
                             {row.has_assignment ? (
                               <Badge variant="outline" className="ml-1.5 border-sky-200 bg-sky-50 text-[10px] text-sky-700">
@@ -1299,25 +1311,37 @@ export function OperatorCommissionManager({
                               </Badge>
                             ) : null}
                           </TableCell>
-                          <TableCell rowSpan={rowSpan} className="min-w-[130px] text-right align-middle tabular-nums">
-                            {canEditCommission && commissionEditable ? (
-                              <OperatorInlineOverride row={row} field="share" />
-                            ) : (
-                              <>
-                                {row.share_percent}%
-                                {row.override_share_percent != null && (
-                                  <div className="text-[10px] font-normal text-amber-600">手动</div>
-                                )}
-                                {canEditCommission && !commissionEditable && (
-                                  <div className="text-[10px] font-normal text-muted-foreground" title="已提交或已确认结清，需先撤回结清后才能修改">
-                                    已锁定
-                                  </div>
-                                )}
-                              </>
-                            )}
-                          </TableCell>
                         </>
                       )}
+                      <TableCell className="min-w-[128px] text-right align-top tabular-nums">
+                        {isFirst ? (
+                          canEditCommission && commissionEditable ? (
+                            <OperatorInlineOverride row={row} field="share" />
+                          ) : (
+                            <>
+                              {row.share_percent}%
+                              {row.override_share_percent != null && (
+                                <div className="text-[10px] font-normal text-amber-600">手动</div>
+                              )}
+                              {canEditCommission && !commissionEditable && (
+                                <div
+                                  className="text-[10px] font-normal text-muted-foreground"
+                                  title="已提交或已确认结清，需先撤回结清后才能修改"
+                                >
+                                  已锁定
+                                </div>
+                              )}
+                            </>
+                          )
+                        ) : (
+                          <span
+                            className="text-xs text-muted-foreground tabular-nums"
+                            title="同一订单的产品行共用订单级份额"
+                          >
+                            {row.share_percent}%
+                          </span>
+                        )}
+                      </TableCell>
                       <TableCell className="min-w-44 max-w-64 align-top">
                         <div className="truncate font-medium" title={product?.product_name ?? undefined}>
                           {product?.product_name || '—'}
@@ -1333,48 +1357,53 @@ export function OperatorCommissionManager({
                         {product ? money(product.product_received_amount, row.currency) : '—'}
                       </TableCell>
                       {isFirst && (
-                        <>
-                          <TableCell rowSpan={rowSpan} className="whitespace-nowrap text-right align-middle tabular-nums">
-                            {row.currency !== 'USD' ? (
-                              <span className="text-xs text-muted-foreground">—</span>
-                            ) : hasRate ? (
-                              <span className="text-xs text-muted-foreground">
-                                ×{Number(row.settlement_exchange_rate_to_cny).toFixed(4)}
-                              </span>
-                            ) : (
-                              <Badge
-                                variant="outline"
-                                className="border-amber-200 bg-amber-50 text-[10px] text-amber-700"
-                              >
-                                缺汇率
-                              </Badge>
-                            )}
-                          </TableCell>
-                          <TableCell rowSpan={rowSpan} className="min-w-[130px] text-right align-middle tabular-nums">
-                            {canEditCommission && commissionEditable ? (
-                              <OperatorInlineOverride row={row} field="rate" />
-                            ) : (
-                              <>
-                                {row.product_commission_rate}%
-                                {row.override_product_commission_rate != null ? (
-                                  <div className="text-[10px] font-normal text-amber-600">手动提点</div>
-                                ) : row.rate_mode === 'rules' ? (
-                                  <div className="text-[10px] font-normal text-muted-foreground">
-                                    {row.commission_rule_name ?? '规则未命中（0%）'}
-                                  </div>
-                                ) : null}
-                              </>
-                            )}
-                          </TableCell>
-                        </>
+                        <TableCell rowSpan={rowSpan} className="whitespace-nowrap text-right align-top tabular-nums">
+                          {row.currency !== 'USD' ? (
+                            <span className="text-xs text-muted-foreground">—</span>
+                          ) : hasRate ? (
+                            <span className="text-xs text-muted-foreground">
+                              ×{Number(row.settlement_exchange_rate_to_cny).toFixed(4)}
+                            </span>
+                          ) : (
+                            <Badge
+                              variant="outline"
+                              className="border-amber-200 bg-amber-50 text-[10px] text-amber-700"
+                            >
+                              缺汇率
+                            </Badge>
+                          )}
+                        </TableCell>
                       )}
+                      <TableCell className="min-w-[128px] text-right align-top tabular-nums">
+                        {isFirst ? (
+                          canEditCommission && commissionEditable ? (
+                            <OperatorInlineOverride row={row} field="rate" />
+                          ) : (
+                            <>
+                              {row.product_commission_rate}%
+                              {row.override_product_commission_rate != null ? (
+                                <div className="text-[10px] font-normal text-amber-600">手动提点</div>
+                              ) : row.rate_mode === 'rules' ? (
+                                <div className="text-[10px] font-normal text-muted-foreground">
+                                  {row.commission_rule_name ?? '规则未命中（0%）'}
+                                </div>
+                              ) : null}
+                            </>
+                          )
+                        ) : (
+                          <span
+                            className="text-xs text-muted-foreground tabular-nums"
+                            title="同一订单的产品行共用订单级提点"
+                          >
+                            {row.product_commission_rate}%
+                          </span>
+                        )}
+                      </TableCell>
                       <TableCell className="min-w-[150px] text-right align-top font-medium tabular-nums">
                         <div>{product ? money(product.commission_amount, row.currency) : '—'}</div>
                         {isFirst &&
                           (canEditCommission && commissionEditable ? (
-                            <div className="mt-1">
-                              <OperatorInlineOverride row={row} field="amount" />
-                            </div>
+                            <OperatorInlineOverride row={row} field="amount" />
                           ) : row.override_commission_amount != null ? (
                             <div className="text-[10px] font-normal text-amber-600">
                               手动金额 {money(row.override_commission_amount, row.currency)}
@@ -1383,7 +1412,7 @@ export function OperatorCommissionManager({
                       </TableCell>
                       {isFirst && (
                         <>
-                          <TableCell rowSpan={rowSpan} className="whitespace-nowrap align-middle">
+                          <TableCell rowSpan={rowSpan} className="whitespace-nowrap align-top">
                             <Badge variant="outline" className={statusBadgeClass(row.clearance_status)}>
                               {row.clearance_status ? STATUS_LABELS[row.clearance_status] : '未结清'}
                             </Badge>
@@ -1392,7 +1421,7 @@ export function OperatorCommissionManager({
                             )}
                           </TableCell>
                           {showActionColumn && (
-                            <TableCell rowSpan={rowSpan} className="align-middle">
+                            <TableCell rowSpan={rowSpan} className="align-top">
                               <div className="flex flex-wrap gap-1.5">
                                 {canAssignOrders && (
                                   <Button
