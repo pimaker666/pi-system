@@ -86,6 +86,7 @@ export default async function SettledCommissionPage({
           actorId={profile.id}
           canManageRules={false}
           canManageClearance={false}
+          canCancelClearances
           readOnly
           showSummary
           exportScope="settled"

@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { CheckCircle2, Download, Plus, RotateCcw, Save, Settings2, Trash2, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
@@ -43,6 +43,7 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { DateRangePicker } from '@/components/shared/date-range-picker'
 import {
+  cancelOperatorCommissionClearance,
   confirmOperatorCommissionClearance,
   rejectOperatorCommissionClearance,
   resetOperatorCommissionClearance,
@@ -627,6 +628,8 @@ interface OperatorCommissionManagerProps {
   canConfirmSelf?: boolean
   /** 财务/管理员可逐行手动调整运营提点、份额或金额。 */
   canEditCommission?: boolean
+  /** 财务/管理员可取消已确认结清的记录（已结清页使用）。 */
+  canCancelClearances?: boolean
   readOnly?: boolean
   showSummary?: boolean
   showFilters?: boolean
@@ -655,6 +658,7 @@ export function OperatorCommissionManager({
   canManageExchangeRate = false,
   canConfirmSelf = false,
   canEditCommission = false,
+  canCancelClearances = false,
   readOnly = false,
   showSummary = false,
   showFilters = true,
@@ -672,6 +676,7 @@ export function OperatorCommissionManager({
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false)
   const [rejectReason, setRejectReason] = useState('')
   const [withdrawDialogOpen, setWithdrawDialogOpen] = useState(false)
+  const [cancelClearanceDialogOpen, setCancelClearanceDialogOpen] = useState(false)
   const [rulesDialogOpen, setRulesDialogOpen] = useState(false)
   const [rulesShopId, setRulesShopId] = useState(shops[0]?.id ?? '')
   const [rulesRows, setRulesRows] = useState<RuleDraft[]>([])
@@ -689,7 +694,18 @@ export function OperatorCommissionManager({
     operator_id: row.operator_id,
   }))
   const exportPending = exportingMode !== null
-  const selectableRows = useMemo(() => rows.filter(rowHasRate), [rows])
+  /** 已结清页的「取消结清」模式：readOnly 下仅允许勾选已确认结清的记录。 */
+  const selectingForCancel = readOnly && canCancelClearances
+  const selectionEnabled = !readOnly || selectingForCancel
+  const isRowSelectable = useCallback(
+    (row: OperatorCommissionRow) =>
+      selectingForCancel ? row.clearance_status === 'confirmed' : rowHasRate(row),
+    [selectingForCancel],
+  )
+  const selectableRows = useMemo(
+    () => rows.filter((row) => isRowSelectable(row)),
+    [rows, isRowSelectable],
+  )
   const allSelectableSelected =
     selectableRows.length > 0 && selectableRows.every((row) => selected.has(keyOf(row)))
   const someSelectableSelected = selectableRows.some((row) => selected.has(keyOf(row)))
@@ -731,7 +747,7 @@ export function OperatorCommissionManager({
   const showActionColumn = !readOnly && canAssignOrders
   const [visibleColumns, setVisibleColumns] = useState<Set<OptionalOperatorColumn>>(new Set())
   const tableColumnCount =
-    15 + (readOnly ? 0 : 1) + (showActionColumn ? 1 : 0) + visibleColumns.size
+    15 + (selectionEnabled ? 1 : 0) + (showActionColumn ? 1 : 0) + visibleColumns.size
 
   function toggleVisibleColumn(column: OptionalOperatorColumn, checked: boolean) {
     setVisibleColumns((current) => {
@@ -937,6 +953,21 @@ export function OperatorCommissionManager({
       }
       toast.success('已撤回所选运营提成结清')
       setWithdrawDialogOpen(false)
+      setSelected(new Set())
+      router.refresh()
+    })
+  }
+
+  function cancelSelected() {
+    if (selectedItems.length === 0) return
+    startTransition(async () => {
+      const result = await cancelOperatorCommissionClearance({ items: selectedItems })
+      if (!result.ok) {
+        toast.error(result.error ?? '取消结清失败')
+        return
+      }
+      toast.success('已取消所选运营提成结清')
+      setCancelClearanceDialogOpen(false)
       setSelected(new Set())
       router.refresh()
     })
@@ -1185,6 +1216,31 @@ export function OperatorCommissionManager({
         </div>
       )}
 
+      {selectingForCancel && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-3 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={selectedItems.length === 0 || pending}
+            onClick={() => setCancelClearanceDialogOpen(true)}
+          >
+            <RotateCcw className="mr-1.5 h-4 w-4" />
+            取消结清（{selectedItems.length}）
+          </Button>
+          {selectedRows.length > 0 && (
+            <span className="text-sm text-muted-foreground">
+              已选 {selectedRows.length} 个订单提成 · 总提成{' '}
+              <span className="font-medium text-sky-950 tabular-nums">
+                {formatCommissionAmount(selectedTotals.commissionTotal)}
+              </span>
+            </span>
+          )}
+          <span className="text-xs text-muted-foreground">
+            仅可取消当前页已结清的记录；取消后回到未结清状态，可重新调整提点/份额并再次提交，已结清汇总同步回退。
+          </span>
+        </div>
+      )}
+
       {!readOnly && canManageExchangeRate && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
           <label htmlFor="operator-exchange-rate" className="text-sm font-medium">
@@ -1285,15 +1341,15 @@ export function OperatorCommissionManager({
         <Table containerClassName="overflow-visible" className="w-full min-w-[1680px] text-sm">
           <TableHeader>
             <TableRow className="bg-background">
-              {!readOnly && (
+              {selectionEnabled && (
                 <TableHead className="sticky top-0 z-20 w-9 bg-background shadow-sm">
                   {selectableRows.length > 0 && (
                     <input
                       ref={selectAllRef}
                       type="checkbox"
                       className="h-4 w-4 rounded border-gray-300"
-                      aria-label="全选本页可结清记录"
-                      title="全选本页可结清记录"
+                      aria-label={selectingForCancel ? '全选本页已结清记录' : '全选本页可结清记录'}
+                      title={selectingForCancel ? '全选本页已结清记录' : '全选本页可结清记录'}
                       checked={allSelectableSelected}
                       onChange={(event) => toggleSelectAll(event.target.checked)}
                     />
@@ -1355,17 +1411,19 @@ export function OperatorCommissionManager({
                         isFirst && rowIndex > 0 && 'border-t-2 border-t-border',
                       )}
                     >
-                      {isFirst && !readOnly && (
+                      {isFirst && selectionEnabled && (
                         <TableCell rowSpan={rowSpan} className="align-top">
                           <input
                             type="checkbox"
                             className="h-4 w-4 rounded border-gray-300"
                             checked={selected.has(key)}
-                            disabled={!hasRate}
+                            disabled={!isRowSelectable(row)}
                             title={
-                              hasRate
+                              isRowSelectable(row)
                                 ? undefined
-                                : '请先保存美元兑人民币汇率，计算运营提成后再提交结清'
+                                : selectingForCancel
+                                  ? '仅已结清记录可取消结清'
+                                  : '请先保存美元兑人民币汇率，计算运营提成后再提交结清'
                             }
                             onChange={() => toggleRow(row)}
                           />
@@ -1562,7 +1620,7 @@ export function OperatorCommissionManager({
               <OperatorTotalsRow
                 label={`本页合计（${pageTotals.rowCount} 个订单提成 · ${pageProductRowCount} 个产品行）`}
                 totals={pageTotals}
-                showCheckboxColumn={!readOnly}
+                showCheckboxColumn={selectionEnabled}
                 showActionColumn={showActionColumn}
                 extraColumns={visibleColumns.size}
               />
@@ -1571,7 +1629,7 @@ export function OperatorCommissionManager({
               <OperatorTotalsRow
                 label={`已选合计（${selectedRows.length} 个订单提成 · ${selectedProductRowCount} 个产品行）`}
                 totals={selectedTotals}
-                showCheckboxColumn={!readOnly}
+                showCheckboxColumn={selectionEnabled}
                 showActionColumn={showActionColumn}
                 extraColumns={visibleColumns.size}
               />
@@ -1677,6 +1735,21 @@ export function OperatorCommissionManager({
           <AlertDialogFooter>
             <AlertDialogCancel>取消</AlertDialogCancel>
             <AlertDialogAction onClick={withdrawSelected}>确认撤回</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={cancelClearanceDialogOpen} onOpenChange={setCancelClearanceDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>取消所选运营提成结清？</AlertDialogTitle>
+            <AlertDialogDescription>
+              取消后这些记录会回到未结清状态，可从已结清汇总中回退，美元汇率随之解锁，可重新调整提点、份额后再次提交结清。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction onClick={cancelSelected}>确认取消结清</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

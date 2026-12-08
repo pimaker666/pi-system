@@ -98,6 +98,7 @@ const operatorCommissionItemRateSchema = z.object({
 
 function revalidateOperatorCommission() {
   revalidatePath('/finance/commission')
+  revalidatePath('/finance/commission/settled')
   revalidatePath('/finance/my-commission')
 }
 
@@ -787,6 +788,61 @@ export async function resetOperatorCommissionClearance(input: {
     if ((data?.length ?? 0) === 0) {
       return { ok: false, error: '部分记录已结清或不存在，请刷新页面后重试' }
     }
+  }
+
+  revalidateOperatorCommission()
+  return { ok: true }
+}
+
+/**
+ * 取消已确认结清的运营提成：删除已结清记录，回退为未结清，可重新调整并再次提交。
+ * 仅财务/管理员可操作。
+ */
+export async function cancelOperatorCommissionClearance(input: {
+  items: Array<{ business_order_id: string; operator_id: string }>
+}): Promise<ActionResult> {
+  await requireFinanceAccess()
+  const parsed = clearanceActionSchema.safeParse(input)
+  if (!parsed.success) {
+    return { ok: false, fieldErrors: parsed.error.flatten().fieldErrors }
+  }
+
+  const supabase = await createClient()
+  const items = [
+    ...new Map(
+      parsed.data.items.map((item) => [
+        clearanceKey(item.business_order_id, item.operator_id),
+        item,
+      ]),
+    ).values(),
+  ]
+  const orderIds = [...new Set(items.map((item) => item.business_order_id))]
+  const { data: rows, error: readError } = await supabase
+    .from('finance_business_order_operator_commission_clearances')
+    .select('business_order_id, operator_id, status')
+    .in('business_order_id', orderIds)
+  if (readError) return { ok: false, error: readError.message }
+
+  const confirmedKeys = new Set(
+    (rows ?? [])
+      .filter((row) => row.status === 'confirmed')
+      .map((row) => clearanceKey(row.business_order_id, row.operator_id)),
+  )
+  const missingCount = items.filter(
+    (item) => !confirmedKeys.has(clearanceKey(item.business_order_id, item.operator_id)),
+  ).length
+  if (missingCount > 0) {
+    return { ok: false, error: `有 ${missingCount} 条记录未结清或不存在，请刷新页面后重试` }
+  }
+
+  for (const item of items) {
+    const { error } = await supabase
+      .from('finance_business_order_operator_commission_clearances')
+      .delete()
+      .eq('business_order_id', item.business_order_id)
+      .eq('operator_id', item.operator_id)
+      .eq('status', 'confirmed')
+    if (error) return { ok: false, error: error.message }
   }
 
   revalidateOperatorCommission()
