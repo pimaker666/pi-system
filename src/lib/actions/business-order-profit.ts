@@ -18,6 +18,8 @@ export interface BusinessOrderProfitRow {
   product_cost: number
   freight_cost: number
   commission_amount: number
+  product_commission_amount: number
+  freight_commission_amount: number
   fee_amount: number
   profit_amount: number
 }
@@ -31,6 +33,8 @@ function normalizeProfitRows(data: unknown): BusinessOrderProfitRow[] {
     product_cost: Number(row.product_cost),
     freight_cost: Number(row.freight_cost),
     commission_amount: Number(row.commission_amount),
+    product_commission_amount: Number(row.product_commission_amount ?? 0),
+    freight_commission_amount: Number(row.freight_commission_amount ?? 0),
     fee_amount: Number(row.fee_amount),
     profit_amount: Number(row.profit_amount),
   }))
