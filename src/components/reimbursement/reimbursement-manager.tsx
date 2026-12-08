@@ -128,6 +128,23 @@ export function ReimbursementManager({
     return month ? new Set([month]) : new Set()
   })
   const [expandedRequests, setExpandedRequests] = useState<Set<string>>(new Set())
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [exporting, setExporting] = useState<null | 'all' | 'selected'>(null)
+
+  // 刷新后报销单可能被删除或转移可见性，勾选集合随之收敛，避免导出幽灵 ID
+  useEffect(() => {
+    setSelectedIds((current) => {
+      if (current.size === 0) return current
+      const valid = new Set(requests.map((request) => request.id))
+      let changed = false
+      const next = new Set<string>()
+      for (const id of current) {
+        if (valid.has(id)) next.add(id)
+        else changed = true
+      }
+      return changed ? next : current
+    })
+  }, [requests])
 
   const counts = useMemo(() => {
     const map = new Map<FinanceReimbursementStatus, number>()
@@ -194,12 +211,85 @@ export function ReimbursementManager({
     return [...map.values()].sort((a, b) => b.month.localeCompare(a.month))
   }, [filtered])
 
+  const filteredIds = useMemo(() => filtered.map((request) => request.id), [filtered])
+  const allFilteredSelected =
+    filteredIds.length > 0 && filteredIds.every((id) => selectedIds.has(id))
+  const someFilteredSelected =
+    !allFilteredSelected && filteredIds.some((id) => selectedIds.has(id))
+
   function changeStatusFilter(value: FinanceReimbursementStatus | 'all') {
     setStatusFilter(value)
     setExpandedRequests(new Set())
+    // 导出「所选」只针对当前筛选可见的报销单，换筛选时清空选择避免导出隐藏行
+    setSelectedIds(new Set())
     const next = value === 'all' ? requests : requests.filter((request) => request.status === value)
     const month = latestExpenseMonth(next)
     setExpandedMonths(month ? new Set([month]) : new Set())
+  }
+
+  function toggleSelection(requestId: string, checked: boolean) {
+    setSelectedIds((current) => {
+      const next = new Set(current)
+      if (checked) next.add(requestId)
+      else next.delete(requestId)
+      return next
+    })
+  }
+
+  function toggleMonthSelection(requestIds: string[], checked: boolean) {
+    setSelectedIds((current) => {
+      const next = new Set(current)
+      for (const id of requestIds) {
+        if (checked) next.add(id)
+        else next.delete(id)
+      }
+      return next
+    })
+  }
+
+  function toggleSelectAll(checked: boolean) {
+    setSelectedIds(checked ? new Set(filteredIds) : new Set())
+  }
+
+  async function handleExport(mode: 'all' | 'selected') {
+    const ids = mode === 'all' ? filteredIds : [...selectedIds]
+    if (ids.length === 0) {
+      toast.error(mode === 'all' ? '当前筛选没有可导出的报销单' : '请先勾选要导出的报销单')
+      return
+    }
+    setExporting(mode)
+    try {
+      const response = await fetch('/api/reimbursement/export-list', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ request_ids: ids }),
+      })
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as { error?: string } | null
+        toast.error(payload?.error ?? '导出失败，请稍后重试')
+        return
+      }
+      const blob = await response.blob()
+      const disposition = response.headers.get('Content-Disposition') ?? ''
+      const encodedName = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1]
+      const plainName = disposition.match(/filename="?([^";]+)"?/i)?.[1]
+      const fileName = encodedName
+        ? decodeURIComponent(encodedName)
+        : (plainName ?? '费用报销明细.xlsx')
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = fileName
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(url)
+      toast.success(`已导出 ${ids.length} 张报销单`)
+    } catch {
+      toast.error('导出失败，请稍后重试')
+    } finally {
+      setExporting(null)
+    }
   }
 
   function toggleMonth(month: string) {
@@ -346,6 +436,43 @@ export function ReimbursementManager({
         )}
       </div>
 
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="flex cursor-pointer items-center gap-1.5 text-sm">
+          <input
+            type="checkbox"
+            className="h-4 w-4 rounded border-gray-300"
+            checked={allFilteredSelected}
+            ref={(element) => {
+              if (element) element.indeterminate = someFilteredSelected
+            }}
+            disabled={filteredIds.length === 0}
+            onChange={(event) => toggleSelectAll(event.target.checked)}
+          />
+          全选当前筛选
+        </label>
+        <span className="text-xs text-muted-foreground">已选 {selectedIds.size} 张</span>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={exporting !== null || selectedIds.size === 0}
+            onClick={() => handleExport('selected')}
+          >
+            <Download className="mr-1.5 h-4 w-4" />
+            {exporting === 'selected' ? '导出中…' : `导出所选（${selectedIds.size}）`}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={exporting !== null || filteredIds.length === 0}
+            onClick={() => handleExport('all')}
+          >
+            <Download className="mr-1.5 h-4 w-4" />
+            {exporting === 'all' ? '导出中…' : `导出全部（${filteredIds.length}）`}
+          </Button>
+        </div>
+      </div>
+
       <div className="rounded-md border">
         <Table>
           <TableHeader>
@@ -439,6 +566,39 @@ export function ReimbursementManager({
                           <Table>
                             <TableHeader>
                               <TableRow>
+                                <TableHead className="w-10">
+                                  <input
+                                    type="checkbox"
+                                    className="h-4 w-4 rounded border-gray-300"
+                                    aria-label={`全选 ${monthTitle(group.month)} 的报销单`}
+                                    checked={
+                                      group.requests.length > 0 &&
+                                      group.requests.every((request) =>
+                                        selectedIds.has(request.id),
+                                      )
+                                    }
+                                    ref={(element) => {
+                                      if (element) {
+                                        const allSelected =
+                                          group.requests.length > 0 &&
+                                          group.requests.every((request) =>
+                                            selectedIds.has(request.id),
+                                          )
+                                        element.indeterminate =
+                                          !allSelected &&
+                                          group.requests.some((request) =>
+                                            selectedIds.has(request.id),
+                                          )
+                                      }
+                                    }}
+                                    onChange={(event) =>
+                                      toggleMonthSelection(
+                                        group.requests.map((request) => request.id),
+                                        event.target.checked,
+                                      )
+                                    }
+                                  />
+                                </TableHead>
                                 <TableHead className="w-32">报销日期</TableHead>
                                 <TableHead className="w-28">报销人</TableHead>
                                 <TableHead>项目名称</TableHead>
@@ -458,6 +618,17 @@ export function ReimbursementManager({
                                 return (
                                   <Fragment key={request.id}>
                                     <TableRow>
+                                      <TableCell className="w-10">
+                                        <input
+                                          type="checkbox"
+                                          className="h-4 w-4 rounded border-gray-300"
+                                          checked={selectedIds.has(request.id)}
+                                          onChange={(event) =>
+                                            toggleSelection(request.id, event.target.checked)
+                                          }
+                                          aria-label={`选择 ${displayProfileName(request.applicant)} ${formatDate(request.expense_date)} 的报销单`}
+                                        />
+                                      </TableCell>
                                       <TableCell>
                                         <div className="flex items-center gap-1.5">
                                           <Button
@@ -557,7 +728,7 @@ export function ReimbursementManager({
                                     </TableRow>
                                     {itemsOpen && (
                                       <TableRow className="bg-muted/20 hover:bg-muted/20">
-                                        <TableCell colSpan={8} className="p-0">
+                                        <TableCell colSpan={9} className="p-0">
                                           <div className="px-4 py-3">
                                             <ReimbursementItemsTable
                                               items={request.items ?? []}
@@ -589,7 +760,7 @@ export function ReimbursementManager({
         </Table>
       </div>
       <p className="text-xs text-muted-foreground">
-        月份按「报销日期」归集；有效金额不含已驳回单。
+        月份按「报销日期」归集；有效金额不含已驳回单。导出 Excel 会按明细逐行展开，每张凭证单独占一个单元格（每条明细最多嵌入 8 张）。
       </p>
 
       <ReimbursementFormDialog
