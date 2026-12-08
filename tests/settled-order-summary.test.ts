@@ -4,7 +4,9 @@ import assert from 'node:assert/strict'
 import {
   formatSettledPeriodLabel,
   previousPeriod,
+  settledItemStaticReceived,
   settledLineRevenueCny,
+  sumActiveItemAllocations,
   summarizeSettledOrders,
 } from '../src/lib/settled-order-summary.ts'
 import type { SettledOrderRow } from '../src/types/index.ts'
@@ -131,4 +133,25 @@ test('年月辅助函数', () => {
   assert.equal(previousPeriod('2026-09'), '2026-08')
   assert.equal(formatSettledPeriodLabel('2026-09', '2026-11'), '2026-09至2026-11')
   assert.equal(formatSettledPeriodLabel(null, null), '全部年月')
+})
+
+test('产品行收款分摊只取生效的产品行分摊', () => {
+  const byItem = sumActiveItemAllocations([
+    { order_item_id: 'i1', allocation_target: 'item', amount: 26784, voided_at: null },
+    { order_item_id: 'i1', allocation_target: 'item', amount: 500, voided_at: null },
+    { order_item_id: 'i1', allocation_target: 'item', amount: 100, voided_at: '2026-10-01T00:00:00Z' },
+    { order_item_id: 'i1', allocation_target: 'item', amount: 200, voided_at: null, transfer: { voided_at: '2026-10-02T00:00:00Z' } },
+    { order_item_id: 'i1', allocation_target: 'shipping', amount: 999, voided_at: null },
+    { order_item_id: null, allocation_target: 'order', amount: 888, voided_at: null },
+    { order_item_id: 'i2', allocation_target: 'item', amount: 0, voided_at: null },
+  ])
+  assert.equal(byItem.get('i1'), 27284)
+  assert.equal(byItem.has('i2'), false)
+  assert.equal(byItem.size, 1)
+})
+
+test('静态产品实收为空时按行金额兜底', () => {
+  assert.equal(settledItemStaticReceived(27000, 53784), 27000)
+  assert.equal(settledItemStaticReceived(null, 53784), 53784)
+  assert.equal(settledItemStaticReceived(null, null), null)
 })

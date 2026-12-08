@@ -531,7 +531,7 @@ export function SettledOrderSummaryView({
       </section>
 
       <p className="rounded-xl border bg-muted/30 px-4 py-3 text-xs leading-6 text-muted-foreground">
-        口径说明：产品毛利 = 产品实收 − 结算成本（单位成本 × 数量），只计算产品本身，不扣运费、提成与手续费；
+        口径说明：产品毛利 = 产品实收 − 结算成本（单位成本 × 数量），只计算产品本身，不扣运费、提成与手续费；产品实收与台账一致，为明细静态实收加生效的产品行收款分摊；
         USD 订单按订单汇率折算人民币，缺汇率的行单列「待补汇率」、不进入毛利率。成本为 0 或未填的产品行计入条数与数量、不计金额；
         取消结算后对应产品行自动从汇总中移除。本页数据只用于已结算订单，不影响利润核算。
         {ratePlan.totalOrders > 0 && (

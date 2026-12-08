@@ -5,7 +5,7 @@ import {
 } from '@/lib/business-order-financials'
 import { fetchProductFinancialLabelsCached } from '@/lib/business-order-financials-server'
 import { customerNameFromSnapshot } from '@/lib/customer-snapshot'
-import { summarizeSettledOrders, type SettledOrderSummary } from '@/lib/settled-order-summary'
+import { summarizeSettledOrders, sumActiveItemAllocations, settledItemStaticReceived, type SettledOrderSummary } from '@/lib/settled-order-summary'
 import { displayProfileName } from '@/lib/utils'
 import type {
   BusinessOrderItemSourceType,
@@ -46,6 +46,7 @@ interface SettlementQueryRow {
     source_type: BusinessOrderItemSourceType
     daily_shipping_category: DailyOrderShippingCategory | null
     product_received_amount: number | string | null
+    line_amount: number | string | null
     order: {
       id: string
       order_number: string
@@ -62,6 +63,13 @@ interface SettlementQueryRow {
       salesperson_name_snapshot: string | null
       salesperson_display_name_snapshot: string | null
       salesperson: ProfileSnapshot | null
+      business_order_payment_allocations: {
+        order_item_id: string | null
+        allocation_target: string
+        amount: number | string
+        voided_at: string | null
+        transfer: { voided_at: string | null } | null
+      }[]
     } | null
   } | null
 }
@@ -76,12 +84,17 @@ const SELECT = `
   item:business_order_items!inner(
     id, name_snapshot, sku_snapshot, product_id, source_type, daily_shipping_category,
     product_received_amount,
+    line_amount,
     order:business_orders!inner(
       id, order_number, external_order_number, order_date, currency, exchange_rate_to_cny,
       status, closed_at, voided_at,
       shop_name_snapshot, shop_group_name_snapshot, customer_snapshot,
       salesperson_name_snapshot, salesperson_display_name_snapshot,
-      salesperson:profiles!salesperson_id(id, chinese_name, full_name, email)
+      salesperson:profiles!salesperson_id(id, chinese_name, full_name, email),
+      business_order_payment_allocations(
+        order_item_id, allocation_target, amount, voided_at,
+        transfer:business_customer_transfers(voided_at)
+      )
     )
   )
 `
@@ -218,6 +231,17 @@ export async function fetchSettledOrders(
     : new Map<string, ProductFinancialLabel>()
 
   const allRows: SettledOrderRow[] = []
+  // 一笔订单可能有多条结算明细，收款分摊按订单只解析一次。
+  const allocationByOrder = new Map<string, Map<string, number>>()
+  const itemAllocations = (orderId: string, order: SettlementOrder) => {
+    let byItem = allocationByOrder.get(orderId)
+    if (!byItem) {
+      byItem = sumActiveItemAllocations(order.business_order_payment_allocations ?? [])
+      allocationByOrder.set(orderId, byItem)
+    }
+    return byItem
+  }
+
   for (const { record, item, order } of pending) {
     const period = String(record.period).slice(0, 7)
 
@@ -233,6 +257,14 @@ export async function fetchSettledOrders(
     )
     const productName = display?.name || productNameSnapshot || '—'
     const productSku = display ? display.sku ?? productSkuSnapshot : productSkuSnapshot
+    // 与台账一致：静态产品实收（历史行按行金额兜底）+ 未作废的产品行收款分摊。
+    const staticReceived = settledItemStaticReceived(
+      item.product_received_amount == null ? null : Number(item.product_received_amount),
+      item.line_amount == null ? null : Number(item.line_amount),
+    )
+    const itemAllocated = itemAllocations(order.id, order).get(item.id) ?? 0
+    const productReceived =
+      staticReceived == null ? null : Math.round((staticReceived + itemAllocated) * 10000) / 10000
 
     allRows.push({
       business_order_item_id: record.business_order_item_id,
@@ -255,8 +287,7 @@ export async function fetchSettledOrders(
       quantity,
       unit_cost: unitCost,
       total_cost: unitCost == null ? null : Math.round(unitCost * quantity * 10000) / 10000,
-      product_received_amount:
-        item.product_received_amount == null ? null : Number(item.product_received_amount),
+      product_received_amount: productReceived,
       exchange_rate_to_cny:
         order.exchange_rate_to_cny == null ? null : Number(order.exchange_rate_to_cny),
       order_status: order.status,

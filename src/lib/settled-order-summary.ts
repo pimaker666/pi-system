@@ -2,6 +2,7 @@ import type { SettledOrderRow } from '@/types'
 
 /**
  * 已结算订单汇总口径：
+ * - 产品实收与台账一致：明细静态实收（为空时按行金额兜底）+ 未作废的产品行收款分摊；
  * - 金额只统计「产品实收可按人民币折算」且「结算成本大于 0」的产品行；
  * - 人民币订单实收即人民币；美元订单实收 × 订单汇率折算人民币；
  * - 缺汇率、缺实收、成本为空或 0 的产品行只计入条数与数量，不计金额，
@@ -92,6 +93,45 @@ export function settledLineRevenueCny(row: SettledOrderRow): number | null {
   const rate = row.exchange_rate_to_cny
   if (rate == null || !Number.isFinite(rate) || rate <= 0) return null
   return round4(received * rate)
+}
+
+export interface SettledPaymentAllocation {
+  order_item_id: string | null
+  allocation_target: string
+  amount: number | string
+  voided_at: string | null
+  transfer?: { voided_at: string | null } | null
+}
+
+/**
+ * 产品行收款分摊：与台账 businessOrderAllocationBreakdown 一致，
+ * 只取未作废、所属转账未作废、落到具体产品行的分摊，按产品行汇总。
+ */
+export function sumActiveItemAllocations(
+  allocations: SettledPaymentAllocation[],
+): Map<string, number> {
+  const byItem = new Map<string, number>()
+  for (const allocation of allocations) {
+    if (allocation.voided_at || allocation.transfer?.voided_at) continue
+    if (allocation.allocation_target !== 'item' || !allocation.order_item_id) continue
+    const amount = Number(allocation.amount)
+    if (!Number.isFinite(amount) || amount === 0) continue
+    const itemId = allocation.order_item_id
+    byItem.set(itemId, round4((byItem.get(itemId) ?? 0) + amount))
+  }
+  return byItem
+}
+
+/** 明细静态产品实收；0034 之前的历史行按行金额兜底。 */
+export function settledItemStaticReceived(
+  productReceivedAmount: number | null,
+  lineAmount: number | null,
+): number | null {
+  if (productReceivedAmount != null && Number.isFinite(productReceivedAmount)) {
+    return productReceivedAmount
+  }
+  if (lineAmount != null && Number.isFinite(lineAmount)) return lineAmount
+  return null
 }
 
 function marginOf(profit: number, revenue: number): number | null {
