@@ -1550,9 +1550,14 @@ export function OperatorCommissionManager({
                         <TableCell rowSpan={rowSpan} className="whitespace-nowrap text-right align-top tabular-nums">
                           {row.currency !== 'USD' ? (
                             <span className="text-xs text-muted-foreground">—</span>
-                          ) : hasRate ? (
+                          ) : displayRate(row, currentExchangeRate) != null ? (
                             <span className="text-xs text-muted-foreground">
-                              ×{Number(row.settlement_exchange_rate_to_cny).toFixed(4)}
+                              ×{Number(displayRate(row, currentExchangeRate)).toFixed(4)}
+                              {hasRate ? null : (
+                                <span className="ml-1 text-amber-600" title="页面填写的汇率尚未保存，保存后用于结清">
+                                  未保存
+                                </span>
+                              )}
                             </span>
                           ) : (
                             <Badge
