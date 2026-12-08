@@ -133,6 +133,19 @@ function settlementRate(row: OperatorCommissionRow) {
   return rate != null && rate > 0 ? rate : null
 }
 
+/** 展示口径：页面已填汇率优先（与业务提成一致），其次订单已保存汇率；人民币行恒为 1。 */
+function displayRate(row: OperatorCommissionRow, pageRate: number | null) {
+  if (row.currency !== 'USD') return 1
+  const rate = pageRate ?? row.settlement_exchange_rate_to_cny
+  return rate != null && rate > 0 ? rate : null
+}
+
+function formatRowCny(value: number, row: OperatorCommissionRow, pageRate: number | null) {
+  const rate = displayRate(row, pageRate)
+  if (rate == null) return '请填写汇率'
+  return formatCommissionAmount(value * rate)
+}
+
 function rowHasRate(row: OperatorCommissionRow) {
   return settlementRate(row) != null
 }
@@ -391,9 +404,11 @@ function OperatorItemRateEditor({
  */
 function OperatorManualAmountNote({
   row,
+  pageRate,
   readOnly,
 }: {
   row: OperatorCommissionRow
+  pageRate: number | null
   readOnly: boolean
 }) {
   const router = useRouter()
@@ -420,7 +435,7 @@ function OperatorManualAmountNote({
 
   return (
     <div className="text-[10px] font-normal text-amber-600">
-      手动合计 {money(row.override_commission_amount ?? 0, row.currency)}
+      手动合计 {formatRowCny(row.override_commission_amount ?? 0, row, pageRate)}
       {!readOnly && (
         <>
           {' · '}
@@ -445,7 +460,10 @@ interface OperatorTotals {
   commissionTotal: number
 }
 
-function summarizeOperatorRows(rows: OperatorCommissionRow[]): OperatorTotals {
+function summarizeOperatorRows(
+  rows: OperatorCommissionRow[],
+  pageRate: number | null = null,
+): OperatorTotals {
   const totals: OperatorTotals = {
     rowCount: rows.length,
     missingRateRows: 0,
@@ -453,7 +471,7 @@ function summarizeOperatorRows(rows: OperatorCommissionRow[]): OperatorTotals {
     commissionTotal: 0,
   }
   for (const row of rows) {
-    const rate = settlementRate(row)
+    const rate = displayRate(row, pageRate)
     if (rate == null) {
       totals.missingRateRows += 1
       continue
@@ -719,8 +737,11 @@ export function OperatorCommissionManager({
     const value = Number(exchangeRate)
     return Number.isFinite(value) && value > 0 ? value : null
   }, [exchangeRate])
-  const pageTotals = useMemo(() => summarizeOperatorRows(rows), [rows])
-  const selectedTotals = useMemo(() => summarizeOperatorRows(selectedRows), [selectedRows])
+  const pageTotals = useMemo(() => summarizeOperatorRows(rows, currentExchangeRate), [rows, currentExchangeRate])
+  const selectedTotals = useMemo(
+    () => summarizeOperatorRows(selectedRows, currentExchangeRate),
+    [selectedRows, currentExchangeRate],
+  )
   const pageProductRowCount = useMemo(
     () => rows.reduce((count, row) => count + Math.max(1, row.products.length), 0),
     [rows],
@@ -1523,7 +1544,7 @@ export function OperatorCommissionManager({
                         {product ? formatAmount(product.quantity) : '—'}
                       </TableCell>
                       <TableCell className="text-right align-top tabular-nums">
-                        {product ? money(product.product_received_amount, row.currency) : '—'}
+                        {product ? formatRowCny(product.product_received_amount, row, currentExchangeRate) : '—'}
                       </TableCell>
                       {isFirst && (
                         <TableCell rowSpan={rowSpan} className="whitespace-nowrap text-right align-top tabular-nums">
@@ -1574,10 +1595,13 @@ export function OperatorCommissionManager({
                         )}
                       </TableCell>
                       <TableCell className="min-w-[120px] text-right align-top font-medium tabular-nums">
-                        <div>{product ? money(product.commission_amount, row.currency) : '—'}</div>
+                        <div>
+                          {product ? formatRowCny(product.commission_amount, row, currentExchangeRate) : '—'}
+                        </div>
                         {isFirst && row.override_commission_amount != null && (
                           <OperatorManualAmountNote
                             row={row}
+                            pageRate={currentExchangeRate}
                             readOnly={!canEditCommission || !commissionEditable}
                           />
                         )}
