@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { Fragment, useMemo, useState, useTransition } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Check, ChevronDown, ChevronRight, ChevronsUpDown, Download } from 'lucide-react'
 import { toast } from 'sonner'
@@ -26,7 +26,10 @@ import { SHIPPING_LABELS } from '@/lib/daily-orders'
 import { formatCny } from '@/lib/finance'
 import type { BusinessOrderProfitRow } from '@/lib/actions/business-order-profit'
 import { cn, formatCurrency } from '@/lib/utils'
-import type { BusinessPerformanceFilters } from '@/lib/actions/business-orders'
+import {
+  getBusinessPerformanceMultiDimension,
+  type BusinessPerformanceFilters,
+} from '@/lib/actions/business-orders'
 import type {
   BusinessPerformanceCustomerCohortRow,
   BusinessPerformanceDimension,
@@ -477,6 +480,30 @@ export function PerformanceManager({
   const [selectedDimensionValues, setSelectedDimensionValues] = useState<[string[], string[], string[]]>([[], [], []])
   const [multiMetric, setMultiMetric] = useState<MultiMetric>('amount')
   const [collapsedMultiGroups, setCollapsedMultiGroups] = useState<Set<string>>(new Set())
+  // 维度切换改为前端取数：不再整页跳转，保留滚动位置与折叠状态。
+  const [multiRowsState, setMultiRowsState] = useState(multiDimensionRows)
+  const [syncedMultiRows, setSyncedMultiRows] = useState(multiDimensionRows)
+  const [multiPending, startMultiTransition] = useTransition()
+  const multiRequestRef = useRef(0)
+  // 记录最近一次成功展示的维度与数据，请求失败时回退到这里而不是上一次点击。
+  const lastGoodMultiRef = useRef<{
+    dimensions: [BusinessPerformanceDimension, BusinessPerformanceDimension | null, BusinessPerformanceDimension | null]
+    rows: BusinessPerformanceMultiDimensionRow[]
+  }>({ dimensions: multiDimensions, rows: multiDimensionRows })
+  if (multiDimensionRows !== syncedMultiRows) {
+    // 筛选条件变更后服务端回传新的多维行，覆盖本地维度切换结果。
+    setSyncedMultiRows(multiDimensionRows)
+    setMultiRowsState(multiDimensionRows)
+  }
+  useEffect(() => {
+    // 服务端数据更新后，丢弃仍在途中的旧维度请求，并把这份数据记为最新的正确状态。
+    multiRequestRef.current += 1
+    lastGoodMultiRef.current = { dimensions: multiDimensions, rows: multiDimensionRows }
+  }, [multiDimensionRows, multiDimensions])
+  useEffect(() => {
+    // 前进/后退或筛选导航后，让维度选择与服务端 URL 口径保持一致。
+    setSelectedDimensions(multiDimensions)
+  }, [multiDimensions])
   const [exporting, setExporting] = useState<'group' | 'multi' | null>(null)
 
   const rate = useMemo(() => {
@@ -549,9 +576,25 @@ export function PerformanceManager({
     navigate('/finance/performance?allDates=1')
   }
 
+  function replaceDimensionParams(dimensions: [
+    BusinessPerformanceDimension,
+    BusinessPerformanceDimension | null,
+    BusinessPerformanceDimension | null,
+  ]) {
+    const params = new URLSearchParams(window.location.search)
+    params.set('dimension1', dimensions[0])
+    if (dimensions[1]) params.set('dimension2', dimensions[1])
+    else params.delete('dimension2')
+    if (dimensions[2]) params.set('dimension3', dimensions[2])
+    else params.delete('dimension3')
+    const query = params.toString()
+    window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}`)
+  }
+
   function updateDimension(index: 0 | 1 | 2, value: BusinessPerformanceDimension | null) {
     if (index === 2 && value && !selectedDimensions[1]) return
-    const next = [...selectedDimensions] as [
+    const previous = selectedDimensions
+    const next = [...previous] as [
       BusinessPerformanceDimension,
       BusinessPerformanceDimension | null,
       BusinessPerformanceDimension | null,
@@ -571,7 +614,33 @@ export function PerformanceManager({
     setSelectedDimensions(next)
     setSelectedDimensionValues([[], [], []])
     setCollapsedMultiGroups(new Set())
-    navigate(buildUrl({ dimensions: next }))
+    // 只更新地址栏，不触发整页导航，避免 loading 骨架把页面滚动位置顶回顶部。
+    replaceDimensionParams(next)
+
+    const requestId = ++multiRequestRef.current
+    startMultiTransition(async () => {
+      try {
+        const result = await getBusinessPerformanceMultiDimension(next, filters)
+        if (requestId !== multiRequestRef.current) return
+        if (!result.ok || !result.data) {
+          toast.error(result.error || '多维销售总览读取失败')
+          const lastGood = lastGoodMultiRef.current
+          setSelectedDimensions(lastGood.dimensions)
+          setMultiRowsState(lastGood.rows)
+          replaceDimensionParams(lastGood.dimensions)
+          return
+        }
+        lastGoodMultiRef.current = { dimensions: next, rows: result.data }
+        setMultiRowsState(result.data)
+      } catch {
+        if (requestId !== multiRequestRef.current) return
+        toast.error('多维销售总览读取失败，请重试')
+        const lastGood = lastGoodMultiRef.current
+        setSelectedDimensions(lastGood.dimensions)
+        setMultiRowsState(lastGood.rows)
+        replaceDimensionParams(lastGood.dimensions)
+      }
+    })
   }
 
   function toggleMultiGroup(key: string) {
@@ -585,30 +654,30 @@ export function PerformanceManager({
 
   const multiDimensionOptions = useMemo(() => {
     return ([0, 1, 2] as const).map((index) => {
-      if (!multiDimensions[index]) return []
+      if (!selectedDimensions[index]) return []
       const values = new Map<string, string>()
-      multiDimensionRows.forEach((row) => {
+      multiRowsState.forEach((row) => {
         const value = multiDimensionValue(row, index)
         if (value) values.set(value.value, value.label)
       })
       return [...values].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label, 'zh-CN'))
     })
-  }, [multiDimensionRows, multiDimensions])
+  }, [multiRowsState, selectedDimensions])
 
   const filteredMultiDimensionRows = useMemo(() => {
-    return multiDimensionRows.filter((row) => {
+    return multiRowsState.filter((row) => {
       return ([0, 1, 2] as const).every((index) => {
         const selected = selectedDimensionValues[index]
         return selected.length === 0 || selected.includes(multiDimensionValue(row, index)?.value ?? '')
       })
     })
-  }, [multiDimensionRows, selectedDimensionValues])
+  }, [multiRowsState, selectedDimensionValues])
 
   // 树形汇总：第一层维度做分组行，第二层维度做分组内的明细行，第三层维度做列。
   // 每个分组末尾给「汇总」行，表尾给「总计」；顺序按当前指标降序，切换汇率后重新计算。
   const multiTree = useMemo<MultiTree>(() => {
-    const hasRows = Boolean(multiDimensions[1])
-    const hasColumns = Boolean(multiDimensions[2])
+    const hasRows = Boolean(selectedDimensions[1])
+    const hasColumns = Boolean(selectedDimensions[2])
     const groupIndex = new Map<
       string,
       { group: MultiTreeGroup; rows: Map<string, MultiTreeRow> }
@@ -688,7 +757,7 @@ export function PerformanceManager({
     const columns = [...columnIndex.values()].sort((a, b) => score(b.agg) - score(a.agg))
 
     return { groups, columns, grand, hasRows, hasColumns }
-  }, [filteredMultiDimensionRows, multiDimensions, multiMetric, rate])
+  }, [filteredMultiDimensionRows, selectedDimensions, multiMetric, rate])
 
   const consolidatedOrderTotal = rate
     ? summary.order_total_cny_native + summary.order_total_usd * rate
@@ -741,7 +810,7 @@ export function PerformanceManager({
     )
   }, [sortedRows])
 
-  const multiDimensionLabels = multiDimensions
+  const multiDimensionLabels = selectedDimensions
     .filter((dimension): dimension is BusinessPerformanceDimension => dimension !== null)
     .map((dimension) => DIMENSION_OPTIONS.find((option) => option.value === dimension)?.label ?? dimension)
 
@@ -933,8 +1002,8 @@ export function PerformanceManager({
     ]
     const rows = filteredMultiDimensionRows.map((row) => {
       const values: Array<string | number | null> = [row.dimension_1_label]
-      if (multiDimensions[1]) values.push(row.dimension_2_label)
-      if (multiDimensions[2]) values.push(row.dimension_3_label)
+      if (selectedDimensions[1]) values.push(row.dimension_2_label)
+      if (selectedDimensions[2]) values.push(row.dimension_3_label)
       values.push(
         Number(row.order_count),
         roundWhole(row.sales_quantity),
@@ -1449,14 +1518,17 @@ export function PerformanceManager({
       <div className="space-y-3 rounded-xl border bg-card p-4 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="font-semibold">多维销售总览</h2>
+            <div className="flex items-center gap-2">
+              <h2 className="font-semibold">多维销售总览</h2>
+              {multiPending && <span className="text-xs font-normal text-muted-foreground">更新中…</span>}
+            </div>
             <p className="text-sm text-muted-foreground">第一层维度分组、第二层维度做明细行、第三层维度做列，分组可折叠并带汇总行；金额按页面汇率折合，未填汇率时分别显示 CNY 与 USD；沿用上方筛选条件。</p>
           </div>
           <Button
             variant="outline"
             size="sm"
             onClick={exportMultiDimensionTable}
-            disabled={exporting !== null || filteredMultiDimensionRows.length === 0}
+            disabled={exporting !== null || multiPending || filteredMultiDimensionRows.length === 0}
           >
             <Download className="h-3.5 w-3.5" />
             {exporting === 'multi' ? '导出中…' : '导出表格'}
@@ -1493,7 +1565,7 @@ export function PerformanceManager({
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            {multiDimensions.map((dimension, index) => {
+            {selectedDimensions.map((dimension, index) => {
               if (!dimension) return null
               const label = DIMENSION_OPTIONS.find((option) => option.value === dimension)?.label ?? dimension
               return (
@@ -1514,10 +1586,10 @@ export function PerformanceManager({
               )
             })}
           </div>
-          {(multiDimensions[1] || multiDimensions[2]) && (
+          {(selectedDimensions[1] || selectedDimensions[2]) && (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-muted-foreground">{multiDimensionLabels.join(' × ')}</span>
-              {multiDimensions[2] && (
+              {selectedDimensions[2] && (
                 <div className="inline-flex overflow-hidden rounded-md border">
                   {(['amount', 'orders', 'qty'] as const).map((metric) => (
                     <Button
@@ -1536,7 +1608,13 @@ export function PerformanceManager({
             </div>
           )}
         </div>
-        <div className="overflow-hidden rounded-md border">
+        <div
+          className={cn(
+            'overflow-hidden rounded-md border transition-opacity',
+            multiPending && 'pointer-events-none opacity-60',
+          )}
+          aria-busy={multiPending}
+        >
           {multiTree.hasColumns ? (
             <Table className="min-w-[900px]" containerClassName="max-h-[560px]">
               <TableHeader>
