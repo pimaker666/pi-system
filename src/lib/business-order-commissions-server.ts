@@ -1154,11 +1154,15 @@ export async function fetchBusinessOrderCommissions(
           ),
         )
       : eligibleOrders
+  // 已结清页按产品行归档：订单里只要有一行合并行全部明细确认结清即进入本页，
+  // 但只展示已确认结清的合并行；部分结清订单的未结清行仍留在提成计算页。
   const scopedOrders = clearanceScopedOrders.filter(({ items }) => {
-    const settled = items.every((item) =>
-      item.item_ids.every((id) => clearanceMap.get(id)?.status === 'confirmed'),
+    const settledRows = items.filter(
+      (item) =>
+        item.item_ids.length > 0 &&
+        item.item_ids.every((id) => clearanceMap.get(id)?.status === 'confirmed'),
     )
-    return scope === 'settled' ? settled : !settled
+    return scope === 'settled' ? settledRows.length > 0 : settledRows.length < items.length
   })
   const offset = (page - 1) * pageSize
   const pagedOrders = scopedOrders.slice(offset, offset + pageSize)
@@ -1169,11 +1173,23 @@ export async function fetchBusinessOrderCommissions(
     buildOrders.map(({ order }) => order),
   )
   const builtRows = buildCommissionRows(buildOrders, ctx)
+  // 已结清范围只下发已确认结清的行，未结清行不会出现在归档明细与导出中。
+  const visibleRows =
+    scope === 'settled'
+      ? builtRows.filter((row) => row.clearance_status === 'confirmed')
+      : builtRows
+  // 汇总需要全量已结清行；明细则按订单分页，避免把同一订单拆到两页导致页内运费合计遗漏。
+  const pageOrderIds = includeSummary
+    ? new Set(pagedOrders.map(({ order }) => order.id))
+    : null
+  const pageRows = pageOrderIds
+    ? visibleRows.filter((row) => pageOrderIds.has(row.order_id))
+    : visibleRows
 
   return {
-    rows: includeSummary ? builtRows.slice(offset, offset + pageSize) : builtRows,
+    rows: pageRows,
     summary: includeSummary
-      ? summarizeCommissionByPeriod(builtRows, { includeSupervisorShares })
+      ? summarizeCommissionByPeriod(visibleRows, { includeSupervisorShares })
       : undefined,
     totalCount: scopedOrders.length,
     commissionRules: ctx.businessRules,

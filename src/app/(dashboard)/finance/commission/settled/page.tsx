@@ -104,7 +104,7 @@ export default async function SettledCommissionPage({
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold">已结清订单</h1>
-        <p className="text-sm text-muted-foreground">所有产品行均已确认结清的订单归档于此；点击订单号可进入详情，财务和管理员仍可作废。</p>
+        <p className="text-sm text-muted-foreground">已确认结清的提成产品行归档于此；部分结清的订单只显示已结清行，未结清行仍保留在提成计算。点击订单号可进入详情，财务和管理员仍可作废。</p>
         {tab}
       </div>
       <CommissionSummary totals={commissions.summary ?? []} showSupervisorShares />
