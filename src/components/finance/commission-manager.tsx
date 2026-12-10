@@ -248,6 +248,16 @@ function isClearanceSelectable(row: BusinessOrderCommissionRow) {
   return row.commission_calculable && hasCalculatedCommission(row) && row.clearance_status !== 'confirmed'
 }
 
+/** 整批分摊不依赖客户：未关联客户的整批店铺产品行也可勾选，结清时再要求绑定客户。 */
+function isBatchAllocatable(row: BusinessOrderCommissionRow) {
+  return (
+    row.commission_mode === 'batch' &&
+    row.currency === 'CNY' &&
+    row.clearance_status !== 'pending' &&
+    row.clearance_status !== 'confirmed'
+  )
+}
+
 function RateEditor({ row, readOnly }: { row: BusinessOrderCommissionRow; readOnly?: boolean }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -1260,7 +1270,10 @@ export function CommissionManager({
     return [...map.values()]
   }, [rows])
 
-  const selectableRows = useMemo(() => rows.filter(isClearanceSelectable), [rows])
+  const selectableRows = useMemo(
+    () => rows.filter((row) => isClearanceSelectable(row) || isBatchAllocatable(row)),
+    [rows],
+  )
   const selectedCount = useMemo(
     () => rows.filter((row) => row.item_ids.every((id) => selectedItemIds.has(id))).length,
     [rows, selectedItemIds],
@@ -1306,6 +1319,11 @@ export function CommissionManager({
   const selectedRows = useMemo(
     () => rows.filter((row) => row.item_ids.every((id) => activeSelection.has(id))),
     [activeSelection, rows],
+  )
+  // 整批分摊允许先勾选未关联客户的行；结清前必须补绑客户，这里单独提示。
+  const selectedUnboundCount = useMemo(
+    () => selectedRows.filter((row) => !isClearanceSelectable(row) && isBatchAllocatable(row)).length,
+    [selectedRows],
   )
   const pageTotals = useMemo(
     () => summarizeCommissionTotals(rows, currentExchangeRate, readOnly, defaultFreightCommissionRate),
@@ -1410,6 +1428,10 @@ export function CommissionManager({
     const itemIds = [...selectedItemIds]
     if (itemIds.length === 0) {
       toast.error('请先勾选产品行')
+      return
+    }
+    if (selectedUnboundCount > 0) {
+      toast.error(`已选行中有 ${selectedUnboundCount} 个未关联客户，请先为订单关联客户再提交结清`)
       return
     }
     startSubmitTransition(async () => {
@@ -1683,6 +1705,7 @@ export function CommissionManager({
           </Button>
           <span className="text-xs text-muted-foreground">
             仅“已收齐且已发货”的产品行可提交；提交时可选择交给业务确认，或由财务直接结清。
+            {selectedUnboundCount > 0 && ` 其中 ${selectedUnboundCount} 个整批分摊行未关联客户，需先补绑客户才能结清。`}
           </span>
         </div>
       )}
@@ -1888,7 +1911,7 @@ export function CommissionManager({
                             ? row.clearance_status !== 'confirmed'
                             : isSalespersonView
                               ? row.clearance_status !== 'pending'
-                              : !isClearanceSelectable(row)}
+                              : !isClearanceSelectable(row) && !isBatchAllocatable(row)}
                           title={readOnly
                             ? row.clearance_status === 'confirmed'
                               ? '取消该产品行提成结清'
@@ -1897,13 +1920,17 @@ export function CommissionManager({
                               ? row.clearance_status === 'pending'
                                 ? '批量确认该产品行提成结清'
                                 : '仅待确认的产品行可批量确认'
-                              : !row.commission_calculable
-                                ? '请先为订单关联客户'
-                                : !hasCalculatedCommission(row)
-                                  ? '请先保存美元兑人民币汇率，计算产品提成后再提交结清'
-                                  : isClearanceSelectable(row)
-                                    ? '提交该产品行提成结清'
-                                    : '已结清的产品行不可重复选择'}
+                              : isClearanceSelectable(row)
+                                ? '提交该产品行提成结清'
+                                : isBatchAllocatable(row)
+                                  ? row.commission_batch_id
+                                    ? '已参与整批分摊；结清前需先为订单关联客户'
+                                    : '可勾选参与整批分摊；提交结清前需先为订单关联客户'
+                                  : !row.commission_calculable
+                                    ? '请先为订单关联客户'
+                                    : !hasCalculatedCommission(row)
+                                      ? '请先保存美元兑人民币汇率，计算产品提成后再提交结清'
+                                      : '已结清的产品行不可重复选择'}
                           onChange={(event) => {
                             if (readOnly) toggleCancelledClearanceRow(row, event.target.checked)
                             else if (isSalespersonView) toggleConfirmationRow(row, event.target.checked)

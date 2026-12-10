@@ -52,7 +52,7 @@ function excludedText(result: CommissionBatchPreviewResult | null) {
   if (!result?.excluded) return null
   const parts: string[] = []
   if (result.excluded.notBatchMode > 0) parts.push(`非整批提成 ${result.excluded.notBatchMode} 行`)
-  if (result.excluded.notCalculable > 0) parts.push(`未关联客户 ${result.excluded.notCalculable} 行`)
+  if (result.excluded.notCalculable > 0) parts.push(`未关联客户（非整批）${result.excluded.notCalculable} 行`)
   if (result.excluded.nonCny > 0) parts.push(`非人民币 ${result.excluded.nonCny} 行`)
   if (result.excluded.settled > 0) parts.push(`已结清/待确认 ${result.excluded.settled} 行`)
   if (result.excluded.alreadyBatched > 0) parts.push(`已在其它批次 ${result.excluded.alreadyBatched} 行`)
@@ -185,7 +185,7 @@ export function CommissionBatchDialog({ filters, selectedItemIds }: Props) {
             <DialogTitle>整批分摊提成</DialogTitle>
             <DialogDescription>
               输入一个总提成金额，系统按订单金额比例分摊到每个订单，再按产品实收拆到产品行。合计严格等于输入总额，尾差补到金额最大的一行。
-              仅「整批分摊」提成方式的店铺（或跟随分组）、人民币订单、未结清的产品行参与。
+              仅「整批分摊」提成方式的店铺（或跟随分组）、人民币订单、未结清的产品行参与；未关联客户也可分摊，提交结清前再为订单关联客户。
             </DialogDescription>
           </DialogHeader>
 

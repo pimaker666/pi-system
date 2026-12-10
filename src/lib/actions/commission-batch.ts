@@ -143,6 +143,7 @@ async function loadScopedRows(
 
 /**
  * 整批分摊只作用于「整批分摊」模式的店铺分组、人民币订单、未结清且未参与其它批次的产品行。
+ * 整批分摊不依赖提点规则，未关联客户也可分摊（结清时才要求绑定客户）。
  * 排除原因单独计数，预览时给财务看清楚，不静默吞掉。
  */
 function partitionCandidates(
@@ -164,16 +165,17 @@ function partitionCandidates(
       excluded.settled += 1
       continue
     }
-    if (!row.commission_calculable) {
-      excluded.notCalculable += 1
+    if (row.commission_mode !== 'batch') {
+      // 非整批行依赖提点规则，未关联客户时无法计算，单独计数。
+      if (!row.commission_calculable) {
+        excluded.notCalculable += 1
+        continue
+      }
+      excluded.notBatchMode += 1
       continue
     }
     if (row.currency !== 'CNY') {
       excluded.nonCny += 1
-      continue
-    }
-    if (row.commission_mode !== 'batch') {
-      excluded.notBatchMode += 1
       continue
     }
     if (row.commission_batch_id) {
@@ -293,7 +295,7 @@ export async function previewCommissionBatch(raw: unknown): Promise<CommissionBa
       error:
         plan.excluded.notBatchMode > 0
           ? '所选范围内没有「整批分摊」提成方式的订单，请先在店铺管理把对应店铺或分组设为整批分摊'
-          : '所选范围内没有可分摊的产品行（需已关联客户、人民币、未结清）',
+          : '所选范围内没有可分摊的产品行（需整批分摊店铺、人民币、未结清；未关联客户不影响分摊）',
       excluded: plan.excluded,
     }
   }
@@ -335,7 +337,7 @@ export async function createCommissionBatch(raw: unknown): Promise<CommissionBat
       error:
         plan.excluded.notBatchMode > 0
           ? '所选范围内没有「整批分摊」提成方式的订单，请先在店铺管理把对应店铺或分组设为整批分摊'
-          : '所选范围内没有可分摊的产品行（需已关联客户、人民币、未结清）',
+          : '所选范围内没有可分摊的产品行（需整批分摊店铺、人民币、未结清；未关联客户不影响分摊）',
       excluded: plan.excluded,
     }
   }
