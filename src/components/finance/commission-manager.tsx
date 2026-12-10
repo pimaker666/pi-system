@@ -248,9 +248,9 @@ function hasCalculatedCommission(row: BusinessOrderCommissionRow) {
 function isClearanceSelectable(row: BusinessOrderCommissionRow) {
   return (
     row.commission_calculable &&
-    hasCalculatedCommission(row) &&
-    row.clearance_status !== 'confirmed' &&
-    row.commission_mode !== 'none'
+    // 不提成的产品与运费提成都为 0，不依赖美元汇率，也应允许提交结清归档。
+    (row.commission_mode === 'none' || hasCalculatedCommission(row)) &&
+    row.clearance_status !== 'confirmed'
   )
 }
 
@@ -331,7 +331,7 @@ function RateEditor({ row, readOnly }: { row: BusinessOrderCommissionRow; readOn
         <div className="text-[11px] text-muted-foreground">
           {row.clearance_status
             ? '该业务员已设为不提成；已提交/结清金额按快照保留'
-            : '该业务员设为不提成，产品与运费提成均为 0'}
+            : '该业务员设为不提成，产品与运费提成均为 0，可照常提交结清'}
         </div>
       </div>
     )
