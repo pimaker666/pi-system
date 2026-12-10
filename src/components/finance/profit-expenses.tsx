@@ -148,6 +148,13 @@ export function ProfitExpenses({ period, overview, stats }: ProfitExpensesProps)
     form.scope === 'shared' && form.basis !== 'manual'
       ? statsShops
       : overview.shops.map((shop) => ({ id: shop.id, name: shop.name, is_active: shop.is_active }))
+  const excludedShopNames = useMemo(() => {
+    if (form.scope !== 'shared' || form.basis === 'manual') return []
+    const statsShopIds = new Set(statsShops.map((shop) => shop.id))
+    return overview.shops
+      .filter((shop) => shop.is_active && !statsShopIds.has(shop.id))
+      .map((shop) => shop.name)
+  }, [form.basis, form.scope, overview.shops, statsShops])
 
   const categoryOptions = useMemo(() => {
     const options = overview.categories.filter((category) => category.is_active)
@@ -832,6 +839,11 @@ export function ProfitExpenses({ period, overview, stats }: ProfitExpensesProps)
                       </div>
                     )}
                   </div>
+                  {excludedShopNames.length > 0 && (
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      本月无已结清利润数据、未参与自动分摊：{excludedShopNames.join('、')}。如需分摊给这些店铺，请改用「手工指定」。
+                    </p>
+                  )}
                 </div>
 
                 <div className="rounded-lg border border-dashed bg-muted/20 px-3 py-2">
