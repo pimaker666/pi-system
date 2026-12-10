@@ -81,51 +81,65 @@ export function formatCommissionAmount(value: number | null | undefined) {
 }
 
 export interface CommissionSummaryTotal {
+  /** 收益人：业务员本人，或单独领取主管分成的主管。 */
   salespersonName: string
   period: string
+  /** 业务员实得的产品提成（split 已扣除主管分成，extra 保持全额）。 */
   productAmount: number
   freightAmount: number
+  /** 主管分成（split 从业务员提成划出，extra 公司额外计提）。 */
+  supervisorAmount: number
   missingRateCount: number
 }
 
 /**
- * 按「业务员 + 结清归属月」汇总已结清提成。
+ * 按「收益人 + 结清归属月」汇总已结清提成。
  *
  * 服务端对全量已结清行调用一次，只把汇总结果下发给浏览器——已结清行动辄上千条，
  * 把整批明细塞进 RSC 载荷只为了前端再算一遍总览，外网打开会明显变慢。
- * 美元行按结清时锁定的汇率折算，缺汇率的行只计入 missingRateCount；
+ * 产品提成按业务员实得快照列示；includeSupervisorShares 时再按主管单独归集分成，
+ * 主管不参与运费提成。美元行按结清时锁定的汇率折算，缺汇率的行只计入 missingRateCount；
  * 运费提成只取订单首行，避免同一订单多行重复计算运费利润。
  */
 export function summarizeCommissionByPeriod(
   rows: BusinessOrderCommissionRow[],
-  options?: { deductSupervisorShare?: boolean },
+  options?: { includeSupervisorShares?: boolean },
 ): CommissionSummaryTotal[] {
   const totals = new Map<string, CommissionSummaryTotal>()
-  for (const row of rows) {
-    if (!row.clearance_period) continue
-    const key = `${row.salesperson_name}\u0000${row.clearance_period}`
+  const ensureTotal = (name: string, period: string) => {
+    const key = `${name}\u0000${period}`
     const total = totals.get(key) ?? {
-      salespersonName: row.salesperson_name,
-      period: row.clearance_period,
+      salespersonName: name,
+      period,
       productAmount: 0,
       freightAmount: 0,
+      supervisorAmount: 0,
       missingRateCount: 0,
     }
+    totals.set(key, total)
+    return total
+  }
+
+  for (const row of rows) {
+    if (!row.clearance_period) continue
     const rate = row.currency === 'USD' ? row.settlement_exchange_rate_to_cny : 1
     if (rate == null) {
-      total.missingRateCount += 1
-    } else {
-      const productAmount =
-        options?.deductSupervisorShare && row.supervisor_mode === 'split'
-          ? row.salesperson_commission_amount
-          : row.product_commission_amount
-      total.productAmount += productAmount * rate
-      if (row.is_order_lead_row) {
-        const freightProfit = row.freight_received_amount * rate - row.freight_cost
-        total.freightAmount += Math.round(((freightProfit * row.freight_commission_rate) / 100) * 10000) / 10000
-      }
+      ensureTotal(row.salesperson_name, row.clearance_period).missingRateCount += 1
+      continue
     }
-    totals.set(key, total)
+
+    const salespersonTotal = ensureTotal(row.salesperson_name, row.clearance_period)
+    salespersonTotal.productAmount += row.salesperson_commission_amount * rate
+    if (row.is_order_lead_row) {
+      const freightProfit = row.freight_received_amount * rate - row.freight_cost
+      salespersonTotal.freightAmount +=
+        Math.round(((freightProfit * row.freight_commission_rate) / 100) * 10000) / 10000
+    }
+
+    if (options?.includeSupervisorShares && row.supervisor_id && row.supervisor_amount > 0) {
+      const supervisorName = row.supervisor_name?.trim() || '主管'
+      ensureTotal(supervisorName, row.clearance_period).supervisorAmount += row.supervisor_amount * rate
+    }
   }
   return [...totals.values()].sort(
     (left, right) =>

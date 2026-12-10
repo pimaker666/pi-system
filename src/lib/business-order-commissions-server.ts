@@ -1107,8 +1107,8 @@ export async function fetchBusinessOrderCommissions(
   pageSize = COMMISSION_PAGE_SIZE,
   scope: 'pending' | 'settled' = 'pending',
   includeSummary = false,
-  /** 「我的提成」按业务员实得汇总（split 模式扣除主管分成）。 */
-  summaryNetOfSupervisor = false,
+  /** 是否把主管分成按主管单独归集为收益人行（财务已结清总览用）。 */
+  includeSupervisorShares = false,
 ): Promise<{
   rows: BusinessOrderCommissionRow[]
   /** 仅在 includeSummary 时返回：全量已结清行的服务端汇总，不再把明细行整体下发给浏览器。 */
@@ -1154,7 +1154,7 @@ export async function fetchBusinessOrderCommissions(
   return {
     rows: includeSummary ? builtRows.slice(offset, offset + pageSize) : builtRows,
     summary: includeSummary
-      ? summarizeCommissionByPeriod(builtRows, { deductSupervisorShare: summaryNetOfSupervisor })
+      ? summarizeCommissionByPeriod(builtRows, { includeSupervisorShares })
       : undefined,
     totalCount: scopedOrders.length,
     commissionRules: ctx.businessRules,

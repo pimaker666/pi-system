@@ -97,7 +97,7 @@ export default async function SettledCommissionPage({
 
   const [options, commissions] = await Promise.all([
     fetchDailyOrderOptions(supabase),
-    fetchBusinessOrderCommissions(supabase, filters, filters.page, undefined, 'settled', true),
+    fetchBusinessOrderCommissions(supabase, filters, filters.page, undefined, 'settled', true, true),
   ])
 
   return (
@@ -107,7 +107,7 @@ export default async function SettledCommissionPage({
         <p className="text-sm text-muted-foreground">所有产品行均已确认结清的订单归档于此；点击订单号可进入详情，财务和管理员仍可作废。</p>
         {tab}
       </div>
-      <CommissionSummary totals={commissions.summary ?? []} />
+      <CommissionSummary totals={commissions.summary ?? []} showSupervisorShares />
       <CommissionManager
         rows={commissions.rows}
         totalCount={commissions.totalCount}

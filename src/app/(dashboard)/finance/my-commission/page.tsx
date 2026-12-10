@@ -111,8 +111,8 @@ export default async function MyCommissionPage({
   const supabase = await createClient()
   const [options, commissions, supervisorShares] = await Promise.all([
     fetchDailyOrderOptions(supabase),
-    // 业务员实得口径：split 模式扣除主管分成后再汇总。
-    fetchBusinessOrderCommissions(supabase, filters, filters.page, undefined, 'settled', true, true),
+    // 本人实得口径：split 模式已扣除主管分成；主管分成在下方独立区块展示。
+    fetchBusinessOrderCommissions(supabase, filters, filters.page, undefined, 'settled', true),
     profile.role === 'supervisor'
       ? fetchSupervisorCommissionShares(supabase)
       : Promise.resolve([]),
