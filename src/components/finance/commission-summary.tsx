@@ -8,7 +8,7 @@ import {
   formatCommissionAmount,
   type CommissionSummaryTotal,
 } from '@/lib/business-order-commission'
-import { groupTotalsByYearMonth } from '@/lib/commission-summary-group'
+import { groupTotalsByYearMonth, groupYearTotalsBySalesperson } from '@/lib/commission-summary-group'
 
 interface SummaryAmounts {
   productAmount: number
@@ -48,9 +48,12 @@ export function CommissionSummary({
   showSupervisorShares?: boolean
 }) {
   const groups = useMemo(() => groupTotalsByYearMonth(totals), [totals])
-  // 年度和月份默认展开，进入页面即可看到每个收益人的明细；需要时再逐级收起。
+  // 年度默认展开；月份明细默认只展开最新一个结清月份，其余收起。
+  const latestPeriod = groups[0]?.months[0]?.period ?? null
   const [collapsedYears, setCollapsedYears] = useState<Set<string>>(() => new Set())
-  const [collapsedPeriods, setCollapsedPeriods] = useState<Set<string>>(() => new Set())
+  const [expandedPeriods, setExpandedPeriods] = useState<Set<string>>(
+    () => new Set(latestPeriod ? [latestPeriod] : []),
+  )
   const allPeriods = groups.flatMap((group) => group.months.map((month) => month.period))
 
   const amountTotal = (amounts: SummaryAmounts) =>
@@ -70,7 +73,7 @@ export function CommissionSummary({
           <h2 className="font-semibold">已结清提成总览</h2>
           <p className="text-sm text-muted-foreground">
             {showSupervisorShares
-              ? '按年度 → 结清归属月汇总产品提成（业务员实得）、运费提成与主管分成；展开月份可查看各收益人明细。'
+              ? '按年度 → 结清归属月汇总产品提成（业务员实得）、运费提成与主管分成；年度下先列各收益人年度汇总，月份明细默认展开最新一个月。'
               : '按年度 → 结清归属月汇总产品提成（业务员实得）与运费提成。'}
           </p>
         </div>
@@ -82,7 +85,7 @@ export function CommissionSummary({
               size="sm"
               onClick={() => {
                 setCollapsedYears(new Set())
-                setCollapsedPeriods(new Set())
+                setExpandedPeriods(new Set(allPeriods))
               }}
             >
               展开全部明细
@@ -93,7 +96,7 @@ export function CommissionSummary({
               size="sm"
               onClick={() => {
                 setCollapsedYears(new Set(groups.map((group) => group.year)))
-                setCollapsedPeriods(new Set(allPeriods))
+                setExpandedPeriods(new Set())
               }}
             >
               收起全部
@@ -118,6 +121,10 @@ export function CommissionSummary({
             <tbody>
               {groups.map((group) => {
                 const yearAmounts = sumRows(group.months.flatMap((month) => month.rows))
+                const yearPeople = groupYearTotalsBySalesperson(group.months).map((person) => ({
+                  salespersonName: person.salespersonName,
+                  amounts: sumRows(person.rows),
+                }))
                 const yearCollapsed = collapsedYears.has(group.year)
                 return (
                   <Fragment key={group.year}>
@@ -156,81 +163,113 @@ export function CommissionSummary({
                         {missingRateNote(yearAmounts)}
                       </td>
                     </tr>
-                    {!yearCollapsed &&
-                      group.months.map((month) => {
-                        const monthAmounts = sumRows(month.rows)
-                        const monthExpanded =
-                          showSalesperson && !collapsedPeriods.has(month.period)
-                        return (
-                          <Fragment key={month.period}>
-                            <tr className="border-b bg-muted/20 font-medium">
+                    {!yearCollapsed && (
+                      <>
+                        {showSalesperson &&
+                          yearPeople.map((person) => (
+                            <tr
+                              key={`year-${group.year}-${person.salespersonName}`}
+                              className="border-b last:border-0"
+                            >
                               <td className="px-3 py-2 pl-7">
-                                {showSalesperson ? (
-                                  <button
-                                    type="button"
-                                    className="inline-flex items-center gap-1.5 text-left"
-                                    aria-expanded={monthExpanded}
-                                    onClick={() =>
-                                      toggleKey(setCollapsedPeriods, collapsedPeriods, month.period)
-                                    }
-                                  >
-                                    {monthExpanded ? (
-                                      <ChevronDown className="h-4 w-4" />
-                                    ) : (
-                                      <ChevronRight className="h-4 w-4" />
-                                    )}
-                                    <span className="tabular-nums">{month.period}</span>
-                                    <span className="text-xs font-normal text-muted-foreground">
-                                      {month.rows.length} 人
-                                    </span>
-                                  </button>
-                                ) : (
-                                  <span className="tabular-nums">{month.period}</span>
-                                )}
+                                <span className="mr-2 inline-flex rounded bg-muted px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground">
+                                  年度汇总
+                                </span>
+                                {person.salespersonName}
                               </td>
                               <td className="px-3 py-2 text-right tabular-nums">
-                                {formatCommissionAmount(monthAmounts.productAmount)}
+                                {formatCommissionAmount(person.amounts.productAmount)}
                               </td>
                               <td className="px-3 py-2 text-right tabular-nums">
-                                {formatCommissionAmount(monthAmounts.freightAmount)}
+                                {formatCommissionAmount(person.amounts.freightAmount)}
                               </td>
                               {showSupervisorShares && (
                                 <td className="px-3 py-2 text-right tabular-nums">
-                                  {formatCommissionAmount(monthAmounts.supervisorAmount)}
+                                  {formatCommissionAmount(person.amounts.supervisorAmount)}
                                 </td>
                               )}
                               <td className="px-3 py-2 text-right font-medium tabular-nums">
-                                {formatCommissionAmount(amountTotal(monthAmounts))}
-                                {missingRateNote(monthAmounts)}
+                                {formatCommissionAmount(amountTotal(person.amounts))}
+                                {missingRateNote(person.amounts)}
                               </td>
                             </tr>
-                            {monthExpanded &&
-                              month.rows.map((total) => (
-                                <tr
-                                  key={`${total.salespersonName}-${total.period}`}
-                                  className="border-b last:border-0"
-                                >
-                                  <td className="px-3 py-2 pl-12">{total.salespersonName}</td>
-                                  <td className="px-3 py-2 text-right tabular-nums">
-                                    {formatCommissionAmount(total.productAmount)}
-                                  </td>
-                                  <td className="px-3 py-2 text-right tabular-nums">
-                                    {formatCommissionAmount(total.freightAmount)}
-                                  </td>
-                                  {showSupervisorShares && (
-                                    <td className="px-3 py-2 text-right tabular-nums">
-                                      {formatCommissionAmount(total.supervisorAmount)}
-                                    </td>
+                          ))}
+                        {group.months.map((month) => {
+                          const monthAmounts = sumRows(month.rows)
+                          const monthExpanded =
+                            showSalesperson && expandedPeriods.has(month.period)
+                          return (
+                            <Fragment key={month.period}>
+                              <tr className="border-b bg-muted/20 font-medium">
+                                <td className="px-3 py-2 pl-7">
+                                  {showSalesperson ? (
+                                    <button
+                                      type="button"
+                                      className="inline-flex items-center gap-1.5 text-left"
+                                      aria-expanded={monthExpanded}
+                                      onClick={() =>
+                                        toggleKey(setExpandedPeriods, expandedPeriods, month.period)
+                                      }
+                                    >
+                                      {monthExpanded ? (
+                                        <ChevronDown className="h-4 w-4" />
+                                      ) : (
+                                        <ChevronRight className="h-4 w-4" />
+                                      )}
+                                      <span className="tabular-nums">{month.period}</span>
+                                      <span className="text-xs font-normal text-muted-foreground">
+                                        {month.rows.length} 人
+                                      </span>
+                                    </button>
+                                  ) : (
+                                    <span className="tabular-nums">{month.period}</span>
                                   )}
-                                  <td className="px-3 py-2 text-right font-medium tabular-nums">
-                                    {formatCommissionAmount(amountTotal(total))}
-                                    {missingRateNote(total)}
+                                </td>
+                                <td className="px-3 py-2 text-right tabular-nums">
+                                  {formatCommissionAmount(monthAmounts.productAmount)}
+                                </td>
+                                <td className="px-3 py-2 text-right tabular-nums">
+                                  {formatCommissionAmount(monthAmounts.freightAmount)}
+                                </td>
+                                {showSupervisorShares && (
+                                  <td className="px-3 py-2 text-right tabular-nums">
+                                    {formatCommissionAmount(monthAmounts.supervisorAmount)}
                                   </td>
-                                </tr>
-                              ))}
-                          </Fragment>
-                        )
-                      })}
+                                )}
+                                <td className="px-3 py-2 text-right font-medium tabular-nums">
+                                  {formatCommissionAmount(amountTotal(monthAmounts))}
+                                  {missingRateNote(monthAmounts)}
+                                </td>
+                              </tr>
+                              {monthExpanded &&
+                                month.rows.map((total) => (
+                                  <tr
+                                    key={`${total.salespersonName}-${total.period}`}
+                                    className="border-b last:border-0"
+                                  >
+                                    <td className="px-3 py-2 pl-12">{total.salespersonName}</td>
+                                    <td className="px-3 py-2 text-right tabular-nums">
+                                      {formatCommissionAmount(total.productAmount)}
+                                    </td>
+                                    <td className="px-3 py-2 text-right tabular-nums">
+                                      {formatCommissionAmount(total.freightAmount)}
+                                    </td>
+                                    {showSupervisorShares && (
+                                      <td className="px-3 py-2 text-right tabular-nums">
+                                        {formatCommissionAmount(total.supervisorAmount)}
+                                      </td>
+                                    )}
+                                    <td className="px-3 py-2 text-right font-medium tabular-nums">
+                                      {formatCommissionAmount(amountTotal(total))}
+                                      {missingRateNote(total)}
+                                    </td>
+                                  </tr>
+                                ))}
+                            </Fragment>
+                          )
+                        })}
+                      </>
+                    )}
                   </Fragment>
                 )
               })}

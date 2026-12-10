@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { groupTotalsByYearMonth } from '../src/lib/commission-summary-group.ts'
+import { groupTotalsByYearMonth, groupYearTotalsBySalesperson } from '../src/lib/commission-summary-group.ts'
 
 test('总览按年度和结清归属月分组，年月均倒序', () => {
   const groups = groupTotalsByYearMonth([
@@ -40,4 +40,25 @@ test('忽略没有结清归属月的汇总行', () => {
 
   assert.equal(groups.length, 1)
   assert.equal(groups[0].months[0].rows.length, 1)
+})
+
+test('年度人员汇总跨月合并同一收益人，并保留首次出现顺序', () => {
+  const groups = groupTotalsByYearMonth([
+    { period: '2026-11', salespersonName: '陈泽彬', amount: 10 },
+    { period: '2026-11', salespersonName: '王佳佳', amount: 20 },
+    { period: '2026-10', salespersonName: '王佳佳', amount: 30 },
+    { period: '2026-10', salespersonName: '朱可欣', amount: 40 },
+  ])
+
+  const people = groupYearTotalsBySalesperson(groups[0].months)
+  assert.deepEqual(
+    people.map((person) => person.salespersonName),
+    ['陈泽彬', '王佳佳', '朱可欣'],
+  )
+  assert.equal(people[0].rows[0].amount, 10)
+  assert.deepEqual(
+    people[1].rows.map((row) => row.amount),
+    [20, 30],
+  )
+  assert.equal(people[2].rows[0].amount, 40)
 })
