@@ -75,44 +75,27 @@ export function formatCommissionRate(value: number | null) {
   return new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 4 }).format(value)
 }
 
-const clearanceDateFormatter = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Asia/Shanghai',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-})
-
 /**
- * 订单的结清日期：该订单所有明细中最后一次确认结清的时间，按北京时间取日历日。
- * 同一订单的明细可能分批确认，取最大值才能代表整单真正结清的那天。
+ * 结清日期筛选：按结清归属月（YYYY-MM）匹配，from/to 为日期选择器传来的
+ * YYYY-MM-DD，只取月份比较。选择 10-01～10-31 即包含结清归属月为 2026-10
+ * 的全部订单；没有结清归属月的订单在筛选时排除。
  */
-export function orderClearanceDate(
-  confirmedAts: Array<string | null | undefined>,
-): string | null {
-  let latest = Number.NEGATIVE_INFINITY
-  for (const at of confirmedAts) {
-    if (!at) continue
-    const parsed = Date.parse(at)
-    if (Number.isFinite(parsed) && parsed > latest) latest = parsed
-  }
-  if (!Number.isFinite(latest)) return null
-  const parts = clearanceDateFormatter.formatToParts(new Date(latest))
-  const value = (type: string) => parts.find((part) => part.type === type)?.value ?? ''
-  return `${value('year')}-${value('month')}-${value('day')}`
-}
-
-/** 结清日期筛选：from/to 为 YYYY-MM-DD，闭区间；没有结清日期的订单在筛选时排除。 */
-export function matchesClearanceDateRange(
-  confirmedAts: Array<string | null | undefined>,
+export function matchesClearancePeriodRange(
+  periods: Array<string | null | undefined>,
   from?: string,
   to?: string,
 ): boolean {
   if (!from && !to) return true
-  const date = orderClearanceDate(confirmedAts)
-  if (!date) return false
-  if (from && date < from) return false
-  if (to && date > to) return false
-  return true
+  const fromMonth = from?.slice(0, 7) || ''
+  const toMonth = to?.slice(0, 7) || ''
+  for (const period of periods) {
+    const month = period?.slice(0, 7) || ''
+    if (!month) continue
+    if (fromMonth && month < fromMonth) continue
+    if (toMonth && month > toMonth) continue
+    return true
+  }
+  return false
 }
 
 const commissionAmountFormat = new Intl.NumberFormat('en-US', {

@@ -12,7 +12,7 @@ import type {
   ShopOperatorRule,
 } from '@/types'
 import {
-  matchesClearanceDateRange,
+  matchesClearancePeriodRange,
   type BusinessOrderCommissionFilters,
 } from '@/lib/business-order-commission'
 import { fetchEligibleCommissionRows } from '@/lib/business-order-commissions-server'
@@ -530,9 +530,8 @@ export async function fetchOperatorCommission(
     if (scope === 'settled') {
       if (row.clearance_status !== 'confirmed') return false
       if (filters.clearanceDateFrom || filters.clearanceDateTo) {
-        const clearance = clearanceMap.get(`${row.order_id}\u0000${row.operator_id}`)
-        return matchesClearanceDateRange(
-          [clearance?.confirmed_at],
+        return matchesClearancePeriodRange(
+          [row.clearance_period],
           filters.clearanceDateFrom,
           filters.clearanceDateTo,
         )
