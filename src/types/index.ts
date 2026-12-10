@@ -583,11 +583,22 @@ export type BusinessOrderCommissionRateSource =
   | 'custom_order_count'
   | 'shipping_category'
   | 'rule'
+  | 'salesperson_fixed'
+  | 'salesperson_none'
   | 'batch_allocation'
   | 'none'
 
 /** 店铺分组的业务提成模式：按规则逐单计提，或整批输入总额后分摊。 */
 export type ShopGroupCommissionMode = 'rule' | 'batch'
+
+/**
+ * 业务员级提成模式：可覆盖店铺/分组设置。
+ * rule=按提成规则；none=不提成；fixed=按固定提点；batch=整批分摊。
+ */
+export type SalespersonCommissionMode = 'rule' | 'none' | 'fixed' | 'batch'
+
+/** 订单最终生效的提成模式：业务员 > 店铺 > 分组。 */
+export type BusinessCommissionMode = ShopGroupCommissionMode | SalespersonCommissionMode
 
 /** 主管分成方式：split=从业务员提成里划出；extra=公司额外计提。 */
 export type SupervisorCommissionMode = 'split' | 'extra'
@@ -641,8 +652,8 @@ export interface BusinessOrderCommissionRow {
   /** 订单归属业务员 ID（主管分成按此匹配师徒对）。 */
   salesperson_id: string | null
   salesperson_name: string
-  /** 该订单生效的业务提成模式：店铺单独设置优先，否则跟随店铺分组。 */
-  commission_mode: ShopGroupCommissionMode
+  /** 该订单生效的业务提成模式：业务员单独设置 > 店铺单独设置 > 店铺分组。 */
+  commission_mode: BusinessCommissionMode
   order_number: string
   external_order_number: string | null
   customer_name: string | null
@@ -662,7 +673,7 @@ export interface BusinessOrderCommissionRow {
   product_received_amount: number
   currency: CurrencyCode
   order_total_amount: number
-  /** 产品提点（百分数，优先级：手动逐行覆盖 > 客户标记 > 定制订单数 > 发货分类默认 > 0）。 */
+  /** 产品提点（百分数，优先级：手动逐行覆盖 > 业务员固定提点 > 提成规则 > 0）。 */
   product_commission_rate: number
   /** 实际生效的产品提点来源。 */
   product_commission_rate_source: BusinessOrderCommissionRateSource

@@ -185,7 +185,8 @@ export function CommissionBatchDialog({ filters, selectedItemIds }: Props) {
             <DialogTitle>整批分摊提成</DialogTitle>
             <DialogDescription>
               输入一个总提成金额，系统按订单金额比例分摊到每个订单，再按产品实收拆到产品行。合计严格等于输入总额，尾差补到金额最大的一行。
-              仅「整批分摊」提成方式的店铺（或跟随分组）、人民币订单、未结清的产品行参与；未关联客户也可分摊，提交结清前再为订单关联客户。
+              仅「整批分摊」提成方式的店铺（或跟随分组）或业务员、人民币订单、未结清的产品行参与；
+              未关联客户也可分摊，提交结清前再为订单关联客户。
             </DialogDescription>
           </DialogHeader>
 

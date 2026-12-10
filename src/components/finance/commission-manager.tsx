@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { CommissionBatchDialog } from '@/components/finance/commission-batch-dialog'
 import { CommissionRuleSettings } from '@/components/finance/commission-rule-settings'
+import { SalespersonCommissionDialog } from '@/components/finance/salesperson-commission-dialog'
 import { SupervisorCommissionDialog } from '@/components/finance/supervisor-commission-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -245,10 +246,15 @@ function hasCalculatedCommission(row: BusinessOrderCommissionRow) {
 }
 
 function isClearanceSelectable(row: BusinessOrderCommissionRow) {
-  return row.commission_calculable && hasCalculatedCommission(row) && row.clearance_status !== 'confirmed'
+  return (
+    row.commission_calculable &&
+    hasCalculatedCommission(row) &&
+    row.clearance_status !== 'confirmed' &&
+    row.commission_mode !== 'none'
+  )
 }
 
-/** 整批分摊不依赖客户：未关联客户的整批店铺产品行也可勾选，结清时再要求绑定客户。 */
+/** 整批分摊不依赖客户：未关联客户的整批店铺/业务员产品行也可勾选，结清时再要求绑定客户。 */
 function isBatchAllocatable(row: BusinessOrderCommissionRow) {
   return (
     row.commission_mode === 'batch' &&
@@ -284,7 +290,13 @@ function RateEditor({ row, readOnly }: { row: BusinessOrderCommissionRow; readOn
         toast.error(firstFieldError ?? result.error ?? '产品提点保存失败')
         return
       }
-      toast.success(nextRate === null ? '已恢复分类默认提点' : '产品提点已保存')
+      toast.success(
+        nextRate === null
+          ? row.commission_mode === 'fixed'
+            ? '已恢复业务员固定提点'
+            : '已恢复默认提点'
+          : '产品提点已保存',
+      )
       router.refresh()
     })
   }
@@ -300,13 +312,30 @@ function RateEditor({ row, readOnly }: { row: BusinessOrderCommissionRow; readOn
             ? '分类默认'
             : row.product_commission_rate_source === 'rule'
               ? '提成规则'
-              : '未设置'
+              : row.product_commission_rate_source === 'salesperson_fixed'
+                ? '业务员固定提点'
+                : row.product_commission_rate_source === 'salesperson_none'
+                  ? '业务员不提成'
+                  : '未设置'
   const sourceDetail =
     row.product_commission_rate_source === 'customer_tag' && row.customer_tag_label
       ? `${sourceLabel}：${row.customer_tag_label}`
       : row.product_commission_rule_name
         ? `${sourceLabel}：${row.product_commission_rule_name}`
         : sourceLabel
+
+  if (row.commission_mode === 'none') {
+    return (
+      <div className="leading-tight">
+        <div className="text-sm font-semibold">不提成</div>
+        <div className="text-[11px] text-muted-foreground">
+          {row.clearance_status
+            ? '该业务员已设为不提成；已提交/结清金额按快照保留'
+            : '该业务员设为不提成，产品与运费提成均为 0'}
+        </div>
+      </div>
+    )
+  }
 
   if (!row.commission_calculable) {
     return <span className="text-sm text-muted-foreground">待补客户</span>
@@ -349,7 +378,7 @@ function RateEditor({ row, readOnly }: { row: BusinessOrderCommissionRow; readOn
             placeholder={rate == null ? '—' : String(rate)}
             title={
               row.product_commission_rate_overridden
-                ? `当前 ${rateText}（手动设置）；留空保存则恢复发货分类默认值`
+                ? `当前 ${rateText}（手动设置）；留空保存则恢复${row.commission_mode === 'fixed' ? '业务员固定提点' : '默认提点'}`
                 : `当前 ${rateText}（${sourceDetail}）`
             }
             onChange={(event) => setDraft(event.target.value)}
@@ -373,7 +402,7 @@ function RateEditor({ row, readOnly }: { row: BusinessOrderCommissionRow; readOn
           disabled={pending || unchanged}
           onClick={save}
           aria-label={`保存订单 ${row.order_number} 的产品提点`}
-          title="保存；留空则恢复分类默认提点"
+          title="保存；留空则恢复默认提点"
         >
           <Save className="h-3.5 w-3.5" />
         </Button>
@@ -405,11 +434,14 @@ function FreightEditor({
   const unchanged = costDraft.trim() === initialCost
 
   const cost = costDraft.trim() === '' ? 0 : Number(costDraft)
-  const freightRate = cost > 0
-    ? readOnly
-      ? row.freight_commission_rate
-      : defaultFreightCommissionRate
-    : 0
+  // 业务员设置为不提成时，运费提成同样为 0（成本仍可维护，成本与利润不受影响）。
+  const freightRate = row.commission_mode === 'none'
+    ? 0
+    : cost > 0
+      ? readOnly
+        ? row.freight_commission_rate
+        : defaultFreightCommissionRate
+      : 0
   const rateToCny = settlementExchangeRate(row, exchangeRate)
   const freightReceived = rateToCny == null ? null : round4(row.freight_received_amount * rateToCny)
   const profit = freightReceived == null ? null : round4(freightReceived - cost)
@@ -1621,8 +1653,8 @@ export function CommissionManager({
         <p className="text-sm text-muted-foreground">
           已收齐且已发货的产品行自动进入本页；未关联客户的订单仅供补充客户信息，不能计算或结清提成。
           产品提成 = 产品实收金额 × 产品提点%；运费利润 = 运费实收 − 运费成本；运费提成 = 运费利润 × 运费提点%。
-          产品提点优先级：手动逐行 &gt; 提成规则（按规则顺序，命中第一条即采用）。旧设置中的客户标记 / 定制单数 / 发货分类会自动同步为规则。
-          「整批分摊」的店铺分组不使用提点规则，由「整批分摊提成」输入总额后按订单金额分摊；主管分成按师徒对配置，提交结清时按快照锁定。
+          产品提点优先级：手动逐行 &gt; 业务员提成方式 &gt; 店铺/分组提成规则（按规则顺序，命中第一条即采用）。旧设置中的客户标记 / 定制单数 / 发货分类会自动同步为规则。
+          「整批分摊」的店铺或业务员不使用提点规则，由「整批分摊提成」输入总额后按订单金额分摊；主管分成按师徒对配置，提交结清时按快照锁定。
         </p>
         <div className="flex flex-wrap gap-2">
           {!readOnly && canManageCategoryRates && (
@@ -1635,6 +1667,7 @@ export function CommissionManager({
           {!readOnly && canManageCategoryRates && (
             <>
               <CommissionBatchDialog filters={filters} selectedItemIds={[...selectedItemIds]} />
+              <SalespersonCommissionDialog />
               <SupervisorCommissionDialog />
             </>
           )}

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type {
+  BusinessCommissionMode,
   BusinessOrderCommissionClearanceDetail,
   BusinessOrderCommissionRateSource,
   BusinessOrderCommissionRow,
@@ -9,6 +10,7 @@ import type {
   CustomerCommissionTag,
   CustomerCustomOrderCommissionRate,
   DailyOrderShippingCategory,
+  SalespersonCommissionMode,
   ShopGroupCommissionMode,
   SupervisorCommissionMode,
   SupervisorCommissionShareRow,
@@ -496,6 +498,11 @@ interface SupervisorCommissionConfig {
   rate: number
 }
 
+interface SalespersonCommissionSetting {
+  mode: SalespersonCommissionMode
+  fixed_rate: number | null
+}
+
 interface CommissionBuildContext {
   /** 业务线提成规则，已按 priority 升序；旧设置入口通过 legacy_source 同步。 */
   businessRules: CommissionRule[]
@@ -520,6 +527,8 @@ interface CommissionBuildContext {
   shopGroupModes: Map<string, import('@/types').ShopGroupCommissionMode>
   /** 店铺 → 店铺级提成模式覆盖；null/未配置时跟随分组。 */
   shopModes: Map<string, import('@/types').ShopGroupCommissionMode>
+  /** 业务员 → 提成模式覆盖；未配置时跟随店铺/分组。 */
+  salespersonSettings: Map<string, SalespersonCommissionSetting>
 }
 
 type MergedCommissionItems = ReturnType<typeof filterMergedItemsByCategoryCompletion>
@@ -566,8 +575,15 @@ async function loadCommissionContext(
         .filter((id): id is string => typeof id === 'string' && id.length > 0),
     ),
   ]
+  const salespersonIds = [
+    ...new Set(
+      orders
+        .map((order) => order.salesperson_id)
+        .filter((id): id is string => typeof id === 'string' && id.length > 0),
+    ),
+  ]
 
-  const [businessRules, orderContext, categoryRates, customerTags, customOrderRates, defaultFreightCommissionRate, itemCommissions, orderCommissions, clearances, financialLabels, customOrderCounts, customerTagColors, supervisorRates, shopGroupModes, shopModes] =
+  const [businessRules, orderContext, categoryRates, customerTags, customOrderRates, defaultFreightCommissionRate, itemCommissions, orderCommissions, clearances, financialLabels, customOrderCounts, customerTagColors, supervisorRates, shopGroupModes, shopModes, salespersonSettings] =
     await Promise.all([
       fetchCommissionRules(supabase, 'business'),
       fetchCommissionOrderContext(supabase, orderIds),
@@ -584,6 +600,7 @@ async function loadCommissionContext(
       fetchSupervisorCommissionConfigs(supabase),
       fetchShopGroupCommissionModes(supabase, shopGroupIds),
       fetchShopCommissionModes(supabase, shopIds),
+      fetchSalespersonCommissionSettings(supabase, salespersonIds),
     ])
 
   return {
@@ -613,6 +630,7 @@ async function loadCommissionContext(
     supervisorBySalesperson: new Map(supervisorRates.map((row) => [row.salesperson_id, row])),
     shopGroupModes,
     shopModes,
+    salespersonSettings,
   }
 }
 
@@ -687,6 +705,31 @@ async function fetchShopCommissionModes(
   return modes
 }
 
+/** 业务员级提成模式；未配置时由调用方回退到店铺/分组。 */
+async function fetchSalespersonCommissionSettings(
+  supabase: SupabaseClient,
+  salespersonIds: string[],
+): Promise<Map<string, SalespersonCommissionSetting>> {
+  const settings = new Map<string, SalespersonCommissionSetting>()
+  if (salespersonIds.length === 0) return settings
+  const { data, error } = await supabase
+    .from('finance_salesperson_commission_settings')
+    .select('salesperson_id, mode, fixed_rate')
+    .in('salesperson_id', salespersonIds)
+  if (error) throw new Error(`业务员提成方式读取失败：${error.message}`)
+  for (const row of (data ?? []) as Array<{
+    salesperson_id: string
+    mode: SalespersonCommissionMode
+    fixed_rate: number | string | null
+  }>) {
+    settings.set(row.salesperson_id, {
+      mode: row.mode,
+      fixed_rate: row.fixed_rate == null ? null : Number(row.fixed_rate),
+    })
+  }
+  return settings
+}
+
 /** 订单 → 提成明细行；行内金额口径与提成页/汇总页展示完全一致。 */
 function buildCommissionRows(
   buildOrders: { order: BusinessDailyLedgerOrder; items: MergedCommissionItems }[],
@@ -708,6 +751,7 @@ function buildCommissionRows(
     supervisorBySalesperson,
     shopGroupModes,
     shopModes,
+    salespersonSettings,
   } = ctx
   const builtRows: BusinessOrderCommissionRow[] = []
 
@@ -724,9 +768,7 @@ function buildCommissionRows(
       : Number(order.total_shipping_received_amount)
     const freightReceived = round4(declaredFreightReceived + shippingTotal)
     const freightCost = freight ? freight.freight_cost : 0
-    const freightRate = freightCost > 0 ? freight?.freight_commission_rate ?? defaultFreightCommissionRate : 0
     const freightProfit = round4(freightReceived - freightCost)
-    const freightCommission = round4((freightProfit * freightRate) / 100)
 
     const commissionCalculable = order.customer_id !== null
     const tagColor = commissionCalculable
@@ -738,13 +780,23 @@ function buildCommissionRows(
     const customOrderCount = order.customer_id ? customOrderCounts.get(order.customer_id) ?? 0 : 0
     const orderWindow = orderContext.get(order.id)
     const orderRowSpan = mergedItems.length
-    // 1688 等整批分摊不参与提点规则：店铺单独设置优先，否则跟随店铺分组；未分摊时提成为 0。
+    // 提成模式优先级：业务员单独设置 > 店铺单独设置 > 店铺分组；整批分摊未分摊时提成为 0。
+    const salespersonId = order.salesperson_id ?? null
+    const salespersonSetting = salespersonId ? salespersonSettings.get(salespersonId) ?? null : null
     const groupCommissionMode =
       (order.shop_group_id ? shopGroupModes.get(order.shop_group_id) : null) ?? 'rule'
     const shopCommissionMode = order.shop_id ? shopModes.get(order.shop_id) ?? null : null
-    const commissionMode = shopCommissionMode ?? groupCommissionMode
+    const commissionMode: BusinessCommissionMode =
+      salespersonSetting?.mode ?? shopCommissionMode ?? groupCommissionMode
     const batchMode = commissionMode === 'batch'
-    const salespersonId = order.salesperson_id ?? null
+    const noCommissionMode = commissionMode === 'none'
+    const fixedMode = commissionMode === 'fixed'
+    const fixedRate = fixedMode ? salespersonSetting?.fixed_rate ?? 0 : null
+    const freightRate =
+      freightCost > 0 && !noCommissionMode
+        ? freight?.freight_commission_rate ?? defaultFreightCommissionRate
+        : 0
+    const freightCommission = round4((freightProfit * freightRate) / 100)
     const supervisorConfig = salespersonId ? supervisorBySalesperson.get(salespersonId) ?? null : null
     const supervisorName = supervisorConfig?.supervisor_name ?? null
 
@@ -769,7 +821,7 @@ function buildCommissionRows(
         tenureMonths: orderWindow?.tenureMonths ?? null,
       }
       const matchedRule =
-        commissionCalculable && !batchMode
+        commissionCalculable && !batchMode && !noCommissionMode && !fixedMode
           ? matchCommissionRule(businessRules, ruleContext)
           : null
       const itemAmounts = item.item_ids.map((id) => itemAmountMap.get(id))
@@ -778,16 +830,22 @@ function buildCommissionRows(
       const hasBatchAmount = itemAmounts.some((amount) => amount != null)
       const productCommissionRateSource: BusinessOrderCommissionRateSource = hasBatchAmount
         ? 'batch_allocation'
-        : overriddenRate !== undefined && !batchMode
-          ? 'override'
-          : matchedRule
-            ? legacyRuleSource(matchedRule.rule.legacy_source)
-            : 'none'
-      const effectiveRate = batchMode
+        : noCommissionMode
+          ? 'salesperson_none'
+          : overriddenRate !== undefined && !batchMode
+            ? 'override'
+            : fixedMode
+              ? 'salesperson_fixed'
+              : matchedRule
+                ? legacyRuleSource(matchedRule.rule.legacy_source)
+                : 'none'
+      const effectiveRate = batchMode || noCommissionMode
         ? 0
-        : commissionCalculable
-          ? overriddenRate ?? matchedRule?.rate ?? 0
-          : 0
+        : !commissionCalculable
+          ? 0
+          : fixedMode
+            ? overriddenRate ?? fixedRate ?? 0
+            : overriddenRate ?? matchedRule?.rate ?? 0
       const productReceived = Number(item.product_received_amount)
 
       // 合并行中任一明细行有结清记录即视为该合并行已结清；多行状态冲突时取 confirmed > pending > rejected。
@@ -813,7 +871,9 @@ function buildCommissionRows(
           ? round4(snapshotAmounts.reduce((sum, amount) => sum + amount, 0))
           : hasBatchAmount
             ? round4(itemAmounts.reduce<number>((sum, amount) => sum + (amount ?? 0), 0))
-            : round4((productReceived * effectiveRate) / 100)
+            : noCommissionMode
+              ? 0
+              : round4((productReceived * effectiveRate) / 100)
 
       // 主管分成：结清快照优先；已提交/已结清但没有主管快照的记录保持无主管，
       // 避免事后新增师徒对把旧订单追认为主管分成。未结清时才按当前配置预览。

@@ -142,8 +142,8 @@ async function loadScopedRows(
 }
 
 /**
- * 整批分摊只作用于「整批分摊」模式的店铺分组、人民币订单、未结清且未参与其它批次的产品行。
- * 整批分摊不依赖提点规则，未关联客户也可分摊（结清时才要求绑定客户）。
+ * 整批分摊只作用于「整批分摊」模式（店铺或业务员单独设置）的分组、人民币订单、
+ * 未结清且未参与其它批次的产品行。整批分摊不依赖提点规则，未关联客户也可分摊（结清时才要求绑定客户）。
  * 排除原因单独计数，预览时给财务看清楚，不静默吞掉。
  */
 function partitionCandidates(
@@ -294,8 +294,8 @@ export async function previewCommissionBatch(raw: unknown): Promise<CommissionBa
       ok: false,
       error:
         plan.excluded.notBatchMode > 0
-          ? '所选范围内没有「整批分摊」提成方式的订单，请先在店铺管理把对应店铺或分组设为整批分摊'
-          : '所选范围内没有可分摊的产品行（需整批分摊店铺、人民币、未结清；未关联客户不影响分摊）',
+          ? '所选范围内没有「整批分摊」提成方式的订单，请先在店铺管理或「业务员提成方式」里设为整批分摊'
+          : '所选范围内没有可分摊的产品行（需整批分摊店铺/业务员、人民币、未结清；未关联客户不影响分摊）',
       excluded: plan.excluded,
     }
   }
@@ -336,8 +336,8 @@ export async function createCommissionBatch(raw: unknown): Promise<CommissionBat
       ok: false,
       error:
         plan.excluded.notBatchMode > 0
-          ? '所选范围内没有「整批分摊」提成方式的订单，请先在店铺管理把对应店铺或分组设为整批分摊'
-          : '所选范围内没有可分摊的产品行（需整批分摊店铺、人民币、未结清；未关联客户不影响分摊）',
+          ? '所选范围内没有「整批分摊」提成方式的订单，请先在店铺管理或「业务员提成方式」里设为整批分摊'
+          : '所选范围内没有可分摊的产品行（需整批分摊店铺/业务员、人民币、未结清；未关联客户不影响分摊）',
       excluded: plan.excluded,
     }
   }
