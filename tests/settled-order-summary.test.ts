@@ -4,7 +4,9 @@ import assert from 'node:assert/strict'
 import {
   formatSettledPeriodLabel,
   previousPeriod,
+  settledDimensionValue,
   settledItemStaticReceived,
+  settledLineMoney,
   settledLineRevenueCny,
   sumActiveItemAllocations,
   summarizeSettledOrders,
@@ -244,4 +246,69 @@ test('发货分类与客户国家维度带兜底标签，未知维度不丢数�
   assert.ok(unfilled)
   assert.equal(unfilled.label, '(未填写)')
   assert.equal(unfilled.revenue, 100)
+})
+
+test('多维维度值与单维汇总使用同一套兜底标签', () => {
+  const blank = row({
+    order_id: 'o1',
+    period: '2026-09',
+    shop_name: '  ',
+    salesperson_name: ' ',
+    product_name: ' ',
+    product_group_id: null,
+    product_group_name: null,
+    shipping_category: null,
+    country: '  ',
+  })
+  assert.deepEqual(settledDimensionValue(blank, 'shop'), {
+    key: '未指定店铺',
+    label: '未指定店铺',
+  })
+  assert.deepEqual(settledDimensionValue(blank, 'salesperson'), {
+    key: '未指定业务员',
+    label: '未指定业务员',
+  })
+  assert.deepEqual(settledDimensionValue(blank, 'product'), {
+    key: '未命名产品',
+    label: '未命名产品',
+  })
+  assert.deepEqual(settledDimensionValue(blank, 'productGroup'), {
+    key: 'ungrouped',
+    label: '(未分组)',
+  })
+  assert.deepEqual(settledDimensionValue(blank, 'shippingCategory'), {
+    key: 'uncategorized',
+    label: '(未分类)',
+  })
+  assert.deepEqual(settledDimensionValue(blank, 'country'), {
+    key: '',
+    label: '(未填写)',
+  })
+})
+
+test('金额口径只接受可折算实收且成本大于 0 的产品行', () => {
+  assert.deepEqual(
+    settledLineMoney(
+      row({
+        order_id: 'o1',
+        period: '2026-09',
+        product_received_amount: 100,
+        exchange_rate_to_cny: 7.1,
+        total_cost: 500,
+      }),
+    ),
+    { revenue: 710, cost: 500 },
+  )
+  assert.equal(
+    settledLineMoney(
+      row({ order_id: 'o2', period: '2026-09', exchange_rate_to_cny: null }),
+    ),
+    null,
+  )
+  assert.equal(
+    settledLineMoney(
+      row({ order_id: 'o3', period: '2026-09', total_cost: 0 }),
+    ),
+    null,
+  )
 })

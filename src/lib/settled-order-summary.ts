@@ -27,6 +27,72 @@ export const SETTLED_UNGROUPED_PRODUCT = '(未分组)'
 export const SETTLED_UNCATEGORIZED_SHIPPING = '(未分类)'
 export const SETTLED_UNFILLED_COUNTRY = '(未填写)'
 
+export const SETTLED_MULTI_DIMENSIONS = [
+  { key: 'period', label: '结算年月' },
+  { key: 'shop', label: '店铺' },
+  { key: 'salesperson', label: '业务员' },
+  { key: 'product', label: '产品' },
+  { key: 'productGroup', label: '产品分组' },
+  { key: 'shippingCategory', label: '发货分类' },
+  { key: 'country', label: '国家' },
+] as const
+
+export type SettledMultiDimension = (typeof SETTLED_MULTI_DIMENSIONS)[number]['key']
+
+export type SettledMultiDimensions = [
+  SettledMultiDimension,
+  SettledMultiDimension | null,
+  SettledMultiDimension | null,
+]
+
+export interface SettledDimensionValue {
+  key: string
+  label: string
+}
+
+/** 多维总览把一行产品映射到指定维度；标签口径与单维汇总保持一致。 */
+export function settledDimensionValue(
+  row: SettledOrderRow,
+  dimension: SettledMultiDimension,
+): SettledDimensionValue {
+  switch (dimension) {
+    case 'period':
+      return { key: row.period, label: row.period }
+    case 'shop': {
+      const label = row.shop_name?.trim() || SETTLED_UNASSIGNED_SHOP
+      return { key: label, label }
+    }
+    case 'salesperson': {
+      const label = row.salesperson_name.trim() || '未指定业务员'
+      return { key: label, label }
+    }
+    case 'product': {
+      const label = row.product_name.trim() || '未命名产品'
+      return { key: label.toLocaleLowerCase(), label }
+    }
+    case 'productGroup': {
+      const key = row.product_group_id?.trim() || 'ungrouped'
+      return {
+        key,
+        label: row.product_group_name?.trim() || SETTLED_UNGROUPED_PRODUCT,
+      }
+    }
+    case 'shippingCategory': {
+      if (!row.shipping_category) {
+        return { key: 'uncategorized', label: SETTLED_UNCATEGORIZED_SHIPPING }
+      }
+      return {
+        key: row.shipping_category,
+        label: SHIPPING_LABELS[row.shipping_category] ?? row.shipping_category,
+      }
+    }
+    case 'country': {
+      const label = row.country?.trim() || SETTLED_UNFILLED_COUNTRY
+      return { key: row.country?.trim() || '', label }
+    }
+  }
+}
+
 const round4 = (value: number) => Math.round(value * 10000) / 10000
 
 export interface SettledMoney {
@@ -111,6 +177,16 @@ export function settledLineRevenueCny(row: SettledOrderRow): number | null {
   const rate = row.exchange_rate_to_cny
   if (rate == null || !Number.isFinite(rate) || rate <= 0) return null
   return round4(received * rate)
+}
+
+/** 产品行计入金额口径所需的实收与成本；任一不可用或成本不大于 0 时返回 null。 */
+export function settledLineMoney(
+  row: SettledOrderRow,
+): { revenue: number; cost: number } | null {
+  const revenue = settledLineRevenueCny(row)
+  const cost = row.total_cost
+  if (revenue == null || cost == null || !Number.isFinite(cost) || cost <= 0) return null
+  return { revenue, cost }
 }
 
 export interface SettledPaymentAllocation {
@@ -235,10 +311,8 @@ export function summarizeSettledOrders(rows: SettledOrderRow[]): SettledOrderSum
       suggestedAt = row.settled_at
     }
 
-    const revenue = settledLineRevenueCny(row)
-    const cost = row.total_cost
-    const countable = revenue != null && cost != null && cost > 0
-    if (!countable) {
+    const lineMoney = settledLineMoney(row)
+    if (!lineMoney) {
       if (row.currency !== 'CNY' && (row.exchange_rate_to_cny == null || row.exchange_rate_to_cny <= 0)) {
         missingRateLineCount += 1
         missingRateOrderIds.add(row.order_id)
@@ -246,8 +320,8 @@ export function summarizeSettledOrders(rows: SettledOrderRow[]): SettledOrderSum
         uncountedLineCount += 1
       }
     }
-    const moneyRevenue = countable ? revenue : null
-    const moneyCost = countable ? cost : null
+    const moneyRevenue = lineMoney ? lineMoney.revenue : null
+    const moneyCost = lineMoney ? lineMoney.cost : null
 
     addRow(totalsAcc, row, moneyRevenue, moneyCost)
 

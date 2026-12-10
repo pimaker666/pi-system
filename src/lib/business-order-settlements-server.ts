@@ -5,7 +5,15 @@ import {
 } from '@/lib/business-order-financials'
 import { fetchProductFinancialLabelsCached } from '@/lib/business-order-financials-server'
 import { customerNameFromSnapshot } from '@/lib/customer-snapshot'
-import { summarizeSettledOrders, sumActiveItemAllocations, settledItemStaticReceived, type SettledOrderSummary } from '@/lib/settled-order-summary'
+import {
+  SETTLED_MULTI_DIMENSIONS,
+  summarizeSettledOrders,
+  sumActiveItemAllocations,
+  settledItemStaticReceived,
+  type SettledMultiDimension,
+  type SettledMultiDimensions,
+  type SettledOrderSummary,
+} from '@/lib/settled-order-summary'
 import { displayProfileName } from '@/lib/utils'
 import type {
   BusinessOrderItemSourceType,
@@ -156,6 +164,30 @@ export function parseSettledOrderFilters(
     category,
     q,
   }
+}
+
+const MULTI_DIMENSION_KEYS = SETTLED_MULTI_DIMENSIONS.map((item) => item.key)
+
+function parseDimensionValue(value: string | string[] | undefined): SettledMultiDimension | null {
+  const scalar = Array.isArray(value) ? value[0] : value
+  return scalar && (MULTI_DIMENSION_KEYS as string[]).includes(scalar)
+    ? (scalar as SettledMultiDimension)
+    : null
+}
+
+/** 多维总览维度：第一层默认店铺；第二、三层可选，重复维度自动清空。 */
+export function parseSettledMultiDimensions(
+  searchParams: Record<string, string | string[] | undefined>,
+): SettledMultiDimensions {
+  const first = parseDimensionValue(searchParams.dimension1) ?? 'shop'
+  const secondCandidate = parseDimensionValue(searchParams.dimension2)
+  const thirdCandidate = parseDimensionValue(searchParams.dimension3)
+  const second = secondCandidate && secondCandidate !== first ? secondCandidate : null
+  const third =
+    second && thirdCandidate && thirdCandidate !== first && thirdCandidate !== second
+      ? thirdCandidate
+      : null
+  return [first, second, third]
 }
 
 export interface SettledOrderFilterOptions {

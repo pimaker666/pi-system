@@ -10,13 +10,15 @@ import type {
   SettledOrderFilterOptions,
   SettledOrderFilters,
 } from '@/lib/business-order-settlements-server'
+import type { SettledMultiDimensions } from '@/lib/settled-order-summary'
 import type { DailyOrderShippingCategory } from '@/types'
 
 export interface SettledOrderFiltersFormProps {
   filters: SettledOrderFilters
   periods: string[]
   options: SettledOrderFilterOptions
-  view: 'detail' | 'summary'
+  view: 'detail' | 'summary' | 'multi'
+  multiDimensions: SettledMultiDimensions
 }
 
 const selectClass =
@@ -27,6 +29,7 @@ export function SettledOrderFiltersForm({
   periods,
   options,
   view,
+  multiDimensions,
 }: SettledOrderFiltersFormProps) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -41,7 +44,19 @@ export function SettledOrderFiltersForm({
   const periodOptions = periods
 
   function push(next: URLSearchParams) {
-    if (view === 'summary') next.set('view', 'summary')
+    if (view !== 'detail') next.set('view', view)
+    if (view === 'multi') {
+      // 多维总览的维度切换只改地址栏，不回服务端；提交筛选时以当前地址栏为准。
+      const current = new URLSearchParams(window.location.search)
+      const dimensions: [string, string | null, string | null] = [
+        current.get('dimension1') || multiDimensions[0],
+        current.get('dimension2') || multiDimensions[1],
+        current.get('dimension3') || multiDimensions[2],
+      ]
+      next.set('dimension1', dimensions[0])
+      if (dimensions[1]) next.set('dimension2', dimensions[1])
+      if (dimensions[2]) next.set('dimension3', dimensions[2])
+    }
     const query = next.toString()
     startTransition(() => {
       router.push(query ? `/finance/settled-orders?${query}` : '/finance/settled-orders')
