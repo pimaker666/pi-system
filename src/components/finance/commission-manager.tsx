@@ -1232,6 +1232,10 @@ export function CommissionManager({
   const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set())
   const [selectedConfirmationItemIds, setSelectedConfirmationItemIds] = useState<Set<string>>(new Set())
   const [selectedCancelledClearanceItemIds, setSelectedCancelledClearanceItemIds] = useState<Set<string>>(new Set())
+  // 跨页保留已勾选行的数据快照：翻页后本页 rows 不包含前几页，合计与人数仍按已选总数展示。
+  const [selectedRowSnapshots, setSelectedRowSnapshots] = useState<Map<string, BusinessOrderCommissionRow>>(
+    () => new Map(),
+  )
   const [cancelClearanceDialogOpen, setCancelClearanceDialogOpen] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [period, setPeriod] = useState(chinaCurrentMonth)
@@ -1307,8 +1311,11 @@ export function CommissionManager({
     [rows],
   )
   const selectedCount = useMemo(
-    () => rows.filter((row) => row.item_ids.every((id) => selectedItemIds.has(id))).length,
-    [rows, selectedItemIds],
+    () =>
+      [...selectedRowSnapshots.values()].filter((row) =>
+        row.item_ids.every((id) => selectedItemIds.has(id)),
+      ).length,
+    [selectedItemIds, selectedRowSnapshots],
   )
   const allSelected =
     selectableRows.length > 0 &&
@@ -1318,8 +1325,11 @@ export function CommissionManager({
     [rows],
   )
   const selectedConfirmationCount = useMemo(
-    () => confirmationSelectableRows.filter((row) => row.item_ids.every((id) => selectedConfirmationItemIds.has(id))).length,
-    [confirmationSelectableRows, selectedConfirmationItemIds],
+    () =>
+      [...selectedRowSnapshots.values()].filter((row) =>
+        row.item_ids.every((id) => selectedConfirmationItemIds.has(id)),
+      ).length,
+    [selectedConfirmationItemIds, selectedRowSnapshots],
   )
   const allConfirmationSelected =
     confirmationSelectableRows.length > 0 &&
@@ -1333,10 +1343,11 @@ export function CommissionManager({
     [rows],
   )
   const selectedCancelledClearanceCount = useMemo(
-    () => cancelClearanceSelectableRows.filter((row) =>
-      row.item_ids.every((id) => selectedCancelledClearanceItemIds.has(id)),
-    ).length,
-    [cancelClearanceSelectableRows, selectedCancelledClearanceItemIds],
+    () =>
+      [...selectedRowSnapshots.values()].filter((row) =>
+        row.item_ids.every((id) => selectedCancelledClearanceItemIds.has(id)),
+      ).length,
+    [selectedCancelledClearanceItemIds, selectedRowSnapshots],
   )
   const allCancelledClearancesSelected =
     cancelClearanceSelectableRows.length > 0 &&
@@ -1348,10 +1359,12 @@ export function CommissionManager({
     : isSalespersonView
       ? selectedConfirmationItemIds
       : selectedItemIds
-  const selectedRows = useMemo(
-    () => rows.filter((row) => row.item_ids.every((id) => activeSelection.has(id))),
-    [activeSelection, rows],
-  )
+  const selectedRows = useMemo(() => {
+    const currentById = new Map(rows.map((row) => [row.item_id, row]))
+    return [...selectedRowSnapshots.values()]
+      .map((row) => currentById.get(row.item_id) ?? row)
+      .filter((row) => row.item_ids.every((id) => activeSelection.has(id)))
+  }, [activeSelection, rows, selectedRowSnapshots])
   // 整批分摊允许先勾选未关联客户的行；结清前必须补绑客户，这里单独提示。
   const selectedUnboundCount = useMemo(
     () => selectedRows.filter((row) => !isClearanceSelectable(row) && isBatchAllocatable(row)).length,
@@ -1373,70 +1386,54 @@ export function CommissionManager({
     [visibleColumns],
   )
 
-  function toggleRow(row: BusinessOrderCommissionRow, checked: boolean) {
-    setSelectedItemIds((previous) => {
+  // 勾选/取消勾选统一维护「ID 集合 + 行快照」；全选只作用于本页，翻页不会清空前几页的选择。
+  function applySelection(
+    updateIds: (updater: (previous: Set<string>) => Set<string>) => void,
+    changedRows: BusinessOrderCommissionRow[],
+    checked: boolean,
+  ) {
+    updateIds((previous) => {
       const next = new Set(previous)
-      for (const id of row.item_ids) {
-        if (checked) next.add(id)
-        else next.delete(id)
+      for (const row of changedRows) {
+        for (const id of row.item_ids) {
+          if (checked) next.add(id)
+          else next.delete(id)
+        }
       }
       return next
     })
+    setSelectedRowSnapshots((previous) => {
+      const next = new Map(previous)
+      for (const row of changedRows) {
+        if (checked) next.set(row.item_id, row)
+        else next.delete(row.item_id)
+      }
+      return next
+    })
+  }
+
+  function toggleRow(row: BusinessOrderCommissionRow, checked: boolean) {
+    applySelection(setSelectedItemIds, [row], checked)
   }
 
   function toggleSelectAll(checked: boolean) {
-    setSelectedItemIds(() => {
-      if (!checked) return new Set()
-      const next = new Set<string>()
-      for (const row of selectableRows) {
-        for (const id of row.item_ids) next.add(id)
-      }
-      return next
-    })
+    applySelection(setSelectedItemIds, selectableRows, checked)
   }
 
   function toggleConfirmationRow(row: BusinessOrderCommissionRow, checked: boolean) {
-    setSelectedConfirmationItemIds((previous) => {
-      const next = new Set(previous)
-      for (const id of row.item_ids) {
-        if (checked) next.add(id)
-        else next.delete(id)
-      }
-      return next
-    })
+    applySelection(setSelectedConfirmationItemIds, [row], checked)
   }
 
   function toggleSelectAllConfirmation(checked: boolean) {
-    setSelectedConfirmationItemIds(() => {
-      if (!checked) return new Set()
-      const next = new Set<string>()
-      for (const row of confirmationSelectableRows) {
-        for (const id of row.item_ids) next.add(id)
-      }
-      return next
-    })
+    applySelection(setSelectedConfirmationItemIds, confirmationSelectableRows, checked)
   }
 
   function toggleCancelledClearanceRow(row: BusinessOrderCommissionRow, checked: boolean) {
-    setSelectedCancelledClearanceItemIds((previous) => {
-      const next = new Set(previous)
-      for (const id of row.item_ids) {
-        if (checked) next.add(id)
-        else next.delete(id)
-      }
-      return next
-    })
+    applySelection(setSelectedCancelledClearanceItemIds, [row], checked)
   }
 
   function toggleSelectAllCancelledClearances(checked: boolean) {
-    setSelectedCancelledClearanceItemIds(() => {
-      if (!checked) return new Set()
-      const next = new Set<string>()
-      for (const row of cancelClearanceSelectableRows) {
-        for (const id of row.item_ids) next.add(id)
-      }
-      return next
-    })
+    applySelection(setSelectedCancelledClearanceItemIds, cancelClearanceSelectableRows, checked)
   }
 
   function confirmCancelClearances() {
@@ -1451,6 +1448,7 @@ export function CommissionManager({
       }
       toast.success(`已取消 ${selectedCancelledClearanceCount} 个产品行结清`)
       setSelectedCancelledClearanceItemIds(new Set())
+      setSelectedRowSnapshots(new Map())
       setCancelClearanceDialogOpen(false)
       router.refresh()
     })
@@ -1483,6 +1481,7 @@ export function CommissionManager({
           : `已提交 ${selectedCount} 个产品行结清至 ${period}`,
       )
       setSelectedItemIds(new Set())
+      setSelectedRowSnapshots(new Map())
       setDialogOpen(false)
       router.refresh()
     })
@@ -1518,6 +1517,7 @@ export function CommissionManager({
       }
       toast.success(`已确认 ${selectedConfirmationCount} 个产品行结清`)
       setSelectedConfirmationItemIds(new Set())
+      setSelectedRowSnapshots(new Map())
       router.refresh()
     })
   }
@@ -1888,7 +1888,8 @@ export function CommissionManager({
                       : selectableRows).length > 0 && (
                     <input
                       type="checkbox"
-                      aria-label="全选"
+                      aria-label="全选本页"
+                      title="全选本页，翻页后再全选会累计已选行"
                       checked={readOnly
                         ? allCancelledClearancesSelected
                         : isSalespersonView
