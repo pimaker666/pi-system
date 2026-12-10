@@ -87,6 +87,10 @@ export const usePiCartStore = create<PiCartState>()(
 
       addProduct: (product) =>
         set((state) => {
+          // 一张 PI 只有一种币种：空车时按账户配置的 PI 币种锁定，
+          // 非空车沿用当前 PI 币种。产品自身的币种只用于展示产品库价格，
+          // 不限制能否加入，也不作为该行单价的币种。
+          const currency = state.items.length === 0 ? state.preferredCurrency : state.currency
           const nextItem: PiLineItem = {
             line_id: newLineId(),
             product_id: product.id,
@@ -99,11 +103,9 @@ export const usePiCartStore = create<PiCartState>()(
             weight_g: product.weight_g ?? null,
             unit: product.unit,
             unit_price: null,
-            currency: product.currency,
+            currency,
             quantity: null,
           }
-          // First item locks the PI currency to the account's configured PI currency.
-          const currency = state.items.length === 0 ? state.preferredCurrency : state.currency
           return { items: [...state.items, nextItem], currency }
         }),
 
@@ -328,9 +330,11 @@ export const usePiCartStore = create<PiCartState>()(
     }),
     {
       name: 'pi-cart',
-      version: 2,
+      version: 3,
       // v1 carts (before duplicate-line support) lack line_id and may hold
       // synthetic "clone-*" product ids; patch them so the UI keys stay stable.
+      // v2 carts could mix line currencies (one PI has a single currency),
+      // so normalize every persisted line to the cart currency.
       migrate: (persisted) => {
         const state = persisted as Partial<PiCartState> | undefined
         if (state?.items) {
@@ -339,6 +343,7 @@ export const usePiCartStore = create<PiCartState>()(
             line_id: i.line_id ?? newLineId(),
             product_id:
               i.product_id && UUID_RE.test(i.product_id) ? i.product_id : null,
+            currency: state.currency ?? i.currency ?? 'USD',
           }))
         }
         return state as PiCartState

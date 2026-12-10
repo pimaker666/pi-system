@@ -390,7 +390,6 @@ export function ProductSelector({
 
         <div className="max-h-[520px] space-y-2 overflow-y-auto pr-1">
           {filtered.map((p) => {
-            const disabled = items.length > 0 && p.currency !== currency
             const count = countOf(p.id)
             return (
               <div
@@ -426,10 +425,9 @@ export function ProductSelector({
                 <Button
                   size="sm"
                   variant={count > 0 ? 'secondary' : 'default'}
-                  disabled={disabled}
                   onClick={() => addProduct(p)}
                 >
-                  {disabled ? '币种不符' : count > 0 ? '再加一行' : '加入'}
+                  {count > 0 ? '再加一行' : '加入'}
                 </Button>
               </div>
             )
