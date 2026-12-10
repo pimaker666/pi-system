@@ -1,9 +1,9 @@
 'use client'
 
 import Link from 'next/link'
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
-import { CheckCircle2, Download, Plus, RotateCcw, Save, Settings2, Trash2, XCircle } from 'lucide-react'
+import { CheckCircle2, ChevronDown, ChevronRight, Download, Plus, RotateCcw, Save, Settings2, Trash2, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   AlertDialog,
@@ -56,6 +56,7 @@ import {
 } from '@/lib/actions/operator-commission'
 import type { BusinessOrderCommissionFilters } from '@/lib/business-order-commission'
 import { businessOrderCommissionFilterQuery, formatCommissionAmount } from '@/lib/business-order-commission'
+import { groupTotalsByYearMonth } from '@/lib/commission-summary-group'
 import { chinaCurrentMonth, chinaToday } from '@/lib/china-date'
 import { OPERATOR_COMMISSION_PAGE_SIZE, type OperatorRuleInput } from '@/lib/operator-commission'
 import type { OperatorCandidate, ShopOperatorRuleWithName } from '@/lib/operator-commission-server'
@@ -701,6 +702,18 @@ export function OperatorCommissionManager({
   const [assignmentTarget, setAssignmentTarget] = useState<OperatorCommissionRow | null>(null)
   const [assignmentRows, setAssignmentRows] = useState<RuleDraft[]>([])
   const [exportingMode, setExportingMode] = useState<OperatorCommissionExportMode | null>(null)
+  // 已结清总览：年度默认展开、月份默认收起，展开后看到运营人明细。
+  const [collapsedSummaryYears, setCollapsedSummaryYears] = useState<Set<string>>(() => new Set())
+  const [expandedSummaryPeriods, setExpandedSummaryPeriods] = useState<Set<string>>(() => new Set())
+  const summaryGroups = useMemo(() => groupTotalsByYearMonth(summary ?? []), [summary])
+  const summarizeSummaryRows = (rows: OperatorCommissionSummaryTotal[]) =>
+    rows.reduce(
+      (sum, row) => ({
+        amount: sum.amount + row.amount,
+        missingRateCount: sum.missingRateCount + row.missingRateCount,
+      }),
+      { amount: 0, missingRateCount: 0 },
+    )
 
   const keyOf = (row: OperatorCommissionRow) => `${row.order_id}\u0000${row.operator_id}`
   const selectedRows = useMemo(
@@ -1129,9 +1142,41 @@ export function OperatorCommissionManager({
       </div>
       {showSummary && summary && (
         <section className="space-y-3 rounded-xl border bg-card p-4 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
-          <div>
-            <h2 className="font-semibold">已结清运营提成总览</h2>
-            <p className="text-sm text-muted-foreground">按运营人 + 结清归属月统计，美元按结清时锁定的汇率折算。</p>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="font-semibold">已结清运营提成总览</h2>
+              <p className="text-sm text-muted-foreground">
+                按年度 → 结清归属月汇总，展开月份可查看各运营人明细；美元按结清时锁定的汇率折算。
+              </p>
+            </div>
+            {actorRole !== 'operations' && summary.length > 0 && (
+              <div className="flex items-center gap-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setCollapsedSummaryYears(new Set())
+                    setExpandedSummaryPeriods(
+                      new Set(summaryGroups.flatMap((group) => group.months.map((month) => month.period))),
+                    )
+                  }}
+                >
+                  展开全部明细
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setCollapsedSummaryYears(new Set(summaryGroups.map((group) => group.year)))
+                    setExpandedSummaryPeriods(new Set())
+                  }}
+                >
+                  收起全部
+                </Button>
+              </div>
+            )}
           </div>
           {summary.length === 0 ? (
             <p className="py-3 text-sm text-muted-foreground">暂无已结清运营提成</p>
@@ -1140,31 +1185,129 @@ export function OperatorCommissionManager({
               <table className="w-full min-w-[520px] text-sm">
                 <thead className="border-b text-left text-muted-foreground">
                   <tr>
-                    {actorRole !== 'operations' && <th className="px-3 py-2 font-medium">运营</th>}
-                    <th className="px-3 py-2 font-medium">结清月份</th>
+                    <th className="px-3 py-2 font-medium">年度 / 月份 / 运营</th>
                     <th className="px-3 py-2 text-right font-medium">运营提成</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {summary.map((total) => (
-                    <tr key={`${total.operatorName}-${total.period}`} className="border-b last:border-0">
-                      {actorRole !== 'operations' && <td className="px-3 py-2">{total.operatorName}</td>}
-                      <td className="px-3 py-2 tabular-nums">{total.period}</td>
-                      <td className="px-3 py-2 text-right font-medium tabular-nums">
-                        {formatCommissionAmount(total.amount)}
-                        {total.missingRateCount > 0 && (
-                          <span className="ml-2 text-xs font-normal text-amber-600">
-                            {total.missingRateCount} 条美元订单未计入
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                  {summaryGroups.map((group) => {
+                    const yearCollapsed = collapsedSummaryYears.has(group.year)
+                    const yearAmounts = summarizeSummaryRows(group.months.flatMap((month) => month.rows))
+                    return (
+                      <Fragment key={group.year}>
+                        <tr className="border-b bg-muted/50 font-medium">
+                          <td className="px-3 py-2">
+                            <button
+                              type="button"
+                              className="inline-flex items-center gap-1.5 text-left"
+                              aria-expanded={!yearCollapsed}
+                              onClick={() =>
+                                setCollapsedSummaryYears((current) => {
+                                  const next = new Set(current)
+                                  if (next.has(group.year)) next.delete(group.year)
+                                  else next.add(group.year)
+                                  return next
+                                })
+                              }
+                            >
+                              {yearCollapsed ? (
+                                <ChevronRight className="h-4 w-4" />
+                              ) : (
+                                <ChevronDown className="h-4 w-4" />
+                              )}
+                              <span>{group.year} 年</span>
+                              <span className="text-xs font-normal text-muted-foreground">
+                                {group.months.length} 个月
+                              </span>
+                            </button>
+                          </td>
+                          <td className="px-3 py-2 text-right font-semibold tabular-nums">
+                            {formatCommissionAmount(yearAmounts.amount)}
+                            {yearAmounts.missingRateCount > 0 && (
+                              <span className="ml-2 text-xs font-normal text-amber-600">
+                                {yearAmounts.missingRateCount} 条美元订单未计入
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                        {!yearCollapsed &&
+                          group.months.map((month) => {
+                            const monthAmounts = summarizeSummaryRows(month.rows)
+                            const monthExpanded =
+                              actorRole !== 'operations' && expandedSummaryPeriods.has(month.period)
+                            return (
+                              <Fragment key={month.period}>
+                                <tr className="border-b bg-muted/20 font-medium">
+                                  <td className="px-3 py-2 pl-7">
+                                    {actorRole !== 'operations' ? (
+                                      <button
+                                        type="button"
+                                        className="inline-flex items-center gap-1.5 text-left"
+                                        aria-expanded={monthExpanded}
+                                        onClick={() =>
+                                          setExpandedSummaryPeriods((current) => {
+                                            const next = new Set(current)
+                                            if (next.has(month.period)) next.delete(month.period)
+                                            else next.add(month.period)
+                                            return next
+                                          })
+                                        }
+                                      >
+                                        {monthExpanded ? (
+                                          <ChevronDown className="h-4 w-4" />
+                                        ) : (
+                                          <ChevronRight className="h-4 w-4" />
+                                        )}
+                                        <span className="tabular-nums">{month.period}</span>
+                                        <span className="text-xs font-normal text-muted-foreground">
+                                          {month.rows.length} 人
+                                        </span>
+                                      </button>
+                                    ) : (
+                                      <span className="tabular-nums">{month.period}</span>
+                                    )}
+                                  </td>
+                                  <td className="px-3 py-2 text-right font-medium tabular-nums">
+                                    {formatCommissionAmount(monthAmounts.amount)}
+                                    {monthAmounts.missingRateCount > 0 && (
+                                      <span className="ml-2 text-xs font-normal text-amber-600">
+                                        {monthAmounts.missingRateCount} 条美元订单未计入
+                                      </span>
+                                    )}
+                                  </td>
+                                </tr>
+                                {monthExpanded &&
+                                  month.rows.map((total) => (
+                                    <tr
+                                      key={`${total.operatorName}-${total.period}`}
+                                      className="border-b last:border-0"
+                                    >
+                                      <td className="px-3 py-2 pl-12">{total.operatorName}</td>
+                                      <td className="px-3 py-2 text-right font-medium tabular-nums">
+                                        {formatCommissionAmount(total.amount)}
+                                        {total.missingRateCount > 0 && (
+                                          <span className="ml-2 text-xs font-normal text-amber-600">
+                                            {total.missingRateCount} 条美元订单未计入
+                                          </span>
+                                        )}
+                                      </td>
+                                    </tr>
+                                  ))}
+                              </Fragment>
+                            )
+                          })}
+                      </Fragment>
+                    )
+                  })}
                 </tbody>
                 <tfoot>
                   <tr className="border-t-2 font-semibold">
-                    {actorRole !== 'operations' && <td className="px-3 py-2">合计</td>}
-                    <td className="px-3 py-2 text-muted-foreground">共 {summary.length} 条汇总</td>
+                    <td className="px-3 py-2">
+                      合计
+                      <span className="ml-2 text-xs font-normal text-muted-foreground">
+                        共 {summaryGroups.length} 个年度 · {summary.length} 条汇总
+                      </span>
+                    </td>
                     <td className="px-3 py-2 text-right tabular-nums">
                       {formatCommissionAmount(summary.reduce((sum, total) => sum + total.amount, 0))}
                     </td>

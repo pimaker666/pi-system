@@ -1,0 +1,43 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+
+import { groupTotalsByYearMonth } from '../src/lib/commission-summary-group.ts'
+
+test('总览按年度和结清归属月分组，年月均倒序', () => {
+  const groups = groupTotalsByYearMonth([
+    { period: '2026-10', name: '甲' },
+    { period: '2026-11', name: '乙' },
+    { period: '2025-12', name: '丙' },
+    { period: '2026-10', name: '丁' },
+  ])
+
+  assert.deepEqual(
+    groups.map((group) => [group.year, group.months.map((month) => month.period)]),
+    [
+      ['2026', ['2026-11', '2026-10']],
+      ['2025', ['2025-12']],
+    ],
+  )
+})
+
+test('同月收益人保持原有顺序，供展开明细直接渲染', () => {
+  const groups = groupTotalsByYearMonth([
+    { period: '2026-10', name: '陈宇恒' },
+    { period: '2026-10', name: '陈泽彬' },
+  ])
+
+  assert.deepEqual(
+    groups[0].months[0].rows.map((row) => row.name),
+    ['陈宇恒', '陈泽彬'],
+  )
+})
+
+test('忽略没有结清归属月的汇总行', () => {
+  const groups = groupTotalsByYearMonth([
+    { period: '', name: '无月份' },
+    { period: '2026-10', name: '有效' },
+  ])
+
+  assert.equal(groups.length, 1)
+  assert.equal(groups[0].months[0].rows.length, 1)
+})
