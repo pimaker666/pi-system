@@ -2068,6 +2068,28 @@ export interface PayrollItemWithProfile extends PayrollItem {
   profile: Pick<Profile, 'id' | 'chinese_name' | 'full_name' | 'email'> | null
 }
 
+/** 工资表「刷新提成」预览的单行差异。 */
+export interface PayrollCommissionRefreshChange {
+  item_id: string
+  employee_name: string
+  current_commission: number
+  next_commission: number
+  delta: number
+}
+
+/** 工资表「刷新提成」预览：只改提成列，其他工资项保持不变。 */
+export interface PayrollCommissionRefreshPreview {
+  month: string
+  changes: PayrollCommissionRefreshChange[]
+  /** 账号员工当前提成合计。 */
+  currentTotal: number
+  /** 账号员工按当前结清数据重算后的提成合计。 */
+  nextTotal: number
+  totalDelta: number
+  /** 表内无系统账号、没有提成来源、刷新时保留原值的人数。 */
+  noAccountCount: number
+}
+
 export interface PayrollSalaryProfile {
   id: string
   profile_id: string | null

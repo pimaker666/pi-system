@@ -5,6 +5,7 @@ import {
   calcPayroll,
   countWeekdays,
   calcAttendanceDeduction,
+  diffPayrollCommissions,
 } from '../src/lib/payroll.ts'
 
 test('calcPayroll 应发=底薪+提成+奖金-考勤扣款', () => {
@@ -65,4 +66,57 @@ test('缺勤 1 天扣款=底薪/满勤天数（四舍五入 2 位）', () => {
 
 test('缺勤半天按 0.5 天计（与考勤表口径一致）', () => {
   assert.equal(calcAttendanceDeduction(5000, 22, 21.5), 113.64)
+})
+
+test('diffPayrollCommissions 只输出有变化的行，金额按分四舍五入', () => {
+  const diff = diffPayrollCommissions(
+    [
+      { item_id: 'a', profile_id: 'p1', employee_name: '陈宇恒', commission: 0 },
+      { item_id: 'b', profile_id: 'p2', employee_name: '陈泽彬', commission: 120.456 },
+      { item_id: 'c', profile_id: 'p3', employee_name: '持平', commission: 88.8 },
+    ],
+    new Map([
+      ['p1', 9.0189999],
+      ['p2', 120.46],
+      ['p3', 88.8],
+    ]),
+  )
+  assert.deepEqual(diff.changes, [
+    { item_id: 'a', employee_name: '陈宇恒', current_commission: 0, next_commission: 9.02, delta: 9.02 },
+  ])
+  assert.equal(diff.currentTotal, 209.26)
+  assert.equal(diff.nextTotal, 218.28)
+  assert.equal(diff.totalDelta, 9.02)
+  assert.equal(diff.noAccountCount, 0)
+})
+
+test('diffPayrollCommissions 差值小于 1 分视为无变化', () => {
+  const diff = diffPayrollCommissions(
+    [{ item_id: 'a', profile_id: 'p1', employee_name: '甲', commission: 100 }],
+    new Map([['p1', 100.004]]),
+  )
+  assert.equal(diff.changes.length, 0)
+  assert.equal(diff.totalDelta, 0)
+})
+
+test('diffPayrollCommissions 跳过无账号人员且不计入合计', () => {
+  const diff = diffPayrollCommissions(
+    [
+      { item_id: 'a', profile_id: null, employee_name: '临时工', commission: 500 },
+      { item_id: 'b', profile_id: 'p1', employee_name: '甲', commission: 10 },
+    ],
+    new Map(),
+  )
+  assert.equal(diff.noAccountCount, 1)
+  assert.equal(diff.changes.length, 1)
+  assert.deepEqual(diff.changes[0], {
+    item_id: 'b',
+    employee_name: '甲',
+    current_commission: 10,
+    next_commission: 0,
+    delta: -10,
+  })
+  assert.equal(diff.currentTotal, 10)
+  assert.equal(diff.nextTotal, 0)
+  assert.equal(diff.totalDelta, -10)
 })

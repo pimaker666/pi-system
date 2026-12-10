@@ -7,8 +7,9 @@ import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
 import { requireApproved, hasCurrentPermission } from '@/lib/auth'
 import { fetchConfirmedCommissionBySalesperson } from '@/lib/business-order-commissions-server'
-import { calcAttendanceDeduction, countWeekdays } from '@/lib/payroll'
+import { calcAttendanceDeduction, countWeekdays, diffPayrollCommissions } from '@/lib/payroll'
 import { WORKDAY_HOURS } from '@/lib/leave'
+import type { PayrollCommissionRefreshPreview } from '@/types'
 import type { ActionResult } from './products'
 
 const monthSchema = z
@@ -177,6 +178,72 @@ async function loadPayrollAutofill(
   }
 
   return { attendanceDaysByProfile, commissionByProfile }
+}
+
+/**
+ * 按当前「已确认结清」提成重算草稿工资表的提成列。
+ * 只改 commission，不碰底薪/奖金/考勤/扣款；无账号人员没有提成来源，保留原值。
+ */
+async function buildCommissionRefresh(
+  supabase: PayrollSupabase,
+  sheetId: string,
+): Promise<
+  | { ok: true; preview: PayrollCommissionRefreshPreview }
+  | { ok: false; error: string }
+> {
+  const { data: sheet, error: sheetError } = await supabase
+    .from('payroll_sheets')
+    .select('period_month, status')
+    .eq('id', sheetId)
+    .maybeSingle()
+  if (sheetError) return { ok: false, error: `读取工资表失败：${sheetError.message}` }
+  if (!sheet) return { ok: false, error: '工资表不存在，请刷新后重试' }
+  if (sheet.status !== 'draft') {
+    return { ok: false, error: '工资表已推送员工确认，请先撤回发布再刷新提成' }
+  }
+
+  const { data: rows, error: itemsError } = await supabase
+    .from('payroll_items')
+    .select('id, profile_id, employee_name, commission')
+    .eq('sheet_id', sheetId)
+    .order('sort_order', { ascending: true })
+  if (itemsError) return { ok: false, error: `读取工资明细失败：${itemsError.message}` }
+
+  const month = String(sheet.period_month).slice(0, 7)
+  let commissionByProfile: Map<string, number>
+  try {
+    commissionByProfile = await fetchConfirmedCommissionBySalesperson(supabase, month)
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : '提成读取失败' }
+  }
+
+  const typedRows = (rows ?? []) as Array<{
+    id: string
+    profile_id: string | null
+    employee_name: string
+    commission: number | string
+  }>
+  const { changes, currentTotal, nextTotal, totalDelta, noAccountCount } = diffPayrollCommissions(
+    typedRows.map((row) => ({
+      item_id: row.id,
+      profile_id: row.profile_id,
+      employee_name: row.employee_name,
+      commission: row.commission,
+    })),
+    commissionByProfile,
+  )
+
+  return {
+    ok: true,
+    preview: {
+      month,
+      changes,
+      currentTotal,
+      nextTotal,
+      totalDelta,
+      noAccountCount,
+    },
+  }
 }
 
 const ID_CHUNK = 100
@@ -777,5 +844,54 @@ export async function updatePayrollItems(input: {
   if (failure) return { ok: false, error: failure }
   revalidatePayroll()
   return { ok: true }
+}
+
+/** 只预览「刷新提成」会改哪些人，不写库；用于二次确认。 */
+export async function previewPayrollCommissionRefresh(input: { sheet_id: string }) {
+  await requireFinanceManager()
+  const parsed = sheetIdSchema.safeParse(input)
+  if (!parsed.success) return { ok: false as const, error: '参数不合法' }
+  const supabase = await createClient()
+  return buildCommissionRefresh(supabase, parsed.data.sheet_id)
+}
+
+/** 按当前已确认结清的提成覆盖草稿工资表的提成列；已推送表需先撤回发布。 */
+export async function refreshPayrollCommissions(input: { sheet_id: string }) {
+  await requireFinanceManager()
+  const parsed = sheetIdSchema.safeParse(input)
+  if (!parsed.success) return { ok: false as const, error: '参数不合法' }
+  const supabase = await createClient()
+  const built = await buildCommissionRefresh(supabase, parsed.data.sheet_id)
+  if (!built.ok) return built
+  const { changes } = built.preview
+  if (changes.length === 0) return { ok: true as const, updatedCount: 0 }
+
+  let failure: string | null = null
+  let cursor = 0
+  const workerCount = Math.min(4, changes.length)
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (failure === null) {
+        const index = cursor++
+        if (index >= changes.length) return
+        const change = changes[index]
+        const { data: updated, error } = await supabase
+          .from('payroll_items')
+          .update({ commission: change.next_commission })
+          .eq('id', change.item_id)
+          .eq('sheet_id', parsed.data.sheet_id)
+          .is('pushed_at', null)
+          .select('id')
+        if (error && failure === null) {
+          failure = `更新提成失败：${error.message}`
+        } else if ((!updated || updated.length === 0) && failure === null) {
+          failure = '工资表状态已变化，请刷新后重试'
+        }
+      }
+    }),
+  )
+  if (failure) return { ok: false as const, error: failure }
+  revalidatePayroll()
+  return { ok: true as const, updatedCount: changes.length }
 }
 

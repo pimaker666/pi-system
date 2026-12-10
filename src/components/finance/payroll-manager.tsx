@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { Check, ChevronsUpDown } from 'lucide-react'
+import { Check, ChevronsUpDown, RefreshCw } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -47,8 +47,10 @@ import {
   createPayrollSheet,
   deletePayrollSalaryProfile,
   deletePayrollSheet,
+  previewPayrollCommissionRefresh,
   publishPayrollSheet,
   pushPayrollItem,
+  refreshPayrollCommissions,
   removePayrollItem,
   savePayrollSalaryProfile,
   unpublishPayrollSheet,
@@ -65,6 +67,7 @@ import {
 import { formatCny } from '@/lib/finance'
 import { cn, displayProfileName, formatAmount, formatDate } from '@/lib/utils'
 import type {
+  PayrollCommissionRefreshPreview,
   PayrollItemWithProfile,
   PayrollSalaryProfile,
   PayrollSheet,
@@ -213,6 +216,10 @@ export function PayrollManager({
   const [manualStaffName, setManualStaffName] = useState('')
   const [discardOpen, setDiscardOpen] = useState(false)
   const [removeTarget, setRemoveTarget] = useState<PayrollItemWithProfile | null>(null)
+  const [refreshOpen, setRefreshOpen] = useState(false)
+  const [refreshLoading, setRefreshLoading] = useState(false)
+  const [refreshPreview, setRefreshPreview] = useState<PayrollCommissionRefreshPreview | null>(null)
+  const [refreshError, setRefreshError] = useState<string | null>(null)
 
   const sheet = sheets.find((entry) => entry.period_month === currentMonth) ?? null
   // 已推送的行对外承诺不能直接改数；可只撤回这一行，改完再单独推送。
@@ -231,6 +238,9 @@ export function PayrollManager({
     setAddStaffId('')
     setManualStaffName('')
     setRemoveTarget(null)
+    setRefreshOpen(false)
+    setRefreshPreview(null)
+    setRefreshError(null)
   }, [sheet?.id])
 
   // 薪资档案增删后（而不是改金额后）重建编辑草稿
@@ -357,6 +367,39 @@ export function PayrollManager({
         toast.error(result.error ?? '操作失败')
       }
     })
+  }
+
+  async function openRefreshDialog() {
+    if (!sheet) return
+    setRefreshOpen(true)
+    setRefreshLoading(true)
+    setRefreshPreview(null)
+    setRefreshError(null)
+    const result = await previewPayrollCommissionRefresh({ sheet_id: sheet.id })
+    setRefreshLoading(false)
+    if (result.ok) {
+      setRefreshPreview(result.preview)
+    } else {
+      setRefreshError(result.error)
+    }
+  }
+
+  async function applyCommissionRefresh() {
+    if (!sheet) return
+    setRefreshLoading(true)
+    setRefreshError(null)
+    const result = await refreshPayrollCommissions({ sheet_id: sheet.id })
+    setRefreshLoading(false)
+    if (!result.ok) {
+      setRefreshError(result.error)
+      return
+    }
+    setRefreshOpen(false)
+    setRefreshPreview(null)
+    toast.success(
+      result.updatedCount > 0 ? `已刷新 ${result.updatedCount} 人的提成` : '提成已是最新，无需更新',
+    )
+    router.refresh()
   }
 
   function handleCreate() {
@@ -771,6 +814,14 @@ export function PayrollManager({
                 <>
                   <Button
                     variant="outline"
+                    disabled={pending || refreshLoading}
+                    onClick={openRefreshDialog}
+                  >
+                    <RefreshCw className={cn('h-4 w-4', refreshLoading && 'animate-spin')} />
+                    刷新提成
+                  </Button>
+                  <Button
+                    variant="outline"
                     disabled={pending}
                     onClick={() => setPublishOpen(true)}
                   >
@@ -854,7 +905,7 @@ export function PayrollManager({
       {sheet && canManage && (
         <p className="text-xs text-muted-foreground">
           {locked
-            ? '已推送的工资条只读；点某行「撤回」后该员工看不到工资条，改完点该行「推送」即可重新送达。'
+            ? '已推送的工资条只读；点某行「撤回」后该员工看不到工资条，改完点该行「推送」即可重新送达。若需按最新结清重算整表提成，请先「撤回发布」，刷新提成后再重新推送。'
             : editing
               ? '正在编辑：金额与天数改动点「保存修改」统一生效；补入/移除人员立即保存；点「取消编辑」放弃未保存的金额与天数。'
               : '工资表默认只读，点「编辑工资表」后才能修改人员与金额。'}
@@ -1475,6 +1526,107 @@ export function PayrollManager({
               }}
             >
               确认撤回
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={refreshOpen}
+        onOpenChange={(open) => {
+          if (!refreshLoading) setRefreshOpen(open)
+        }}
+      >
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>刷新提成</DialogTitle>
+            <DialogDescription>
+              按 {sheet ? monthLabel(sheet.period_month) : ''} 已确认结清的提成重算本表提成列；底薪、奖金、考勤与扣款不变。手工调整过的提成会被覆盖。
+            </DialogDescription>
+          </DialogHeader>
+          {refreshLoading ? (
+            <p className="py-8 text-center text-sm text-muted-foreground">正在核对已结清提成…</p>
+          ) : refreshError ? (
+            <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+              {refreshError}
+            </p>
+          ) : refreshPreview ? (
+            refreshPreview.changes.length === 0 ? (
+              <p className="rounded-lg border bg-muted/40 px-3 py-3 text-sm text-muted-foreground">
+                当前提成与已结清数据一致，无需更新。
+              </p>
+            ) : (
+              <div className="space-y-3">
+                <div className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+                  将更新 <span className="font-medium">{refreshPreview.changes.length}</span> 人：账号员工提成合计{' '}
+                  {formatCny(refreshPreview.currentTotal)} → {formatCny(refreshPreview.nextTotal)}（
+                  {refreshPreview.totalDelta > 0 ? '+' : refreshPreview.totalDelta < 0 ? '-' : ''}
+                  {formatCny(Math.abs(refreshPreview.totalDelta))}）
+                </div>
+                <div className="max-h-64 overflow-y-auto rounded-lg border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>员工</TableHead>
+                        <TableHead className="text-right">当前提成</TableHead>
+                        <TableHead className="text-right">刷新后</TableHead>
+                        <TableHead className="text-right">差额</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {refreshPreview.changes.map((change) => (
+                        <TableRow key={change.item_id}>
+                          <TableCell className="font-medium">{change.employee_name}</TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {formatCny(change.current_commission)}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {formatCny(change.next_commission)}
+                          </TableCell>
+                          <TableCell
+                            className={cn(
+                              'text-right tabular-nums',
+                              change.delta > 0
+                                ? 'text-emerald-600'
+                                : change.delta < 0
+                                  ? 'text-destructive'
+                                  : 'text-muted-foreground',
+                            )}
+                          >
+                            {change.delta > 0 ? '+' : change.delta < 0 ? '-' : ''}
+                            {formatCny(Math.abs(change.delta))}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+                {refreshPreview.noAccountCount > 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    另有 {refreshPreview.noAccountCount} 位无系统账号人员没有提成来源，已保留原值。
+                  </p>
+                )}
+              </div>
+            )
+          ) : null}
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={refreshLoading}
+              onClick={() => setRefreshOpen(false)}
+            >
+              取消
+            </Button>
+            <Button
+              disabled={
+                refreshLoading ||
+                !refreshPreview ||
+                refreshPreview.changes.length === 0 ||
+                Boolean(refreshError)
+              }
+              onClick={applyCommissionRefresh}
+            >
+              {refreshLoading ? '刷新中…' : '确认刷新'}
             </Button>
           </DialogFooter>
         </DialogContent>
