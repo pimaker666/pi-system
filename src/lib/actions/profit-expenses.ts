@@ -174,6 +174,79 @@ export async function getProfitExpenseOverview(period: string): Promise<ProfitEx
   }
 }
 
+/** 年度看板读取：一次取回选中月份的费用条目，用于区间汇总。 */
+export async function getProfitExpenseEntriesForPeriods(
+  periods: string[],
+): Promise<ProfitExpenseEntry[]> {
+  await requireFinancePage('profit')
+  const normalized = [
+    ...new Set(
+      periods
+        .filter((period) => periodSchema.safeParse(period).success)
+        .slice(0, 24),
+    ),
+  ].sort()
+  if (normalized.length === 0) return []
+
+  const supabase = await createClient()
+  const [entriesResult, categoriesResult] = await Promise.all([
+    supabase
+      .from('finance_profit_expense_entries')
+      .select(
+        'id, period, category, title, amount_cny, scope, direct_shop_id, allocation_basis, note, voided_at, created_at, updated_at, allocations:finance_profit_expense_allocations(shop_id, shop_name_snapshot, ratio, amount_cny, sort_order)',
+      )
+      .in('period', normalized.map((period) => `${period}-01`))
+      .is('voided_at', null)
+      .order('period', { ascending: true })
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('finance_profit_expense_categories')
+      .select('code, name'),
+  ])
+
+  if (entriesResult.error) {
+    throw new Error(`利润费用读取失败：${entriesResult.error.message}`)
+  }
+  if (categoriesResult.error) {
+    throw new Error(`费用科目读取失败：${categoriesResult.error.message}`)
+  }
+
+  const categoryNames = new Map(
+    ((categoriesResult.data ?? []) as Array<{ code: string; name: string }>).map((category) => [
+      category.code,
+      category.name,
+    ]),
+  )
+
+  return (entriesResult.data ?? []).map((row) => {
+    const record = row as unknown as ProfitExpenseEntry & {
+      allocations: Array<{
+        shop_id: string | null
+        shop_name_snapshot: string
+        ratio: number | string
+        amount_cny: number | string
+        sort_order: number | null
+      }>
+    }
+    return {
+      id: record.id,
+      period: String(record.period).slice(0, 7),
+      category: record.category,
+      category_name: categoryNames.get(record.category) ?? record.category,
+      title: record.title,
+      amount_cny: Number(record.amount_cny),
+      scope: record.scope,
+      direct_shop_id: record.direct_shop_id,
+      allocation_basis: record.allocation_basis,
+      note: record.note,
+      voided_at: record.voided_at,
+      created_at: record.created_at,
+      updated_at: record.updated_at,
+      allocations: normalizeAllocations(record.allocations ?? []),
+    }
+  })
+}
+
 /** 按当前双结清订单数据重算自动分摊，避免前端权重与服务器口径不一致。 */
 async function buildServerAllocations(
   input: SaveProfitExpenseInput,

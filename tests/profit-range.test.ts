@@ -1,0 +1,110 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+
+import {
+  filterProfitRowsByPeriods,
+  parseProfitMonths,
+  parseProfitRange,
+  parseProfitYear,
+  profitExpenseByPeriod,
+  profitPeriodsForRange,
+  profitRangeLabel,
+  profitYearOptions,
+  summarizeProfitByMonth,
+} from '../src/lib/profit-range.ts'
+import type { BusinessOrderProfitRow } from '../src/lib/business-order-profit-query.ts'
+
+function row(overrides: Partial<BusinessOrderProfitRow> & {
+  order_id: string
+  profit_period: string
+}): BusinessOrderProfitRow {
+  return {
+    order_date: '2026-01-10',
+    order_number: overrides.order_id,
+    external_order_number: null,
+    shop_id: 's1',
+    shop_name: '佛山京妍',
+    salesperson_name: '陈泽彬',
+    currency: 'CNY',
+    received_amount: 100,
+    product_cost: 20,
+    freight_cost: 0,
+    commission_amount: 0,
+    product_commission_amount: 0,
+    freight_commission_amount: 0,
+    fee_amount: 0,
+    profit_amount: 80,
+    ...overrides,
+  }
+}
+
+test('默认统计本年全年，旧 period 链接兼容单月', () => {
+  assert.equal(parseProfitYear(undefined, '2026'), '2026')
+  assert.equal(parseProfitYear('2025', '2026'), '2025')
+  assert.equal(parseProfitYear('abc', '2026'), '2026')
+
+  const full = parseProfitRange({}, '2026')
+  assert.equal(full.year, '2026')
+  assert.deepEqual(full.monthCodes, [])
+  assert.equal(full.periods.length, 12)
+  assert.equal(full.label, '2026年全年')
+  assert.equal(full.isFullYear, true)
+
+  const legacy = parseProfitRange({ period: '2025-03' }, '2026')
+  assert.equal(legacy.year, '2025')
+  assert.deepEqual(legacy.periods, ['2025-03'])
+  assert.equal(legacy.label, '2025年 3月')
+  assert.equal(legacy.isFullYear, false)
+})
+
+test('月份支持逗号、重复参数与全选归一', () => {
+  assert.deepEqual(parseProfitMonths('03,01,03', '2026'), ['01', '03'])
+  assert.deepEqual(parseProfitMonths(['01', '2026-02'], '2026'), ['01', '02'])
+  assert.deepEqual(parseProfitMonths('13,00,abc', '2026'), [])
+  assert.deepEqual(
+    parseProfitMonths(Array.from({ length: 12 }, (_, index) => String(index + 1)), '2026'),
+    [],
+  )
+  assert.deepEqual(profitPeriodsForRange('2026', ['02', '03']), ['2026-02', '2026-03'])
+  assert.equal(profitRangeLabel('2026', ['01', '03', '05']), '2026年 1、3、5月')
+})
+
+test('按选中月份过滤订单行', () => {
+  const rows = [
+    row({ order_id: 'o1', profit_period: '2026-01' }),
+    row({ order_id: 'o2', profit_period: '2026-02' }),
+    row({ order_id: 'o3', profit_period: '2026-03' }),
+  ]
+  assert.deepEqual(
+    filterProfitRowsByPeriods(rows, ['2026-01', '2026-03']).map((item) => item.order_id),
+    ['o1', 'o3'],
+  )
+})
+
+test('月度序列包含零订单月份，并扣减对应月份费用', () => {
+  const rows = [
+    row({ order_id: 'o1', profit_period: '2026-01', received_amount: 100, profit_amount: 80 }),
+    row({ order_id: 'o1', profit_period: '2026-01', received_amount: 50, profit_amount: 20 }),
+    row({ order_id: 'o3', profit_period: '2026-03', received_amount: 200, profit_amount: 50 }),
+  ]
+  const expense = profitExpenseByPeriod([
+    { period: '2026-01', amount_cny: 30 },
+    { period: '2026-03', amount_cny: 10 },
+  ])
+  const monthly = summarizeProfitByMonth(rows, ['2026-01', '2026-02', '2026-03'], expense)
+
+  assert.deepEqual(monthly.map((item) => item.period), ['2026-01', '2026-02', '2026-03'])
+  assert.equal(monthly[0].orderCount, 1)
+  assert.equal(monthly[0].received, 150)
+  assert.equal(monthly[0].profit, 100)
+  assert.equal(monthly[0].netProfit, 70)
+  assert.equal(monthly[1].orderCount, 0)
+  assert.equal(monthly[1].expense, 0)
+  assert.equal(monthly[1].netMargin, null)
+  assert.equal(monthly[2].netProfit, 40)
+})
+
+test('年度下拉包含当前年份和 URL 选中年份', () => {
+  assert.deepEqual(profitYearOptions('2026', '2026', 2), ['2026', '2025', '2024'])
+  assert.deepEqual(profitYearOptions('2026', '2022', 2), ['2026', '2025', '2024', '2022'])
+})

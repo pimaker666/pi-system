@@ -22,6 +22,28 @@ export async function getBusinessOrderProfitRows(input: {
   return queryBusinessOrderProfitRows(supabase, input)
 }
 
+/** 利润年度看板：一次取回选中月份（可能不连续）并补齐 shop_id。 */
+export async function getBusinessOrderProfitRowsForRange(input: {
+  periods: string[]
+}): Promise<BusinessOrderProfitRow[]> {
+  await requireFinancePage('profit')
+  const periods = [...new Set(input.periods.filter((period) => /^\d{4}-\d{2}$/.test(period)))]
+    .sort()
+    .slice(0, 24)
+  if (periods.length === 0) return []
+  const supabase = await createClient()
+  const rows = await queryBusinessOrderProfitRowsFiltered(
+    supabase,
+    {
+      dateFrom: periods[0],
+      dateTo: periods[periods.length - 1],
+    },
+    { attachShopIds: true },
+  )
+  const allowed = new Set(periods)
+  return rows.filter((row) => allowed.has(row.profit_period))
+}
+
 export async function getBusinessOrderProfitRowsForPerformance(input: {
   dateFrom?: string
   dateTo?: string

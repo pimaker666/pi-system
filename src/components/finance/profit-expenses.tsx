@@ -91,6 +91,10 @@ function categoryStyle(code: string) {
 
 interface ProfitExpensesProps {
   period: string
+  /** 当前年度可编辑的 12 个归属月。 */
+  periodOptions: string[]
+  /** 看板筛选参数（year / months），切换费用月份时保留。 */
+  rangeQuery: string
   overview: ProfitExpenseOverview
   stats: ShopStat[]
 }
@@ -121,7 +125,13 @@ function emptyForm(category = 'other_freight'): FormState {
   }
 }
 
-export function ProfitExpenses({ period, overview, stats }: ProfitExpensesProps) {
+export function ProfitExpenses({
+  period,
+  periodOptions,
+  rangeQuery,
+  overview,
+  stats,
+}: ProfitExpensesProps) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<ProfitExpenseEntry | null>(null)
@@ -476,11 +486,36 @@ export function ProfitExpenses({ period, overview, stats }: ProfitExpensesProps)
     })
   }
 
+  function changePeriod(nextPeriod: string) {
+    if (nextPeriod === period) return
+    const params = new URLSearchParams(rangeQuery)
+    params.set('expensePeriod', nextPeriod)
+    startTransition(() => {
+      router.push(`/finance/profit?${params.toString()}`)
+    })
+  }
+
   return (
     <section className="overflow-hidden rounded-xl border bg-card">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-sm font-medium">月度其他费用</h2>
+          <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            归属月份
+            <select
+              aria-label="费用归属月份"
+              value={period}
+              onChange={(event) => changePeriod(event.target.value)}
+              disabled={pending}
+              className="h-8 rounded-md border bg-background px-2 text-xs text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {periodOptions.map((option) => (
+                <option key={option} value={option}>
+                  {option.slice(0, 4)}年{Number(option.slice(5))}月
+                </option>
+              ))}
+            </select>
+          </label>
           {overview.locked ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
               <Lock className="h-3 w-3" />

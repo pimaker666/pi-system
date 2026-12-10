@@ -1,15 +1,17 @@
-import Link from 'next/link'
 import { Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import {
-  getBusinessOrderProfitRows,
+  getBusinessOrderProfitRowsForRange,
   type BusinessOrderProfitRow,
 } from '@/lib/actions/business-order-profit'
-import { getProfitExpenseOverview } from '@/lib/actions/profit-expenses'
+import {
+  getProfitExpenseEntriesForPeriods,
+  getProfitExpenseOverview,
+} from '@/lib/actions/profit-expenses'
 import { ProfitExpenses } from '@/components/finance/profit-expenses'
+import { ProfitRangeFilter } from '@/components/finance/profit-range-filter'
 import {
   expenseByShop,
   shopStatsFromRows,
@@ -17,11 +19,35 @@ import {
   type ProfitExpenseOverview,
   type ShopStat,
 } from '@/lib/profit-expenses'
+import {
+  filterProfitRowsByPeriods,
+  parseProfitRange,
+  profitExpenseByPeriod,
+  profitPeriodsForRange,
+  profitRangeLabel,
+  profitYearOptions,
+  summarizeProfitByMonth,
+  type ProfitRange,
+} from '@/lib/profit-range'
 import { getBusinessDateKey } from '@/lib/business-orders'
 import { requireFinancePage } from '@/lib/auth'
 
 function currentMonth() {
   return getBusinessDateKey().slice(0, 7)
+}
+
+/** 费用编辑器固定编辑单月；优先保留 URL 中属于当前年度的月份。 */
+function resolveExpensePeriod(
+  rawValue: string | string[] | undefined,
+  range: ProfitRange,
+  current: string,
+) {
+  const value = Array.isArray(rawValue) ? rawValue[0] : rawValue
+  if (value && /^\d{4}-(0[1-9]|1[0-2])$/.test(value) && value.startsWith(`${range.year}-`)) {
+    return value
+  }
+  if (range.periods.includes(current)) return current
+  return range.periods[range.periods.length - 1] ?? `${range.year}-01`
 }
 
 const CNY = new Intl.NumberFormat('zh-CN', {
@@ -176,13 +202,22 @@ export default async function FinanceProfitPage({
 }) {
   const profile = await requireFinancePage('profit')
   const raw = await searchParams
-  const periodValue = Array.isArray(raw.period) ? raw.period[0] : raw.period
-  const period = /^\d{4}-\d{2}$/.test(periodValue ?? '') ? periodValue! : currentMonth()
+  const currentMonthValue = currentMonth()
+  const currentYear = currentMonthValue.slice(0, 4)
+  const range = parseProfitRange(raw, currentYear)
+  const expensePeriod = resolveExpensePeriod(raw.expensePeriod, range, currentMonthValue)
   const canManageExpenses = profile.role === 'admin' || profile.role === 'finance'
-  const [rows, expenseOverview] = await Promise.all([
-    getBusinessOrderProfitRows({ period }),
+  const queryPeriods = canManageExpenses
+    ? [...new Set([...range.periods, expensePeriod])]
+    : range.periods
+
+  const [allRows, expenseEntries, expenseOverview] = await Promise.all([
+    getBusinessOrderProfitRowsForRange({ periods: queryPeriods }),
     canManageExpenses
-      ? getProfitExpenseOverview(period)
+      ? getProfitExpenseEntriesForPeriods(range.periods)
+      : Promise.resolve([]),
+    canManageExpenses
+      ? getProfitExpenseOverview(expensePeriod)
       : Promise.resolve<ProfitExpenseOverview>({
           entries: [],
           locked: false,
@@ -191,10 +226,25 @@ export default async function FinanceProfitPage({
           categories: [],
         }),
   ])
-  const exportHref = `/api/finance/profit/export/xlsx?period=${encodeURIComponent(period)}`
-  const shopStats: ShopStat[] = shopStatsFromRows(rows)
-  const expenseTotals = totalsFromExpenseEntries(expenseOverview.entries)
-  const shopExpenseMap = expenseByShop(expenseOverview.entries)
+  const rows = filterProfitRowsByPeriods(allRows, range.periods)
+  const expensePeriodRows = filterProfitRowsByPeriods(allRows, [expensePeriod])
+  const expenseByPeriod = profitExpenseByPeriod(expenseEntries)
+  const monthlySeries = summarizeProfitByMonth(rows, range.periods, expenseByPeriod)
+  const maxAbsNetProfit = monthlySeries.reduce(
+    (max, month) => Math.max(max, Math.abs(month.netProfit)),
+    0,
+  )
+
+  const rangeParams = new URLSearchParams({ year: range.year })
+  if (range.monthCodes.length > 0) {
+    rangeParams.set('months', range.monthCodes.join(','))
+  }
+  const rangeQuery = rangeParams.toString()
+  const exportHref = `/api/finance/profit/export/xlsx?${rangeQuery}`
+
+  const shopStats: ShopStat[] = shopStatsFromRows(expensePeriodRows)
+  const expenseTotals = totalsFromExpenseEntries(expenseEntries)
+  const shopExpenseMap = expenseByShop(expenseEntries)
 
   const total = (key: keyof Pick<
     BusinessOrderProfitRow,
@@ -241,6 +291,7 @@ export default async function FinanceProfitPage({
   const topSalesperson = groupSummaries[0]?.rows[0]
   const shopShare = topShop ? sharePercent(topShop.profit, profit) : 0
   const salespersonShare = topSalesperson ? sharePercent(topSalesperson.profit, profit) : 0
+  const netLabel = canManageExpenses ? '摊后净利' : '净利润'
 
   return (
     <div className="space-y-4">
@@ -253,26 +304,23 @@ export default async function FinanceProfitPage({
             <h1 className="text-2xl font-semibold tracking-tight">利润核算</h1>
             <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
               仅纳入产品成本与提成均已结清的订单；金额按结清汇率统一折算为人民币，归属月份取两者最后确认的月份。
-              其他运费、人工工资和其他费用按月录入，可直归店铺或分摊到多个店铺，形成摊后净利。
+              支持按全年或任意月份区间汇总，默认展示本年全年；其他运费、人工工资和其他费用仍按月录入，可直归店铺或分摊到多个店铺，形成摊后净利。
             </p>
           </div>
         </div>
       </section>
 
-      <form className="flex flex-wrap items-end gap-3 rounded-xl border bg-card p-4 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
-        <div className="space-y-1.5">
-          <label className="text-sm font-medium" htmlFor="period">归属月份</label>
-          <Input id="period" name="period" type="month" defaultValue={period} />
-        </div>
-        <Button type="submit">筛选</Button>
-        <Button asChild type="button" variant="outline"><Link href="/finance/profit">本月</Link></Button>
-      </form>
+      <ProfitRangeFilter
+        year={range.year}
+        monthCodes={range.monthCodes}
+        yearOptions={profitYearOptions(currentYear, range.year)}
+      />
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Card className="border-primary/25 bg-primary/[0.04]">
           <CardContent className="p-4">
             <div className="flex items-center gap-2 text-sm text-primary">
-              {canManageExpenses ? '摊后净利' : '净利润'}
+              {netLabel}
               <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium">
                 {canManageExpenses ? '扣除月度费用' : '双结清订单'}
               </span>
@@ -291,7 +339,7 @@ export default async function FinanceProfitPage({
           <CardContent className="p-4">
             <div className="text-sm text-muted-foreground">实收总额</div>
             <div className="mt-1 text-xl font-semibold tabular-nums">{money(received)}</div>
-            <div className="mt-1 text-xs text-muted-foreground">含客户转账分摊 · 按结清汇率折算</div>
+            <div className="mt-1 text-xs text-muted-foreground">所选范围 · 含客户转账分摊 · 按结清汇率折算</div>
           </CardContent>
         </Card>
         <Card>
@@ -318,7 +366,7 @@ export default async function FinanceProfitPage({
         <section className="rounded-xl border bg-card">
           <div className="flex items-center justify-between border-b px-5 py-3">
             <h2 className="text-sm font-medium">利润构成</h2>
-            <span className="text-xs text-muted-foreground">占实收比例</span>
+            <span className="text-xs text-muted-foreground">占实收比例 · {range.label}</span>
           </div>
           <div className="space-y-4 p-5">
             <div className="flex h-8 overflow-hidden rounded-lg bg-muted/40">
@@ -370,7 +418,7 @@ export default async function FinanceProfitPage({
         </section>
 
         <section className="rounded-xl border bg-card p-5">
-          <h2 className="text-sm font-medium">本期看点</h2>
+          <h2 className="text-sm font-medium">区间看点</h2>
           <div className="mt-3 space-y-4 text-sm">
             <div>
               <div className="text-xs font-medium text-muted-foreground">订单利润集中度</div>
@@ -384,14 +432,14 @@ export default async function FinanceProfitPage({
                       </>
                     ) : '。'}
                   </>
-                ) : '本期暂无已结清订单。'}
+                ) : '所选范围暂无已结清订单。'}
               </p>
             </div>
             {canManageExpenses && (
               <div>
                 <div className="text-xs font-medium text-muted-foreground">费用影响</div>
                 <p className="mt-1 leading-6">
-                  本月其他费用 {money(expenseTotal)}，占实收 {percentText(sharePercent(expenseTotal, received))}；扣除后净利率 {percentText(profitRate)}。
+                  {range.label}其他费用 {money(expenseTotal)}，占实收 {percentText(sharePercent(expenseTotal, received))}；扣除后净利率 {percentText(profitRate)}。
                   {expenseTotals.unallocated > 0.005 && (
                     <> 其中 {money(expenseTotals.unallocated)} 未分摊到店铺。</>
                   )}
@@ -414,23 +462,120 @@ export default async function FinanceProfitPage({
         </section>
       </div>
 
+      <section className="overflow-hidden rounded-xl border bg-card">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3">
+          <h2 className="text-sm font-medium">月度趋势</h2>
+          <span className="text-xs text-muted-foreground">
+            {range.isFullYear ? '全年各月' : '所选月份'} · 含无订单月份 · {netLabel} = 订单利润{canManageExpenses ? ' − 其他费用' : ''}
+          </span>
+        </div>
+        <Table className="min-w-[860px]">
+          <TableHeader>
+            <TableRow>
+              <TableHead>月份</TableHead>
+              <TableHead className="text-right">订单数</TableHead>
+              <TableHead className="text-right">实收</TableHead>
+              <TableHead className="text-right">订单利润</TableHead>
+              {canManageExpenses && <TableHead className="text-right">其他费用</TableHead>}
+              <TableHead className="text-right">{netLabel}</TableHead>
+              <TableHead className="text-right">净利率</TableHead>
+              <TableHead className="w-28">趋势</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {monthlySeries.map((month) => {
+              const barWidth =
+                maxAbsNetProfit > 0
+                  ? Math.max(2, (Math.abs(month.netProfit) / maxAbsNetProfit) * 100)
+                  : 0
+              return (
+                <TableRow key={month.period}>
+                  <TableCell className="font-medium">{month.label}</TableCell>
+                  <TableCell className="text-right tabular-nums">{month.orderCount}</TableCell>
+                  <TableCell className="text-right tabular-nums">{money(month.received)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{money(month.profit)}</TableCell>
+                  {canManageExpenses && (
+                    <TableCell className="text-right tabular-nums text-rose-600">
+                      {month.expense > 0 ? money(month.expense) : '—'}
+                    </TableCell>
+                  )}
+                  <TableCell
+                    className={`text-right font-medium tabular-nums ${
+                      month.netProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'
+                    }`}
+                  >
+                    {money(month.netProfit)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums text-muted-foreground">
+                    {month.netMargin === null ? '—' : percentText(month.netMargin * 100)}
+                  </TableCell>
+                  <TableCell>
+                    <span className="flex h-2 items-center overflow-hidden rounded-full bg-muted/50">
+                      <span
+                        className={`h-full rounded-full ${
+                          month.netProfit >= 0 ? 'bg-emerald-500' : 'bg-rose-500'
+                        }`}
+                        style={{ width: `${barWidth}%` }}
+                      />
+                    </span>
+                  </TableCell>
+                </TableRow>
+              )
+            })}
+            <TableRow className="bg-muted/30 font-medium">
+              <TableCell>合计</TableCell>
+              <TableCell className="text-right tabular-nums">
+                {monthlySeries.reduce((sum, month) => sum + month.orderCount, 0)}
+              </TableCell>
+              <TableCell className="text-right tabular-nums">{money(received)}</TableCell>
+              <TableCell className="text-right tabular-nums">{money(profit)}</TableCell>
+              {canManageExpenses && (
+                <TableCell className="text-right tabular-nums text-rose-600">
+                  {expenseTotal > 0 ? money(expenseTotal) : '—'}
+                </TableCell>
+              )}
+              <TableCell
+                className={`text-right tabular-nums ${
+                  netProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'
+                }`}
+              >
+                {money(netProfit)}
+              </TableCell>
+              <TableCell className="text-right tabular-nums text-muted-foreground">
+                {received > 0 ? percentText(profitRate) : '—'}
+              </TableCell>
+              <TableCell />
+            </TableRow>
+          </TableBody>
+        </Table>
+      </section>
+
       <div className="grid gap-4 xl:grid-cols-2">
         {groupSummaries.map((summary) => (
           <GroupSummaryCard
             key={summary.label}
             summary={summary}
-            expenseByKey={summary.label === '店铺' ? shopExpenseMap : undefined}
+            expenseByKey={summary.label === '店铺' && canManageExpenses ? shopExpenseMap : undefined}
           />
         ))}
       </div>
 
       {canManageExpenses && (
-        <ProfitExpenses period={period} overview={expenseOverview} stats={shopStats} />
+        <ProfitExpenses
+          period={expensePeriod}
+          periodOptions={profitPeriodsForRange(range.year, [])}
+          rangeQuery={rangeQuery}
+          overview={expenseOverview}
+          stats={shopStats}
+        />
       )}
 
       <section className="overflow-hidden rounded-xl border bg-card">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3">
-          <h2 className="text-sm font-medium">双结清订单明细</h2>
+          <div>
+            <h2 className="text-sm font-medium">双结清订单明细</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">{profitRangeLabel(range.year, range.monthCodes)}</p>
+          </div>
           <div className="flex items-center gap-3">
             <span className="text-xs text-muted-foreground">共 {rows.length} 单</span>
             {rows.length > 0 && (
@@ -484,7 +629,7 @@ export default async function FinanceProfitPage({
               {rows.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={12} className="py-12 text-center text-muted-foreground">
-                    该月份暂无双结清订单
+                    所选范围暂无双结清订单
                   </TableCell>
                 </TableRow>
               )}

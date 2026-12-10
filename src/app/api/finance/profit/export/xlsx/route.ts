@@ -1,7 +1,8 @@
 import ExcelJS from 'exceljs'
 import { NextResponse } from 'next/server'
 import { getFinancePageAccess } from '@/lib/auth'
-import { getBusinessOrderProfitRows } from '@/lib/actions/business-order-profit'
+import { getBusinessOrderProfitRowsForRange } from '@/lib/actions/business-order-profit'
+import { parseProfitRange } from '@/lib/profit-range'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -51,16 +52,32 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: '当前账号没有利润核算导出权限' }, { status: 403 })
   }
 
-  const period = new URL(request.url).searchParams.get('period') ?? ''
-  if (!/^\d{4}-\d{2}$/.test(period)) {
-    return NextResponse.json({ error: '月份格式应为 YYYY-MM' }, { status: 400 })
+  const params = new URL(request.url).searchParams
+  const legacyPeriod = params.get('period') ?? ''
+  const explicitYear = params.get('year') ?? ''
+  const hasYear = /^\d{4}$/.test(explicitYear)
+  const hasLegacyPeriod = /^\d{4}-(0[1-9]|1[0-2])$/.test(legacyPeriod)
+  if (!hasYear && !hasLegacyPeriod) {
+    return NextResponse.json({ error: '请选择导出年度（year=YYYY）' }, { status: 400 })
   }
 
+  const fallbackYear = String(new Date().getFullYear())
+  const range = parseProfitRange(
+    {
+      year: hasYear ? explicitYear : undefined,
+      months: params.get('months') ?? undefined,
+      period: hasLegacyPeriod ? legacyPeriod : undefined,
+    },
+    fallbackYear,
+  )
+
   try {
-    const rows = await getBusinessOrderProfitRows({ period })
+    const rows = await getBusinessOrderProfitRowsForRange({ periods: range.periods })
     if (rows.length > EXPORT_ORDER_LIMIT) {
       return NextResponse.json(
-        { error: `该月共有 ${rows.length} 单，单次最多导出 ${EXPORT_ORDER_LIMIT} 单，请缩小范围` },
+        {
+          error: `${range.label}共有 ${rows.length} 单，单次最多导出 ${EXPORT_ORDER_LIMIT} 单，请缩小范围`,
+        },
         { status: 413 },
       )
     }
@@ -139,11 +156,17 @@ export async function GET(request: Request) {
 
     const buffer = await workbook.xlsx.writeBuffer()
     const body = new Uint8Array(buffer as ArrayBuffer)
-    const fileName = `利润核算明细_${period}.xlsx`
+    const fileLabel = range.isFullYear
+      ? `${range.year}年全年`
+      : `${range.year}年${range.monthCodes.map((code) => Number(code)).join('、')}月`
+    const asciiSuffix = range.isFullYear
+      ? `${range.year}-full`
+      : `${range.year}-${range.monthCodes.join('-')}`
+    const fileName = `利润核算明细_${fileLabel}.xlsx`
     return new NextResponse(body, {
       headers: {
         'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        'Content-Disposition': `attachment; filename="profit-${period}.xlsx"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+        'Content-Disposition': `attachment; filename="profit-${asciiSuffix}.xlsx"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
         'Content-Length': String(body.byteLength),
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',

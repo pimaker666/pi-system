@@ -102,6 +102,10 @@ export async function queryBusinessOrderProfitRowsFiltered(
     productGroupIds?: string[]
     shippingCategories?: string[]
   },
+  options?: {
+    /** 利润年度看板需要按店铺归集费用，RPC 只返回店铺名时补一次 shop_id。 */
+    attachShopIds?: boolean
+  },
 ): Promise<BusinessOrderProfitRow[]> {
   const { data, error } = await supabase.rpc('get_business_order_profit_rows_filtered', {
     p_period_from: input.dateFrom ? `${input.dateFrom.slice(0, 7)}-01` : null,
@@ -112,5 +116,6 @@ export async function queryBusinessOrderProfitRowsFiltered(
     p_shipping_categories: input.shippingCategories?.length ? input.shippingCategories : null,
   })
   if (error) throw new Error(`利润核算读取失败：${error.message}`)
-  return normalizeProfitRows(data)
+  const rows = normalizeProfitRows(data)
+  return options?.attachShopIds ? attachShopIds(supabase, rows) : rows
 }
