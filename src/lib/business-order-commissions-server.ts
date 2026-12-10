@@ -26,6 +26,7 @@ import { displayProfileName } from '@/lib/utils'
 import { customerNameFromSnapshot, customerTagColorFromOrder } from '@/lib/customer-snapshot'
 import {
   COMMISSION_PAGE_SIZE,
+  matchesClearanceDateRange,
   parseBusinessOrderCommissionFilters,
   summarizeCommissionByPeriod,
   type CommissionSummaryTotal,
@@ -350,6 +351,7 @@ interface ClearanceRow {
   supervisor_rate: number | null
   supervisor_amount: number | null
   salesperson_amount: number | null
+  confirmed_at: string | null
 }
 
 /** 只取当前筛选命中明细行的结清记录；历史全表不再整表翻页进内存。 */
@@ -362,7 +364,7 @@ async function fetchCommissionClearancesFor(
     const { data, error } = await supabase
       .from('finance_business_order_item_commission_clearances')
       .select(
-        'business_order_item_id, status, period, commission_amount_snapshot, freight_commission_rate_snapshot, supervisor_id, supervisor_mode, supervisor_rate, supervisor_amount, salesperson_amount',
+        'business_order_item_id, status, period, commission_amount_snapshot, freight_commission_rate_snapshot, supervisor_id, supervisor_mode, supervisor_rate, supervisor_amount, salesperson_amount, confirmed_at',
       )
       .in('business_order_item_id', chunk)
     if (error) throw new Error(`提成结清记录读取失败：${error.message}`)
@@ -377,6 +379,7 @@ async function fetchCommissionClearancesFor(
       supervisor_rate: number | string | null
       supervisor_amount: number | string | null
       salesperson_amount: number | string | null
+      confirmed_at: string | null
     }>) {
       rows.push({
         business_order_item_id: row.business_order_item_id,
@@ -393,6 +396,7 @@ async function fetchCommissionClearancesFor(
         supervisor_rate: row.supervisor_rate == null ? null : Number(row.supervisor_rate),
         supervisor_amount: row.supervisor_amount == null ? null : Number(row.supervisor_amount),
         salesperson_amount: row.salesperson_amount == null ? null : Number(row.salesperson_amount),
+        confirmed_at: row.confirmed_at,
       })
     }
   }
@@ -1135,7 +1139,21 @@ export async function fetchBusinessOrderCommissions(
       items: filterMergedItemsByCategoryCompletion(order),
     }))
     .filter((entry) => !entry.order.voided_at && entry.items.length > 0)
-  const scopedOrders = eligibleOrders.filter(({ items }) => {
+  // 结清日期取订单全部明细最后一次确认结清的时间（Asia/Shanghai），
+  // 在分页和汇总之前过滤，保证明细、总计与导出口径一致。
+  const clearanceScopedOrders =
+    scope === 'settled' && (filters.clearanceDateFrom || filters.clearanceDateTo)
+      ? eligibleOrders.filter(({ items }) =>
+          matchesClearanceDateRange(
+            items.flatMap((item) =>
+              item.item_ids.map((id) => clearanceMap.get(id)?.confirmed_at),
+            ),
+            filters.clearanceDateFrom,
+            filters.clearanceDateTo,
+          ),
+        )
+      : eligibleOrders
+  const scopedOrders = clearanceScopedOrders.filter(({ items }) => {
     const settled = items.every((item) =>
       item.item_ids.every((id) => clearanceMap.get(id)?.status === 'confirmed'),
     )

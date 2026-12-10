@@ -1810,19 +1810,33 @@ export function CommissionManager({
           className="xl:col-span-2"
         />
         <DateRangePicker
+          key={`order-date-${filters.dateFrom ?? ''}-${filters.dateTo ?? ''}`}
           from={filters.dateFrom}
           to={filters.dateTo}
           label="下单日期"
           className="md:col-span-2"
         />
-        <DateRangePicker
-          from={filters.shippingDateFrom}
-          to={filters.shippingDateTo}
-          nameFrom="shippingDateFrom"
-          nameTo="shippingDateTo"
-          label="发货日期"
-          className="md:col-span-2"
-        />
+        {exportScope === 'settled' ? (
+          <DateRangePicker
+            key={`clearance-date-${filters.clearanceDateFrom ?? ''}-${filters.clearanceDateTo ?? ''}`}
+            from={filters.clearanceDateFrom}
+            to={filters.clearanceDateTo}
+            nameFrom="clearanceDateFrom"
+            nameTo="clearanceDateTo"
+            label="结清日期"
+            className="md:col-span-2"
+          />
+        ) : (
+          <DateRangePicker
+            key={`shipping-date-${filters.shippingDateFrom ?? ''}-${filters.shippingDateTo ?? ''}`}
+            from={filters.shippingDateFrom}
+            to={filters.shippingDateTo}
+            nameFrom="shippingDateFrom"
+            nameTo="shippingDateTo"
+            label="发货日期"
+            className="md:col-span-2"
+          />
+        )}
         <MultiSelect
           name="shops"
           label="店铺"

@@ -6,6 +6,9 @@ export interface BusinessOrderCommissionFilters {
   dateTo?: string
   shippingDateFrom?: string
   shippingDateTo?: string
+  /** 结清日期：已结清订单按最后一次确认结清的时间（Asia/Shanghai）筛选。 */
+  clearanceDateFrom?: string
+  clearanceDateTo?: string
   month?: string
   shops: string[]
   salespeople: string[]
@@ -40,6 +43,8 @@ export function parseBusinessOrderCommissionFilters(
     dateTo: scalar(raw, 'dateTo') || undefined,
     shippingDateFrom: scalar(raw, 'shippingDateFrom') || undefined,
     shippingDateTo: scalar(raw, 'shippingDateTo') || undefined,
+    clearanceDateFrom: scalar(raw, 'clearanceDateFrom') || undefined,
+    clearanceDateTo: scalar(raw, 'clearanceDateTo') || undefined,
     month: scalar(raw, 'month') || undefined,
     shops: array(raw, 'shops'),
     salespeople: array(raw, 'salespeople'),
@@ -55,6 +60,8 @@ export function businessOrderCommissionFilterQuery(filters: BusinessOrderCommiss
   if (filters.dateTo) params.set('dateTo', filters.dateTo)
   if (filters.shippingDateFrom) params.set('shippingDateFrom', filters.shippingDateFrom)
   if (filters.shippingDateTo) params.set('shippingDateTo', filters.shippingDateTo)
+  if (filters.clearanceDateFrom) params.set('clearanceDateFrom', filters.clearanceDateFrom)
+  if (filters.clearanceDateTo) params.set('clearanceDateTo', filters.clearanceDateTo)
   if (filters.month) params.set('month', filters.month)
   filters.shops.forEach((id) => params.append('shops', id))
   filters.salespeople.forEach((id) => params.append('salespeople', id))
@@ -66,6 +73,46 @@ export function businessOrderCommissionFilterQuery(filters: BusinessOrderCommiss
 export function formatCommissionRate(value: number | null) {
   if (value === null || !Number.isFinite(value)) return '—'
   return new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 4 }).format(value)
+}
+
+const clearanceDateFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+
+/**
+ * 订单的结清日期：该订单所有明细中最后一次确认结清的时间，按北京时间取日历日。
+ * 同一订单的明细可能分批确认，取最大值才能代表整单真正结清的那天。
+ */
+export function orderClearanceDate(
+  confirmedAts: Array<string | null | undefined>,
+): string | null {
+  let latest = Number.NEGATIVE_INFINITY
+  for (const at of confirmedAts) {
+    if (!at) continue
+    const parsed = Date.parse(at)
+    if (Number.isFinite(parsed) && parsed > latest) latest = parsed
+  }
+  if (!Number.isFinite(latest)) return null
+  const parts = clearanceDateFormatter.formatToParts(new Date(latest))
+  const value = (type: string) => parts.find((part) => part.type === type)?.value ?? ''
+  return `${value('year')}-${value('month')}-${value('day')}`
+}
+
+/** 结清日期筛选：from/to 为 YYYY-MM-DD，闭区间；没有结清日期的订单在筛选时排除。 */
+export function matchesClearanceDateRange(
+  confirmedAts: Array<string | null | undefined>,
+  from?: string,
+  to?: string,
+): boolean {
+  if (!from && !to) return true
+  const date = orderClearanceDate(confirmedAts)
+  if (!date) return false
+  if (from && date < from) return false
+  if (to && date > to) return false
+  return true
 }
 
 const commissionAmountFormat = new Intl.NumberFormat('en-US', {
