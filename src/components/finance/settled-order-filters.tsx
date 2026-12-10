@@ -4,6 +4,7 @@ import { useState, useTransition, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { MultiSelectFilter } from '@/components/shared/multi-select-filter'
 import { SHIPPING_LABELS } from '@/lib/daily-orders'
 import type {
   SettledOrderFilterOptions,
@@ -31,9 +32,9 @@ export function SettledOrderFiltersForm({
   const [pending, startTransition] = useTransition()
   const [periodFrom, setPeriodFrom] = useState(filters.periodFrom ?? '')
   const [periodTo, setPeriodTo] = useState(filters.periodTo ?? '')
-  const [shop, setShop] = useState(filters.shop ?? '')
-  const [salesperson, setSalesperson] = useState(filters.salesperson ?? '')
-  const [category, setCategory] = useState<DailyOrderShippingCategory | ''>(filters.category ?? '')
+  const [shop, setShop] = useState<string[]>(filters.shop)
+  const [salesperson, setSalesperson] = useState<string[]>(filters.salesperson)
+  const [category, setCategory] = useState<DailyOrderShippingCategory[]>(filters.category)
   const [q, setQ] = useState(filters.q)
 
   // 年月下拉按倒序展示；起点晚于终点时交换语义交给服务端纠正。
@@ -52,9 +53,9 @@ export function SettledOrderFiltersForm({
     const params = new URLSearchParams()
     if (periodFrom) params.set('periodFrom', periodFrom)
     if (periodTo) params.set('periodTo', periodTo)
-    if (shop) params.set('shop', shop)
-    if (salesperson) params.set('salesperson', salesperson)
-    if (category) params.set('category', category)
+    for (const value of shop) params.append('shop', value)
+    for (const value of salesperson) params.append('salesperson', value)
+    for (const value of category) params.append('category', value)
     if (q.trim()) params.set('q', q.trim())
     push(params)
   }
@@ -62,9 +63,9 @@ export function SettledOrderFiltersForm({
   function clear() {
     setPeriodFrom('')
     setPeriodTo('')
-    setShop('')
-    setSalesperson('')
-    setCategory('')
+    setShop([])
+    setSalesperson([])
+    setCategory([])
     setQ('')
     push(new URLSearchParams())
   }
@@ -105,59 +106,43 @@ export function SettledOrderFiltersForm({
           </select>
         </div>
       </div>
-      <div className="grid gap-1">
-        <label className="text-xs text-muted-foreground" htmlFor="settled-shop">
+      <div className="grid w-40 gap-1">
+        <label className="text-xs text-muted-foreground">
           店铺
         </label>
-        <select
-          id="settled-shop"
-          value={shop}
-          onChange={(event) => setShop(event.target.value)}
-          className={selectClass}
-        >
-          <option value="">全部店铺</option>
-          {options.shops.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
+        <MultiSelectFilter
+          allLabel="全部店铺"
+          options={options.shops.map((name) => ({ value: name, label: name }))}
+          selected={shop}
+          onChange={setShop}
+          className="w-full"
+        />
       </div>
-      <div className="grid gap-1">
-        <label className="text-xs text-muted-foreground" htmlFor="settled-salesperson">
+      <div className="grid w-36 gap-1">
+        <label className="text-xs text-muted-foreground">
           业务员
         </label>
-        <select
-          id="settled-salesperson"
-          value={salesperson}
-          onChange={(event) => setSalesperson(event.target.value)}
-          className={selectClass}
-        >
-          <option value="">全部业务员</option>
-          {options.salespeople.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
+        <MultiSelectFilter
+          allLabel="全部业务员"
+          options={options.salespeople.map((name) => ({ value: name, label: name }))}
+          selected={salesperson}
+          onChange={setSalesperson}
+          className="w-full"
+        />
       </div>
-      <div className="grid gap-1">
-        <label className="text-xs text-muted-foreground" htmlFor="settled-category">
+      <div className="grid w-36 gap-1">
+        <label className="text-xs text-muted-foreground">
           发货分类
         </label>
-        <select
-          id="settled-category"
-          value={category}
-          onChange={(event) => setCategory(event.target.value as DailyOrderShippingCategory | '')}
-          className={selectClass}
-        >
-          <option value="">全部</option>
-          {(Object.keys(SHIPPING_LABELS) as DailyOrderShippingCategory[]).map((value) => (
-            <option key={value} value={value}>
-              {SHIPPING_LABELS[value]}
-            </option>
-          ))}
-        </select>
+        <MultiSelectFilter
+          allLabel="全部发货分类"
+          options={(Object.keys(SHIPPING_LABELS) as DailyOrderShippingCategory[]).map(
+            (value) => ({ value, label: SHIPPING_LABELS[value] }),
+          )}
+          selected={category}
+          onChange={(values) => setCategory(values as DailyOrderShippingCategory[])}
+          className="w-full"
+        />
       </div>
       <div className="grid min-w-48 flex-1 gap-1">
         <label className="text-xs text-muted-foreground" htmlFor="settled-q">

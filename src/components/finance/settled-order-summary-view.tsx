@@ -74,9 +74,9 @@ function KpiCard({
 export interface SettledOrderSummaryViewProps {
   summary: SettledOrderSummary
   filters: {
-    shop: string | null
-    salesperson: string | null
-    category: string | null
+    shop: string[]
+    salesperson: string[]
+    category: string[]
     q: string
   }
   periodLabel: string
@@ -126,9 +126,15 @@ export function SettledOrderSummaryView({
     const params = new URLSearchParams()
     params.set('periodFrom', period)
     params.set('periodTo', period)
-    if (filters.shop) params.set('shop', filters.shop)
-    if (filters.salesperson) params.set('salesperson', filters.salesperson)
-    if (filters.category) params.set('category', filters.category)
+    if (filters.shop.length > 0) {
+      for (const value of filters.shop) params.append('shop', value)
+    }
+    if (filters.salesperson.length > 0) {
+      for (const value of filters.salesperson) params.append('salesperson', value)
+    }
+    if (filters.category.length > 0) {
+      for (const value of filters.category) params.append('category', value)
+    }
     if (filters.q) params.set('q', filters.q)
     return `/finance/settled-orders?${params.toString()}`
   }

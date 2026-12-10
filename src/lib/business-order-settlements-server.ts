@@ -109,14 +109,21 @@ export interface SettledOrderFilters {
   period: string | null
   periodFrom: string | null
   periodTo: string | null
-  shop: string | null
-  salesperson: string | null
-  category: DailyOrderShippingCategory | null
+  /** 多选；空数组表示全部。 */
+  shop: string[]
+  salesperson: string[]
+  category: DailyOrderShippingCategory[]
   q: string
 }
 
 function parsePeriod(value: string | string[] | undefined): string | null {
   return typeof value === 'string' && /^\d{4}-\d{2}$/.test(value) ? value : null
+}
+
+/** 兼容单值旧链接与重复参数（?shop=A&shop=B），去空、去重。 */
+function parseStringList(value: string | string[] | undefined): string[] {
+  const values = Array.isArray(value) ? value : value == null ? [] : [value]
+  return [...new Set(values.map((item) => item.trim()).filter(Boolean))]
 }
 
 export function parseSettledOrderFilters(
@@ -134,23 +141,18 @@ export function parseSettledOrderFilters(
   }
   const rawQ = searchParams.q
   const q = (typeof rawQ === 'string' ? rawQ : '').trim()
-  const rawShop = searchParams.shop
-  const rawSalesperson = searchParams.salesperson
-  const rawCategory = searchParams.category
-  const category =
-    typeof rawCategory === 'string' &&
-    (SHIPPING_CATEGORIES as string[]).includes(rawCategory)
-      ? (rawCategory as DailyOrderShippingCategory)
-      : null
+  const shop = parseStringList(searchParams.shop)
+  const salesperson = parseStringList(searchParams.salesperson)
+  const category = parseStringList(searchParams.category).filter(
+    (value): value is DailyOrderShippingCategory =>
+      (SHIPPING_CATEGORIES as string[]).includes(value),
+  )
   return {
     period,
     periodFrom,
     periodTo,
-    shop: typeof rawShop === 'string' && rawShop.trim() ? rawShop.trim() : null,
-    salesperson:
-      typeof rawSalesperson === 'string' && rawSalesperson.trim()
-        ? rawSalesperson.trim()
-        : null,
+    shop,
+    salesperson,
     category,
     q,
   }
@@ -398,9 +400,21 @@ export async function fetchSettledOrders(
   ].sort((a, b) => a.localeCompare(b, 'zh-CN'))
 
   const rows = allRows.filter((row) => {
-    if (filters.shop && (row.shop_name ?? '').trim() !== filters.shop) return false
-    if (filters.salesperson && row.salesperson_name.trim() !== filters.salesperson) return false
-    if (filters.category && row.shipping_category !== filters.category) return false
+    if (filters.shop.length > 0 && !filters.shop.includes((row.shop_name ?? '').trim())) {
+      return false
+    }
+    if (
+      filters.salesperson.length > 0 &&
+      !filters.salesperson.includes(row.salesperson_name.trim())
+    ) {
+      return false
+    }
+    if (
+      filters.category.length > 0 &&
+      (!row.shipping_category || !filters.category.includes(row.shipping_category))
+    ) {
+      return false
+    }
     if (keyword) {
       const haystack = [
         row.order_number,
