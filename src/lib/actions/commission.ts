@@ -868,11 +868,16 @@ export async function submitBusinessOrderCommissionClearance(input: {
   )
   const itemCommissionMap = new Map<string, number>()
   const itemSupervisorMap = new Map<string, number>()
+  const itemFreightRateMap = new Map<string, number>()
   const itemSupervisorMeta = new Map<
     string,
     { supervisorId: string | null; mode: 'split' | 'extra' | null; rate: number | null }
   >()
   for (const row of commissionRows) {
+    if (row.is_order_lead_row) {
+      const leadItemId = row.item_ids[0]
+      if (leadItemId) itemFreightRateMap.set(leadItemId, row.freight_commission_rate)
+    }
     const weights = row.item_ids.map(() => 1)
     const commissions = allocateProportional(row.product_commission_amount, weights)
     const supervisorAmounts = row.supervisor_mode
@@ -894,6 +899,7 @@ export async function submitBusinessOrderCommissionClearance(input: {
   const rows = itemIds.map((id) => {
     const commissionAmount = itemCommissionMap.get(id) ?? null
     const supervisor = itemSupervisorMeta.get(id)
+    const freightRate = itemFreightRateMap.get(id)
     const supervisorAmount = itemSupervisorMap.get(id) ?? 0
     const salespersonAmount =
       commissionAmount == null
@@ -912,6 +918,7 @@ export async function submitBusinessOrderCommissionClearance(input: {
       rejected_reason: null,
       rejected_read_at: null,
       commission_amount_snapshot: commissionAmount,
+      freight_commission_rate_snapshot: freightRate ?? null,
       supervisor_id: supervisor?.supervisorId ?? null,
       supervisor_mode: supervisor?.mode ?? null,
       supervisor_rate: supervisor?.rate ?? null,

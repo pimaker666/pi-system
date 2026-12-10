@@ -344,6 +344,7 @@ interface ClearanceRow {
   status: import('@/types').CommissionClearanceStatus
   period: string
   commission_amount_snapshot: number | null
+  freight_commission_rate_snapshot: number | null
   supervisor_id: string | null
   supervisor_mode: import('@/types').SupervisorCommissionMode | null
   supervisor_rate: number | null
@@ -361,7 +362,7 @@ async function fetchCommissionClearancesFor(
     const { data, error } = await supabase
       .from('finance_business_order_item_commission_clearances')
       .select(
-        'business_order_item_id, status, period, commission_amount_snapshot, supervisor_id, supervisor_mode, supervisor_rate, supervisor_amount, salesperson_amount',
+        'business_order_item_id, status, period, commission_amount_snapshot, freight_commission_rate_snapshot, supervisor_id, supervisor_mode, supervisor_rate, supervisor_amount, salesperson_amount',
       )
       .in('business_order_item_id', chunk)
     if (error) throw new Error(`提成结清记录读取失败：${error.message}`)
@@ -370,6 +371,7 @@ async function fetchCommissionClearancesFor(
       status: import('@/types').CommissionClearanceStatus
       period: string
       commission_amount_snapshot: number | string | null
+      freight_commission_rate_snapshot: number | string | null
       supervisor_id: string | null
       supervisor_mode: import('@/types').SupervisorCommissionMode | null
       supervisor_rate: number | string | null
@@ -382,6 +384,10 @@ async function fetchCommissionClearancesFor(
         period: row.period.slice(0, 7),
         commission_amount_snapshot:
           row.commission_amount_snapshot == null ? null : Number(row.commission_amount_snapshot),
+        freight_commission_rate_snapshot:
+          row.freight_commission_rate_snapshot == null
+            ? null
+            : Number(row.freight_commission_rate_snapshot),
         supervisor_id: row.supervisor_id,
         supervisor_mode: row.supervisor_mode,
         supervisor_rate: row.supervisor_rate == null ? null : Number(row.supervisor_rate),
@@ -781,22 +787,13 @@ function buildCommissionRows(
     const orderWindow = orderContext.get(order.id)
     const orderRowSpan = mergedItems.length
     // 提成模式优先级：业务员单独设置 > 店铺单独设置 > 店铺分组；整批分摊未分摊时提成为 0。
+    // 已提交/已结清但缺少快照的历史行（0173 之前）忽略业务员设置，恢复上线前的店铺/分组口径，
+    // 避免新增「不提成 / 固定提点」后倒改历史提成。新结清行有产品与运费快照，不受影响。
     const salespersonId = order.salesperson_id ?? null
     const salespersonSetting = salespersonId ? salespersonSettings.get(salespersonId) ?? null : null
     const groupCommissionMode =
       (order.shop_group_id ? shopGroupModes.get(order.shop_group_id) : null) ?? 'rule'
     const shopCommissionMode = order.shop_id ? shopModes.get(order.shop_id) ?? null : null
-    const commissionMode: BusinessCommissionMode =
-      salespersonSetting?.mode ?? shopCommissionMode ?? groupCommissionMode
-    const batchMode = commissionMode === 'batch'
-    const noCommissionMode = commissionMode === 'none'
-    const fixedMode = commissionMode === 'fixed'
-    const fixedRate = fixedMode ? salespersonSetting?.fixed_rate ?? 0 : null
-    const freightRate =
-      freightCost > 0 && !noCommissionMode
-        ? freight?.freight_commission_rate ?? defaultFreightCommissionRate
-        : 0
-    const freightCommission = round4((freightProfit * freightRate) / 100)
     const supervisorConfig = salespersonId ? supervisorBySalesperson.get(salespersonId) ?? null : null
     const supervisorName = supervisorConfig?.supervisor_name ?? null
 
@@ -807,6 +804,44 @@ function buildCommissionRows(
         category !== 'custom' && item.product_id
           ? financialLabelMap.get(item.product_id)
           : undefined
+      // 合并行中任一明细行有结清记录即视为该合并行已结清；多行状态冲突时取 confirmed > pending > rejected。
+      const itemClearances = item.item_ids
+        .map((id) => clearanceMap.get(id))
+        .filter((value): value is ClearanceRow => value !== undefined)
+      const clearance = itemClearances.reduce<ClearanceRow | undefined>((acc, current) => {
+        if (!acc) return current
+        const priority: Record<import('@/types').CommissionClearanceStatus, number> = {
+          confirmed: 3,
+          pending: 2,
+          rejected: 1,
+        }
+        return priority[current.status] > priority[acc.status] ? current : acc
+      }, undefined)
+      const itemLegacyLocked =
+        itemClearances.length === item.item_ids.length &&
+        itemClearances.length > 0 &&
+        itemClearances.every(
+          (entry) =>
+            (entry.status === 'pending' || entry.status === 'confirmed') &&
+            entry.commission_amount_snapshot == null,
+        )
+      const itemSalespersonSetting = itemLegacyLocked ? null : salespersonSetting
+      const itemCommissionMode: BusinessCommissionMode =
+        itemSalespersonSetting?.mode ?? shopCommissionMode ?? groupCommissionMode
+      const itemBatchMode = itemCommissionMode === 'batch'
+      const itemNoCommissionMode = itemCommissionMode === 'none'
+      const itemFixedMode = itemCommissionMode === 'fixed'
+      const itemFixedRate = itemFixedMode ? itemSalespersonSetting?.fixed_rate ?? 0 : null
+      // 运费提点：新结清行优先用提交时的快照；历史空值按旧口径实时重算。
+      const previewFreightRate =
+        freightCost > 0 && !itemNoCommissionMode
+          ? freight?.freight_commission_rate ?? defaultFreightCommissionRate
+          : 0
+      const freightSnapshot = item.item_ids
+        .map((id) => clearanceMap.get(id))
+        .find((entry) => entry && entry.freight_commission_rate_snapshot != null)
+      const freightRate = freightSnapshot?.freight_commission_rate_snapshot ?? previewFreightRate
+      const freightCommission = round4((freightProfit * freightRate) / 100)
       const overrideRates = item.item_ids
         .map((id) => itemRateMap.get(id))
         .filter((value): value is number => value !== undefined)
@@ -821,7 +856,7 @@ function buildCommissionRows(
         tenureMonths: orderWindow?.tenureMonths ?? null,
       }
       const matchedRule =
-        commissionCalculable && !batchMode && !noCommissionMode && !fixedMode
+        commissionCalculable && !itemBatchMode && !itemNoCommissionMode && !itemFixedMode
           ? matchCommissionRule(businessRules, ruleContext)
           : null
       const itemAmounts = item.item_ids.map((id) => itemAmountMap.get(id))
@@ -830,37 +865,23 @@ function buildCommissionRows(
       const hasBatchAmount = itemAmounts.some((amount) => amount != null)
       const productCommissionRateSource: BusinessOrderCommissionRateSource = hasBatchAmount
         ? 'batch_allocation'
-        : noCommissionMode
+        : itemNoCommissionMode
           ? 'salesperson_none'
-          : overriddenRate !== undefined && !batchMode
+          : overriddenRate !== undefined && !itemBatchMode
             ? 'override'
-            : fixedMode
+            : itemFixedMode
               ? 'salesperson_fixed'
               : matchedRule
                 ? legacyRuleSource(matchedRule.rule.legacy_source)
                 : 'none'
-      const effectiveRate = batchMode || noCommissionMode
+      const effectiveRate = itemBatchMode || itemNoCommissionMode
         ? 0
         : !commissionCalculable
           ? 0
-          : fixedMode
-            ? overriddenRate ?? fixedRate ?? 0
+          : itemFixedMode
+            ? overriddenRate ?? itemFixedRate ?? 0
             : overriddenRate ?? matchedRule?.rate ?? 0
       const productReceived = Number(item.product_received_amount)
-
-      // 合并行中任一明细行有结清记录即视为该合并行已结清；多行状态冲突时取 confirmed > pending > rejected。
-      const itemClearances = item.item_ids
-        .map((id) => clearanceMap.get(id))
-        .filter((value): value is ClearanceRow => value !== undefined)
-      const clearance = itemClearances.reduce<ClearanceRow | undefined>((acc, current) => {
-        if (!acc) return current
-        const priority: Record<import('@/types').CommissionClearanceStatus, number> = {
-          confirmed: 3,
-          pending: 2,
-          rejected: 1,
-        }
-        return priority[current.status] > priority[acc.status] ? current : acc
-      }, undefined)
 
       // 结清记录里的金额快照优先，保证已提交/已结清的历史不被后续规则或分摊调整改写。
       const snapshotAmounts = item.item_ids
@@ -871,7 +892,7 @@ function buildCommissionRows(
           ? round4(snapshotAmounts.reduce((sum, amount) => sum + amount, 0))
           : hasBatchAmount
             ? round4(itemAmounts.reduce<number>((sum, amount) => sum + (amount ?? 0), 0))
-            : noCommissionMode
+            : itemNoCommissionMode
               ? 0
               : round4((productReceived * effectiveRate) / 100)
 
@@ -910,7 +931,7 @@ function buildCommissionRows(
         shop_group_name: order.shop_group_name_snapshot,
         salesperson_id: salespersonId,
         salesperson_name: salespersonName,
-        commission_mode: commissionMode,
+        commission_mode: itemCommissionMode,
         order_number: order.order_number,
         external_order_number: order.external_order_number,
         customer_name: commissionCalculable ? customerNameFromSnapshot(order.customer_snapshot) : null,
