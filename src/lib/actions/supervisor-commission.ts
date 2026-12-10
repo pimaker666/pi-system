@@ -97,7 +97,7 @@ export async function getSupervisorCommissionSettings(): Promise<SupervisorCommi
       .filter((person) => person.role === 'supervisor' || person.role === 'admin')
       .map((person) => ({ id: person.id, name: displayProfileName(person) })),
     salespeople: people
-      .filter((person) => person.role === 'sales' || person.role === 'supervisor')
+      .filter((person) => person.role === 'sales' || person.role === 'supervisor' || person.role === 'admin')
       .map((person) => ({ id: person.id, name: displayProfileName(person) })),
   }
 }
@@ -127,8 +127,12 @@ export async function saveSupervisorCommissionRate(raw: unknown): Promise<Action
   if (!supervisor || supervisor.status !== 'approved' || (supervisor.role !== 'supervisor' && supervisor.role !== 'admin')) {
     return { ok: false, error: '主管必须是已启用的主管或管理员账号' }
   }
-  if (!salesperson || salesperson.status !== 'approved' || (salesperson.role !== 'sales' && salesperson.role !== 'supervisor')) {
-    return { ok: false, error: '业务员必须是已启用的业务或主管账号' }
+  if (
+    !salesperson ||
+    salesperson.status !== 'approved' ||
+    (salesperson.role !== 'sales' && salesperson.role !== 'supervisor' && salesperson.role !== 'admin')
+  ) {
+    return { ok: false, error: '业务员必须是已启用的业务、主管或管理员账号' }
   }
 
   // 一个业务员只能有一个主管；换成别的主管时要先删除原配置，避免同一笔提成被重复计算。

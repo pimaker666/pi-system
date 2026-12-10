@@ -343,7 +343,7 @@ join public.profiles salesperson
   on coalesce(nullif(btrim(salesperson.chinese_name), ''), nullif(btrim(salesperson.full_name), '')) = '陈泽彬'
 where coalesce(nullif(btrim(supervisor.chinese_name), ''), nullif(btrim(supervisor.full_name), '')) = '陈宇恒'
   and supervisor.role = 'supervisor'
-  and salesperson.role in ('sales', 'supervisor')
+  and salesperson.role in ('sales', 'supervisor', 'admin')
   and salesperson.id <> supervisor.id
   and salesperson.status = 'approved'
   and supervisor.status = 'approved'
