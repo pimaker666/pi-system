@@ -1,0 +1,126 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+
+import {
+  allocateByWeights,
+  expenseByShop,
+  round2,
+  totalsFromExpenseEntries,
+  weightsForBasis,
+  type ProfitExpenseEntry,
+  type ShopStat,
+} from '../src/lib/profit-expenses.ts'
+
+function sum(values: number[]) {
+  return round2(values.reduce((total, value) => total + value, 0))
+}
+
+function stats(): ShopStat[] {
+  return [
+    { shop_id: 'a', shop_name: '店铺 A', revenue: 6000, profit: 0, orderCount: 6 },
+    { shop_id: 'b', shop_name: '店铺 B', revenue: 3000, profit: 0, orderCount: 3 },
+    { shop_id: 'c', shop_name: '店铺 C', revenue: 1000, profit: 0, orderCount: 1 },
+    { shop_id: 'd', shop_name: '无订单店铺', revenue: 0, profit: 0, orderCount: 0 },
+  ]
+}
+
+function entry(
+  amount: number,
+  allocations: Array<{ shop_id: string | null; amount_cny: number; ratio?: number }>,
+): ProfitExpenseEntry {
+  return {
+    id: 'entry',
+    period: '2026-12',
+    category: 'other',
+    title: '测试费用',
+    amount_cny: amount,
+    scope: 'shared',
+    direct_shop_id: null,
+    allocation_basis: 'manual',
+    note: null,
+    voided_at: null,
+    created_at: '2026-12-01T00:00:00Z',
+    updated_at: '2026-12-01T00:00:00Z',
+    allocations: allocations.map((allocation) => ({
+      shop_id: allocation.shop_id,
+      shop_name: allocation.shop_id ? `店铺 ${allocation.shop_id}` : '未分摊',
+      ratio: allocation.ratio ?? 0,
+      amount_cny: allocation.amount_cny,
+    })),
+  }
+}
+
+test('按权重分摊后合计必须等于费用金额', () => {
+  const allocations = allocateByWeights(
+    1000,
+    stats().map((stat) => ({ shop_id: stat.shop_id, shop_name: stat.shop_name, weight: stat.revenue })),
+  )
+  assert.equal(sum(allocations.map((allocation) => allocation.amount_cny)), 1000)
+  assert.equal(sum(allocations.map((allocation) => allocation.ratio)), 1)
+})
+
+test('一分钱也能完整分完，不产生负数或超额', () => {
+  const allocations = allocateByWeights(0.01, [
+    { shop_id: 'a', shop_name: '店铺 A', weight: 1 },
+    { shop_id: 'b', shop_name: '店铺 B', weight: 1 },
+    { shop_id: 'c', shop_name: '店铺 C', weight: 1 },
+  ])
+  assert.equal(allocations.length, 3)
+  assert.equal(sum(allocations.map((allocation) => allocation.amount_cny)), 0.01)
+  assert.ok(allocations.every((allocation) => allocation.amount_cny >= 0))
+})
+
+test('大额费用按分取整后仍与总额一致', () => {
+  const allocations = allocateByWeights(
+    12345.67,
+    Array.from({ length: 7 }, (_, index) => ({
+      shop_id: `shop-${index}`,
+      shop_name: `店铺 ${index}`,
+      weight: index + 1,
+    })),
+  )
+  assert.equal(sum(allocations.map((allocation) => allocation.amount_cny)), 12345.67)
+  assert.equal(sum(allocations.map((allocation) => allocation.ratio)), 1)
+})
+
+test('没有任何有效权重时保留未分摊余额', () => {
+  const allocations = allocateByWeights(800, [])
+  assert.equal(allocations.length, 1)
+  assert.equal(allocations[0].shop_id, null)
+  assert.equal(allocations[0].amount_cny, 800)
+})
+
+test('订单净利全为 0 时按实收回退权重', () => {
+  const weights = weightsForBasis(stats(), 'profit', [])
+  assert.deepEqual(
+    weights.map((item) => item.shop_id),
+    ['a', 'b', 'c'],
+  )
+  assert.deepEqual(
+    weights.map((item) => item.weight),
+    [6000, 3000, 1000],
+  )
+})
+
+test('勾选店铺时只在这些店铺之间分摊', () => {
+  const weights = weightsForBasis(stats(), 'revenue', ['b', 'c'])
+  assert.deepEqual(
+    weights.map((item) => item.shop_id),
+    ['b', 'c'],
+  )
+})
+
+test('汇总费用时区分已分摊与未分摊', () => {
+  const entries = [
+    entry(600, [
+      { shop_id: 'a', amount_cny: 400, ratio: 0.5 },
+      { shop_id: null, amount_cny: 200, ratio: 0.5 },
+    ]),
+    entry(300, [{ shop_id: 'b', amount_cny: 300, ratio: 1 }]),
+  ]
+  const totals = totalsFromExpenseEntries(entries)
+  assert.equal(totals.total, 900)
+  assert.equal(totals.unallocated, 200)
+  assert.equal(totals.byCategory.other, 900)
+  assert.deepEqual(Object.fromEntries(expenseByShop(entries)), { a: 400, b: 300 })
+})

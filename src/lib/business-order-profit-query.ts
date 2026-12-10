@@ -1,0 +1,116 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+
+export interface BusinessOrderProfitRow {
+  order_id: string
+  profit_period: string
+  order_date: string
+  order_number: string
+  external_order_number: string | null
+  shop_id: string | null
+  shop_name: string | null
+  salesperson_name: string | null
+  currency: 'CNY'
+  received_amount: number
+  product_cost: number
+  freight_cost: number
+  commission_amount: number
+  product_commission_amount: number
+  freight_commission_amount: number
+  fee_amount: number
+  profit_amount: number
+}
+
+function normalizeProfitRows(data: unknown): BusinessOrderProfitRow[] {
+  const rows = (data ?? []) as BusinessOrderProfitRow[]
+  return rows.map((row) => ({
+    ...row,
+    shop_id: row.shop_id ?? null,
+    profit_period: String(row.profit_period).slice(0, 7),
+    received_amount: Number(row.received_amount),
+    product_cost: Number(row.product_cost),
+    freight_cost: Number(row.freight_cost),
+    commission_amount: Number(row.commission_amount),
+    product_commission_amount: Number(row.product_commission_amount ?? 0),
+    freight_commission_amount: Number(row.freight_commission_amount ?? 0),
+    fee_amount: Number(row.fee_amount),
+    profit_amount: Number(row.profit_amount),
+  }))
+}
+
+/** 利润 RPC 只返回店铺名，这里补上 shop_id，供月度费用按店铺分摊使用。 */
+async function attachShopIds(
+  supabase: SupabaseClient,
+  rows: BusinessOrderProfitRow[],
+): Promise<BusinessOrderProfitRow[]> {
+  const orderIds = [...new Set(rows.map((row) => row.order_id))]
+  if (orderIds.length === 0) return rows
+
+  const shopMap = new Map<string, { shop_id: string | null; shop_name: string | null }>()
+  for (let index = 0; index < orderIds.length; index += 100) {
+    const batch = orderIds.slice(index, index + 100)
+    const { data, error } = await supabase
+      .from('business_orders')
+      .select('id, shop_id, shop_name_snapshot')
+      .in('id', batch)
+    if (error) throw new Error(`利润核算店铺信息读取失败：${error.message}`)
+    for (const order of (data ?? []) as {
+      id: string
+      shop_id: string | null
+      shop_name_snapshot: string | null
+    }[]) {
+      shopMap.set(order.id, {
+        shop_id: order.shop_id,
+        shop_name: order.shop_name_snapshot,
+      })
+    }
+  }
+
+  return rows.map((row) => {
+    const shop = shopMap.get(row.order_id)
+    return {
+      ...row,
+      shop_id: shop?.shop_id ?? null,
+      shop_name: row.shop_name ?? shop?.shop_name ?? null,
+    }
+  })
+}
+
+export async function queryBusinessOrderProfitRows(
+  supabase: SupabaseClient,
+  input: {
+    period?: string
+    salespersonIds?: string[]
+    shopIds?: string[]
+  },
+): Promise<BusinessOrderProfitRow[]> {
+  const { data, error } = await supabase.rpc('get_business_order_profit_rows', {
+    p_period: input.period ? `${input.period}-01` : null,
+    p_salesperson_ids: input.salespersonIds?.length ? input.salespersonIds : null,
+    p_shop_ids: input.shopIds?.length ? input.shopIds : null,
+  })
+  if (error) throw new Error(`利润核算读取失败：${error.message}`)
+  return attachShopIds(supabase, normalizeProfitRows(data))
+}
+
+export async function queryBusinessOrderProfitRowsFiltered(
+  supabase: SupabaseClient,
+  input: {
+    dateFrom?: string
+    dateTo?: string
+    salespersonIds?: string[]
+    shopIds?: string[]
+    productGroupIds?: string[]
+    shippingCategories?: string[]
+  },
+): Promise<BusinessOrderProfitRow[]> {
+  const { data, error } = await supabase.rpc('get_business_order_profit_rows_filtered', {
+    p_period_from: input.dateFrom ? `${input.dateFrom.slice(0, 7)}-01` : null,
+    p_period_to: input.dateTo ? `${input.dateTo.slice(0, 7)}-01` : null,
+    p_salesperson_ids: input.salespersonIds?.length ? input.salespersonIds : null,
+    p_shop_ids: input.shopIds?.length ? input.shopIds : null,
+    p_product_group_ids: input.productGroupIds?.length ? input.productGroupIds : null,
+    p_shipping_categories: input.shippingCategories?.length ? input.shippingCategories : null,
+  })
+  if (error) throw new Error(`利润核算读取失败：${error.message}`)
+  return normalizeProfitRows(data)
+}

@@ -1,0 +1,761 @@
+'use client'
+
+import { useMemo, useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
+import { ChevronDown, Lock, Pencil, Plus, Trash2, Unlock } from 'lucide-react'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Textarea } from '@/components/ui/textarea'
+import {
+  setProfitPeriodLock,
+  saveProfitExpense,
+  voidProfitExpense,
+} from '@/lib/actions/profit-expenses'
+import {
+  ALLOCATION_BASIS_LABELS,
+  EXPENSE_CATEGORY_LABELS,
+  allocateByWeights,
+  round2,
+  totalsFromExpenseEntries,
+  weightsForBasis,
+  type ProfitAllocationBasis,
+  type ProfitExpenseAllocation,
+  type ProfitExpenseCategory,
+  type ProfitExpenseEntry,
+  type ProfitExpenseOverview,
+  type ProfitExpenseScope,
+  type ShopStat,
+} from '@/lib/profit-expenses'
+
+const CNY = new Intl.NumberFormat('zh-CN', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+})
+
+function money(value: number) {
+  return `¥${CNY.format(value)}`
+}
+
+function percent(value: number) {
+  return `${(value * 100).toFixed(2)}%`
+}
+
+function formatDateTime(value: string | null) {
+  if (!value) return '—'
+  return new Date(value).toLocaleString('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+const CATEGORY_STYLES: Record<ProfitExpenseCategory, string> = {
+  other_freight: 'bg-sky-50 text-sky-700',
+  salary: 'bg-violet-50 text-violet-700',
+  other: 'bg-amber-50 text-amber-700',
+}
+
+interface ProfitExpensesProps {
+  period: string
+  overview: ProfitExpenseOverview
+  stats: ShopStat[]
+}
+
+interface FormState {
+  category: ProfitExpenseCategory
+  title: string
+  amount: string
+  scope: ProfitExpenseScope
+  directShopId: string
+  basis: ProfitAllocationBasis
+  note: string
+  selectedShopIds: string[]
+  manualAmounts: Record<string, string>
+}
+
+function emptyForm(): FormState {
+  return {
+    category: 'other_freight',
+    title: '',
+    amount: '',
+    scope: 'direct',
+    directShopId: '',
+    basis: 'revenue',
+    note: '',
+    selectedShopIds: [],
+    manualAmounts: {},
+  }
+}
+
+export function ProfitExpenses({ period, overview, stats }: ProfitExpensesProps) {
+  const router = useRouter()
+  const [open, setOpen] = useState(false)
+  const [editing, setEditing] = useState<ProfitExpenseEntry | null>(null)
+  const [form, setForm] = useState<FormState>(emptyForm)
+  const [pending, startTransition] = useTransition()
+
+  const totals = useMemo(() => totalsFromExpenseEntries(overview.entries), [overview.entries])
+  const statsShops = useMemo(
+    () =>
+      stats
+        .filter((stat) => stat.shop_id !== '__unassigned__')
+        .map((stat) => ({ id: stat.shop_id, name: stat.shop_name, is_active: true })),
+    [stats],
+  )
+  const selectionShops =
+    form.scope === 'shared' && form.basis !== 'manual'
+      ? statsShops
+      : overview.shops.map((shop) => ({ id: shop.id, name: shop.name, is_active: shop.is_active }))
+
+  const amountNumber = useMemo(() => {
+    const parsed = Number(form.amount)
+    return Number.isFinite(parsed) ? parsed : 0
+  }, [form.amount])
+
+  const autoAllocations = useMemo(() => {
+    if (form.scope !== 'shared' || form.basis === 'manual' || amountNumber <= 0) return []
+    const weights = weightsForBasis(stats, form.basis, form.selectedShopIds)
+    return allocateByWeights(amountNumber, weights).map((allocation) => ({
+      ...allocation,
+      shop_id: allocation.shop_id === '__unassigned__' ? null : allocation.shop_id,
+    }))
+  }, [amountNumber, form.basis, form.scope, form.selectedShopIds, stats])
+
+  const manualAllocations = useMemo<ProfitExpenseAllocation[]>(() => {
+    if (form.scope !== 'shared' || form.basis !== 'manual') return []
+    return form.selectedShopIds.map((shopId) => {
+      const shop = overview.shops.find((item) => item.id === shopId)
+      const value = Number(form.manualAmounts[shopId] ?? 0)
+      return {
+        shop_id: shopId,
+        shop_name: shop?.name ?? '未知店铺',
+        ratio: amountNumber > 0 ? value / amountNumber : 0,
+        amount_cny: Number.isFinite(value) ? round2(value) : 0,
+      }
+    })
+  }, [amountNumber, form.manualAmounts, form.scope, form.basis, form.selectedShopIds, overview.shops])
+
+  const manualTotal = useMemo(
+    () => round2(manualAllocations.reduce((sum, allocation) => sum + allocation.amount_cny, 0)),
+    [manualAllocations],
+  )
+  const manualRemainder = round2(amountNumber - manualTotal)
+
+  function reset() {
+    setEditing(null)
+    setForm(emptyForm())
+  }
+
+  function openCreate() {
+    reset()
+    setOpen(true)
+  }
+
+  function openEdit(entry: ProfitExpenseEntry) {
+    setEditing(entry)
+    setForm({
+      category: entry.category,
+      title: entry.title,
+      amount: String(entry.amount_cny),
+      scope: entry.scope,
+      directShopId: entry.direct_shop_id ?? '',
+      basis: entry.allocation_basis ?? 'revenue',
+      note: entry.note ?? '',
+      selectedShopIds: entry.allocations
+        .map((allocation) => allocation.shop_id)
+        .filter((shopId): shopId is string => Boolean(shopId)),
+      manualAmounts: Object.fromEntries(
+        entry.allocations
+          .filter((allocation) => allocation.shop_id)
+          .map((allocation) => [allocation.shop_id as string, String(allocation.amount_cny)]),
+      ),
+    })
+    setOpen(true)
+  }
+
+  function handleCategoryChange(next: ProfitExpenseCategory) {
+    setForm((current) => {
+      const patch: Partial<FormState> = { category: next }
+      if (!editing && next === 'salary') {
+        patch.scope = 'shared'
+        patch.basis = 'manual'
+      }
+      return { ...current, ...patch }
+    })
+  }
+
+  function toggleShop(shopId: string) {
+    setForm((current) => {
+      if (current.selectedShopIds.includes(shopId)) {
+        const nextAmounts = { ...current.manualAmounts }
+        delete nextAmounts[shopId]
+        return {
+          ...current,
+          selectedShopIds: current.selectedShopIds.filter((id) => id !== shopId),
+          manualAmounts: nextAmounts,
+        }
+      }
+      return { ...current, selectedShopIds: [...current.selectedShopIds, shopId] }
+    })
+  }
+
+  function fillEvenly() {
+    const shopIds = form.selectedShopIds.length
+      ? form.selectedShopIds
+      : overview.shops.filter((shop) => shop.is_active).map((shop) => shop.id)
+    if (shopIds.length === 0) {
+      toast.error('没有可分摊的店铺')
+      return
+    }
+    if (amountNumber <= 0) {
+      toast.error('请先填写费用金额')
+      return
+    }
+    const allocations = allocateByWeights(
+      amountNumber,
+      shopIds.map((shopId) => ({
+        shop_id: shopId,
+        shop_name: overview.shops.find((shop) => shop.id === shopId)?.name ?? '未知店铺',
+        weight: 1,
+      })),
+    )
+    setForm((current) => ({
+      ...current,
+      selectedShopIds: shopIds,
+      manualAmounts: Object.fromEntries(
+        allocations
+          .filter((allocation) => allocation.shop_id)
+          .map((allocation) => [allocation.shop_id as string, String(allocation.amount_cny)]),
+      ),
+    }))
+  }
+
+  function buildAllocations(): ProfitExpenseAllocation[] | null {
+    if (form.scope === 'direct') {
+      const shop = overview.shops.find((item) => item.id === form.directShopId)
+      if (!shop) {
+        toast.error('请选择直接归属的店铺')
+        return null
+      }
+      return [{ shop_id: shop.id, shop_name: shop.name, ratio: 1, amount_cny: amountNumber }]
+    }
+    if (form.basis === 'manual') {
+      if (form.selectedShopIds.length === 0) {
+        toast.error('手工指定至少选择一个店铺')
+        return null
+      }
+      return manualAllocations
+    }
+    if (autoAllocations.length === 0) {
+      toast.error('当前没有可用的分摊权重，请改用手工指定')
+      return null
+    }
+    return autoAllocations
+  }
+
+  function submit() {
+    const title = form.title.trim()
+    if (!title) {
+      toast.error('请填写项目名称')
+      return
+    }
+    if (amountNumber <= 0) {
+      toast.error('请填写有效费用金额')
+      return
+    }
+    if (Math.abs(Math.round(amountNumber * 100) - amountNumber * 100) > 1e-4) {
+      toast.error('费用金额最多保留两位小数')
+      return
+    }
+    const allocations = buildAllocations()
+    if (!allocations) return
+    if (allocations.some((allocation) => allocation.amount_cny < 0)) {
+      toast.error('分摊金额不能为负数')
+      return
+    }
+    const total = round2(allocations.reduce((sum, allocation) => sum + allocation.amount_cny, 0))
+    if (Math.abs(total - amountNumber) > 0.005) {
+      toast.error(`分摊合计 ${money(total)} 与费用金额 ${money(amountNumber)} 不一致`)
+      return
+    }
+
+    startTransition(async () => {
+      const result = await saveProfitExpense({
+        entryId: editing?.id ?? null,
+        period,
+        category: form.category,
+        title,
+        amountCny: amountNumber,
+        scope: form.scope,
+        directShopId: form.scope === 'direct' ? form.directShopId : null,
+        allocationBasis: form.scope === 'shared' ? form.basis : null,
+        allocationShopIds: form.scope === 'shared' ? form.selectedShopIds : undefined,
+        note: form.note.trim() || null,
+        allocations,
+      })
+      if (!result.ok) {
+        toast.error(result.error)
+        return
+      }
+      toast.success(editing ? '费用已更新' : '费用已添加')
+      setOpen(false)
+      reset()
+      router.refresh()
+    })
+  }
+
+  function toggleLock() {
+    const nextLocked = !overview.locked
+    const message = nextLocked
+      ? `锁定 ${period} 的费用后，本月费用和分摊将不可修改。确定锁定吗？`
+      : `解锁 ${period} 的费用后，管理员和财务可以继续修改本月费用。确定解锁吗？`
+    if (!window.confirm(message)) return
+    startTransition(async () => {
+      const result = await setProfitPeriodLock(period, nextLocked)
+      if (!result.ok) {
+        toast.error(result.error)
+        return
+      }
+      toast.success(nextLocked ? '本月费用已锁定' : '本月费用已解锁')
+      router.refresh()
+    })
+  }
+
+  function handleVoid(entry: ProfitExpenseEntry) {
+    if (!window.confirm(`确定作废「${entry.title}」这笔费用吗？作废后不再参与分摊。`)) return
+    startTransition(async () => {
+      const result = await voidProfitExpense(entry.id)
+      if (!result.ok) {
+        toast.error(result.error)
+        return
+      }
+      toast.success('费用已作废')
+      router.refresh()
+    })
+  }
+
+  return (
+    <section className="overflow-hidden rounded-xl border bg-card">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3">
+        <div className="flex items-center gap-2">
+          <h2 className="text-sm font-medium">月度其他费用</h2>
+          {overview.locked ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
+              <Lock className="h-3 w-3" />
+              已锁定
+            </span>
+          ) : (
+            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
+              可编辑
+            </span>
+          )}
+          {overview.locked_at && (
+            <span className="text-xs text-muted-foreground">锁定于 {formatDateTime(overview.locked_at)}</span>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <Button type="button" variant="outline" size="sm" onClick={toggleLock} disabled={pending}>
+            {overview.locked ? <Unlock className="mr-1.5 h-4 w-4" /> : <Lock className="mr-1.5 h-4 w-4" />}
+            {overview.locked ? '解锁本月' : '锁定本月'}
+          </Button>
+          <Button type="button" size="sm" onClick={openCreate} disabled={overview.locked || pending}>
+            <Plus className="mr-1.5 h-4 w-4" />
+            新增费用
+          </Button>
+        </div>
+      </div>
+
+      <div className="grid gap-3 border-b px-5 py-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="rounded-lg border bg-muted/20 px-3 py-2">
+          <div className="text-xs text-muted-foreground">费用合计</div>
+          <div className="mt-0.5 text-lg font-semibold tabular-nums">{money(totals.total)}</div>
+        </div>
+        {(['other_freight', 'salary', 'other'] as ProfitExpenseCategory[]).map((category) => (
+          <div key={category} className="rounded-lg border bg-muted/20 px-3 py-2">
+            <div className="text-xs text-muted-foreground">{EXPENSE_CATEGORY_LABELS[category]}</div>
+            <div className="mt-0.5 text-lg font-semibold tabular-nums">
+              {money(totals.byCategory[category])}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {totals.unallocated > 0.005 && (
+        <div className="border-b bg-amber-50/60 px-5 py-2 text-xs text-amber-700">
+          未分摊余额 {money(totals.unallocated)}：该部分不会计入任何店铺的摊后净利。
+        </div>
+      )}
+
+      {overview.locked && (
+        <div className="border-b bg-muted/30 px-5 py-2 text-xs text-muted-foreground">
+          本月费用已锁定，新增、编辑、作废均不可用；管理员和财务可解锁后继续维护。
+        </div>
+      )}
+
+      <Table className="min-w-[960px]">
+        <TableHeader>
+          <TableRow>
+            <TableHead>科目</TableHead>
+            <TableHead>项目</TableHead>
+            <TableHead className="text-right">金额</TableHead>
+            <TableHead>分摊</TableHead>
+            <TableHead>备注</TableHead>
+            <TableHead className="w-24 text-right">操作</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {overview.entries.map((entry) => {
+            const allocated = entry.allocations.filter((allocation) => allocation.shop_id)
+            const unallocated = entry.allocations.filter((allocation) => !allocation.shop_id)
+            return (
+              <TableRow key={entry.id}>
+                <TableCell>
+                  <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${CATEGORY_STYLES[entry.category]}`}>
+                    {EXPENSE_CATEGORY_LABELS[entry.category]}
+                  </span>
+                </TableCell>
+                <TableCell className="max-w-[260px]">
+                  <div className="truncate font-medium">{entry.title}</div>
+                  {entry.scope === 'shared' && entry.allocation_basis && (
+                    <div className="mt-0.5 text-xs text-muted-foreground">
+                      {ALLOCATION_BASIS_LABELS[entry.allocation_basis]}
+                    </div>
+                  )}
+                </TableCell>
+                <TableCell className="text-right font-medium tabular-nums">
+                  {money(entry.amount_cny)}
+                </TableCell>
+                <TableCell className="min-w-[220px] text-sm">
+                  {entry.scope === 'direct' ? (
+                    <span>{allocated[0]?.shop_name ?? '—'}</span>
+                  ) : (
+                    <details className="group">
+                      <summary className="flex cursor-pointer list-none items-center gap-1 text-primary">
+                        分摊至 {allocated.length} 个店铺
+                        <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+                      </summary>
+                      <div className="mt-1 space-y-0.5 text-xs text-muted-foreground">
+                        {allocated.map((allocation) => (
+                          <div key={allocation.shop_id} className="flex justify-between gap-3">
+                            <span className="truncate">{allocation.shop_name}</span>
+                            <span className="whitespace-nowrap tabular-nums">
+                              {money(allocation.amount_cny)} · {percent(allocation.ratio)}
+                            </span>
+                          </div>
+                        ))}
+                        {unallocated.map((allocation) => (
+                          <div key="unallocated" className="flex justify-between gap-3 text-amber-700">
+                            <span>未分摊</span>
+                            <span className="whitespace-nowrap tabular-nums">
+                              {money(allocation.amount_cny)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  )}
+                  {entry.scope === 'direct' && allocated[0] && (
+                    <div className="mt-0.5 text-xs text-muted-foreground">{percent(allocated[0].ratio)}</div>
+                  )}
+                </TableCell>
+                <TableCell className="max-w-[200px] truncate text-sm text-muted-foreground">
+                  {entry.note || '—'}
+                </TableCell>
+                <TableCell className="text-right">
+                  <div className="flex justify-end gap-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7"
+                      aria-label={`编辑 ${entry.title}`}
+                      title={overview.locked ? '已锁定，无法编辑' : '编辑'}
+                      disabled={overview.locked || pending}
+                      onClick={() => openEdit(entry)}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-destructive"
+                      aria-label={`作废 ${entry.title}`}
+                      title={overview.locked ? '已锁定，无法作废' : '作废'}
+                      disabled={overview.locked || pending}
+                      onClick={() => handleVoid(entry)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            )
+          })}
+          {overview.entries.length === 0 && (
+            <TableRow>
+              <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
+                本月还没有录入其他费用。其他运费、人工工资和其他费用可在这里按月录入并分摊到店铺。
+              </TableCell>
+            </TableRow>
+          )}
+        </TableBody>
+      </Table>
+
+      <Dialog
+        open={open}
+        onOpenChange={(nextOpen) => {
+          setOpen(nextOpen)
+          if (!nextOpen) reset()
+        }}
+      >
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{editing ? '编辑费用' : '新增费用'}</DialogTitle>
+            <DialogDescription>
+              费用只参与店铺摊后净利，不会改写订单明细中的利润。归属月份：{period}。
+              人工工资请填写未包含在订单提成中的部分，避免重复扣减。
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="grid gap-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="expense-category">费用科目</Label>
+                <Select
+                  value={form.category}
+                  onValueChange={(value) => handleCategoryChange(value as ProfitExpenseCategory)}
+                >
+                  <SelectTrigger id="expense-category">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(EXPENSE_CATEGORY_LABELS).map(([value, label]) => (
+                      <SelectItem key={value} value={value}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="expense-amount">金额（人民币）</Label>
+                <Input
+                  id="expense-amount"
+                  inputMode="decimal"
+                  placeholder="0.00"
+                  value={form.amount}
+                  onChange={(event) => setForm({ ...form, amount: event.target.value })}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="expense-title">项目名称</Label>
+              <Input
+                id="expense-title"
+                placeholder="例如：10 月海运费差额 / 运营工资 / 办公费"
+                value={form.title}
+                onChange={(event) => setForm({ ...form, title: event.target.value })}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>归属方式</Label>
+              <div className="inline-flex rounded-lg border bg-muted/30 p-1">
+                <button
+                  type="button"
+                  className={`rounded-md px-3 py-1.5 text-sm transition-colors ${
+                    form.scope === 'direct' ? 'bg-background font-medium shadow-sm' : 'text-muted-foreground'
+                  }`}
+                  onClick={() => setForm({ ...form, scope: 'direct' })}
+                >
+                  直接归店
+                </button>
+                <button
+                  type="button"
+                  className={`rounded-md px-3 py-1.5 text-sm transition-colors ${
+                    form.scope === 'shared' ? 'bg-background font-medium shadow-sm' : 'text-muted-foreground'
+                  }`}
+                  onClick={() => setForm({ ...form, scope: 'shared' })}
+                >
+                  多店分摊
+                </button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                直接归店：全额计入一个店铺；多店分摊：按实收、订单净利、订单数或手工金额拆到多个店铺。
+              </p>
+            </div>
+
+            {form.scope === 'direct' ? (
+              <div className="space-y-1.5">
+                <Label>归属店铺</Label>
+                <Select
+                  value={form.directShopId || undefined}
+                  onValueChange={(value) => setForm({ ...form, directShopId: value })}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="选择店铺" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {overview.shops.map((shop) => (
+                      <SelectItem key={shop.id} value={shop.id}>
+                        {shop.name}
+                        {!shop.is_active ? '（已停用）' : ''}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <Label>分摊方式</Label>
+                  <Select
+                    value={form.basis}
+                    onValueChange={(value) => setForm({ ...form, basis: value as ProfitAllocationBasis })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(ALLOCATION_BASIS_LABELS).map(([value, label]) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Label>参与分摊的店铺</Label>
+                    {form.basis === 'manual' ? (
+                      <div className="flex items-center gap-2">
+                        <span className={`text-xs tabular-nums ${Math.abs(manualRemainder) > 0.005 ? 'text-amber-700' : 'text-emerald-700'}`}>
+                          已分配 {money(manualTotal)} / 剩余 {money(manualRemainder)}
+                        </span>
+                        <Button type="button" variant="outline" size="sm" onClick={fillEvenly}>
+                          平均分配
+                        </Button>
+                      </div>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">
+                        不勾选时按全部有数据店铺分摊
+                      </span>
+                    )}
+                  </div>
+                  <div className="max-h-52 space-y-1 overflow-y-auto rounded-lg border p-2">
+                    {selectionShops.map((shop) => {
+                      const checked = form.selectedShopIds.includes(shop.id)
+                      return (
+                        <div key={shop.id} className="flex items-center gap-2 rounded-md px-1 py-1 hover:bg-muted/40">
+                          <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              className="h-4 w-4 shrink-0 accent-primary"
+                              checked={checked}
+                              onChange={() => toggleShop(shop.id)}
+                            />
+                            <span className="truncate">{shop.name}</span>
+                            {!shop.is_active && (
+                              <span className="text-xs text-muted-foreground">停用</span>
+                            )}
+                          </label>
+                          {form.basis === 'manual' && checked && (
+                            <Input
+                              className="h-8 w-28 text-right"
+                              inputMode="decimal"
+                              placeholder="0.00"
+                              value={form.manualAmounts[shop.id] ?? ''}
+                              onChange={(event) =>
+                                setForm({
+                                  ...form,
+                                  manualAmounts: {
+                                    ...form.manualAmounts,
+                                    [shop.id]: event.target.value,
+                                  },
+                                })
+                              }
+                            />
+                          )}
+                        </div>
+                      )
+                    })}
+                    {selectionShops.length === 0 && (
+                      <div className="px-2 py-4 text-center text-sm text-muted-foreground">
+                        本月没有可分摊的店铺数据
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-dashed bg-muted/20 px-3 py-2">
+                  <div className="mb-1 flex items-center justify-between text-xs text-muted-foreground">
+                    <span>分摊预览</span>
+                    <span>合计 {money(amountNumber)}</span>
+                  </div>
+                  <div className="space-y-0.5 text-sm">
+                    {(form.basis === 'manual' ? manualAllocations : autoAllocations).map((allocation, index) => (
+                      <div key={allocation.shop_id ?? `unallocated-${index}`} className="flex justify-between gap-3">
+                        <span className="truncate">{allocation.shop_name}</span>
+                        <span className="whitespace-nowrap tabular-nums">
+                          {money(allocation.amount_cny)} · {percent(allocation.ratio)}
+                        </span>
+                      </div>
+                    ))}
+                    {(form.basis === 'manual' ? manualAllocations : autoAllocations).length === 0 && (
+                      <div className="text-xs text-muted-foreground">填写金额后显示分摊结果</div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <Label htmlFor="expense-note">备注</Label>
+              <Textarea
+                id="expense-note"
+                rows={2}
+                placeholder="选填，例如付款对象、期间说明"
+                value={form.note}
+                onChange={(event) => setForm({ ...form, note: event.target.value })}
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={pending}>
+              取消
+            </Button>
+            <Button type="button" onClick={submit} disabled={pending || overview.locked}>
+              {pending ? '保存中…' : editing ? '保存修改' : '添加费用'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </section>
+  )
+}

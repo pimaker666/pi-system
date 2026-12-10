@@ -8,6 +8,15 @@ import {
   getBusinessOrderProfitRows,
   type BusinessOrderProfitRow,
 } from '@/lib/actions/business-order-profit'
+import { getProfitExpenseOverview } from '@/lib/actions/profit-expenses'
+import { ProfitExpenses } from '@/components/finance/profit-expenses'
+import {
+  expenseByShop,
+  shopStatsFromRows,
+  totalsFromExpenseEntries,
+  type ProfitExpenseOverview,
+  type ShopStat,
+} from '@/lib/profit-expenses'
 import { getBusinessDateKey } from '@/lib/business-orders'
 import { requireFinancePage } from '@/lib/auth'
 
@@ -33,22 +42,41 @@ function percentText(value: number) {
   return `${value.toFixed(2)}%`
 }
 
-type GroupRow = { label: string; count: number; received: number; profit: number }
+/** 利润率允许为负，不能像构成条宽度那样截断到 0。 */
+function ratePercent(part: number, total: number) {
+  if (!Number.isFinite(total) || total <= 0) return 0
+  return (part / total) * 100
+}
 
-const DIMENSIONS: { label: string; value: (row: BusinessOrderProfitRow) => string }[] = [
-  { label: '业务员', value: (row) => row.salesperson_name || '未分配' },
-  { label: '店铺', value: (row) => row.shop_name || '未分配' },
+type GroupRow = { key: string; label: string; count: number; received: number; profit: number }
+
+const DIMENSIONS: {
+  label: string
+  value: (row: BusinessOrderProfitRow) => string
+  key: (row: BusinessOrderProfitRow) => string
+}[] = [
+  {
+    label: '业务员',
+    value: (row) => row.salesperson_name || '未分配',
+    key: (row) => row.salesperson_name || '未分配',
+  },
+  {
+    label: '店铺',
+    value: (row) => row.shop_name || '未分配',
+    key: (row) => row.shop_id ?? row.shop_name ?? '未分配',
+  },
 ]
 
 function summarize(rows: BusinessOrderProfitRow[], dimension: (typeof DIMENSIONS)[number]): GroupRow[] {
   const groups = new Map<string, GroupRow>()
   for (const row of rows) {
     const label = dimension.value(row)
-    const group = groups.get(label) ?? { label, count: 0, received: 0, profit: 0 }
+    const key = dimension.key(row)
+    const group = groups.get(key) ?? { key, label, count: 0, received: 0, profit: 0 }
     group.count += 1
     group.received += row.received_amount
     group.profit += row.profit_amount
-    groups.set(label, group)
+    groups.set(key, group)
   }
   return [...groups.values()].sort((a, b) => b.profit - a.profit)
 }
@@ -62,7 +90,13 @@ function RankBar({ value, max }: { value: number; max: number }) {
   )
 }
 
-function GroupSummaryCard({ summary }: { summary: { label: string; rows: GroupRow[] } }) {
+function GroupSummaryCard({
+  summary,
+  expenseByKey,
+}: {
+  summary: { label: string; rows: GroupRow[] }
+  expenseByKey?: Map<string, number>
+}) {
   const maxProfit = summary.rows[0]?.profit ?? 0
   return (
     <section className="overflow-hidden rounded-xl border bg-card">
@@ -73,35 +107,60 @@ function GroupSummaryCard({ summary }: { summary: { label: string; rows: GroupRo
             <TableHead>{summary.label}</TableHead>
             <TableHead className="text-right">订单数</TableHead>
             <TableHead className="text-right">实收</TableHead>
-            <TableHead className="text-right">利润</TableHead>
+            <TableHead className="text-right">订单利润</TableHead>
+            {expenseByKey && <TableHead className="text-right">其他费用</TableHead>}
+            {expenseByKey && <TableHead className="text-right">摊后净利</TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>
-          {summary.rows.map((row, index) => (
-            <TableRow key={row.label}>
-              <TableCell>
-                <span className="flex items-center gap-2">
-                  <span
-                    className={
-                      index === 0
-                        ? 'inline-flex h-5 w-5 items-center justify-center rounded-md bg-primary/10 text-[11px] font-semibold text-primary'
-                        : 'inline-flex h-5 w-5 items-center justify-center rounded-md bg-muted text-[11px] font-semibold text-muted-foreground'
-                    }
-                  >
-                    {index + 1}
+          {summary.rows.map((row, index) => {
+            const expense = expenseByKey?.get(row.key) ?? 0
+            const netProfit = row.profit - expense
+            return (
+              <TableRow key={row.key}>
+                <TableCell>
+                  <span className="flex items-center gap-2">
+                    <span
+                      className={
+                        index === 0
+                          ? 'inline-flex h-5 w-5 items-center justify-center rounded-md bg-primary/10 text-[11px] font-semibold text-primary'
+                          : 'inline-flex h-5 w-5 items-center justify-center rounded-md bg-muted text-[11px] font-semibold text-muted-foreground'
+                      }
+                    >
+                      {index + 1}
+                    </span>
+                    <span className="truncate">{row.label}</span>
+                    <RankBar value={row.profit} max={maxProfit} />
                   </span>
-                  <span className="truncate">{row.label}</span>
-                  <RankBar value={row.profit} max={maxProfit} />
-                </span>
-              </TableCell>
-              <TableCell className="text-right tabular-nums">{row.count}</TableCell>
-              <TableCell className="text-right tabular-nums">{money(row.received)}</TableCell>
-              <TableCell className="text-right font-medium tabular-nums text-emerald-600">{money(row.profit)}</TableCell>
-            </TableRow>
-          ))}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">{row.count}</TableCell>
+                <TableCell className="text-right tabular-nums">{money(row.received)}</TableCell>
+                <TableCell className="text-right tabular-nums">{money(row.profit)}</TableCell>
+                {expenseByKey && (
+                  <TableCell className="text-right tabular-nums text-rose-600">
+                    {expense > 0 ? money(expense) : '—'}
+                  </TableCell>
+                )}
+                {expenseByKey && (
+                  <TableCell
+                    className={`text-right font-medium tabular-nums ${
+                      netProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'
+                    }`}
+                  >
+                    {money(netProfit)}
+                  </TableCell>
+                )}
+              </TableRow>
+            )
+          })}
           {summary.rows.length === 0 && (
             <TableRow>
-              <TableCell colSpan={4} className="py-6 text-center text-muted-foreground">暂无数据</TableCell>
+              <TableCell
+                colSpan={expenseByKey ? 6 : 4}
+                className="py-6 text-center text-muted-foreground"
+              >
+                暂无数据
+              </TableCell>
             </TableRow>
           )}
         </TableBody>
@@ -115,12 +174,26 @@ export default async function FinanceProfitPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
-  await requireFinancePage('profit')
+  const profile = await requireFinancePage('profit')
   const raw = await searchParams
   const periodValue = Array.isArray(raw.period) ? raw.period[0] : raw.period
   const period = /^\d{4}-\d{2}$/.test(periodValue ?? '') ? periodValue! : currentMonth()
-  const rows = await getBusinessOrderProfitRows({ period })
+  const canManageExpenses = profile.role === 'admin' || profile.role === 'finance'
+  const [rows, expenseOverview] = await Promise.all([
+    getBusinessOrderProfitRows({ period }),
+    canManageExpenses
+      ? getProfitExpenseOverview(period)
+      : Promise.resolve<ProfitExpenseOverview>({
+          entries: [],
+          locked: false,
+          locked_at: null,
+          shops: [],
+        }),
+  ])
   const exportHref = `/api/finance/profit/export/xlsx?period=${encodeURIComponent(period)}`
+  const shopStats: ShopStat[] = shopStatsFromRows(rows)
+  const expenseTotals = totalsFromExpenseEntries(expenseOverview.entries)
+  const shopExpenseMap = expenseByShop(expenseOverview.entries)
 
   const total = (key: keyof Pick<
     BusinessOrderProfitRow,
@@ -136,17 +209,27 @@ export default async function FinanceProfitPage({
   const commission = productCommission + freightCommission
   const fee = total('fee_amount')
   const profit = total('profit_amount')
-  const deduction = productCost + freightCost + commission + fee
+  const expenseTotal = expenseTotals.total
+  const netProfit = profit - expenseTotal
+  const deduction = productCost + freightCost + commission + fee + expenseTotal
   const costTotal = productCost + freightCost
 
-  const profitRate = sharePercent(profit, received)
+  const profitRate = ratePercent(netProfit, received)
+  const grossProfitRate = ratePercent(profit, received)
   const segments = [
     { label: '产品成本', value: productCost, color: 'bg-indigo-500' },
     { label: '运费成本', value: freightCost, color: 'bg-sky-500' },
     { label: '产品提成', value: productCommission, color: 'bg-amber-500' },
     { label: '运费提成', value: freightCommission, color: 'bg-orange-400' },
     { label: '手续费', value: fee, color: 'bg-slate-400' },
-    { label: '净利润', value: profit, color: 'bg-emerald-500' },
+    ...(canManageExpenses
+      ? [{ label: '其他费用', value: expenseTotal, color: 'bg-rose-400' }]
+      : []),
+    {
+      label: canManageExpenses ? '摊后净利' : '净利润',
+      value: netProfit,
+      color: 'bg-emerald-500',
+    },
   ]
 
   const groupSummaries = DIMENSIONS.map((dimension) => ({
@@ -169,6 +252,7 @@ export default async function FinanceProfitPage({
             <h1 className="text-2xl font-semibold tracking-tight">利润核算</h1>
             <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
               仅纳入产品成本与提成均已结清的订单；金额按结清汇率统一折算为人民币，归属月份取两者最后确认的月份。
+              其他运费、人工工资和其他费用按月录入，可直归店铺或分摊到多个店铺，形成摊后净利。
             </p>
           </div>
         </div>
@@ -187,15 +271,18 @@ export default async function FinanceProfitPage({
         <Card className="border-primary/25 bg-primary/[0.04]">
           <CardContent className="p-4">
             <div className="flex items-center gap-2 text-sm text-primary">
-              净利润
-              <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium">双结清订单</span>
-            </div>
-            <div className="mt-1 text-xl font-semibold tabular-nums text-primary">{money(profit)}</div>
-            <div className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">
-              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
-                利润率 {percentText(profitRate)}
+              {canManageExpenses ? '摊后净利' : '净利润'}
+              <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium">
+                {canManageExpenses ? '扣除月度费用' : '双结清订单'}
               </span>
-              <span>共 {rows.length} 单</span>
+            </div>
+            <div className="mt-1 text-xl font-semibold tabular-nums text-primary">{money(netProfit)}</div>
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
+                净利率 {percentText(profitRate)}
+              </span>
+              <span>订单利润 {money(profit)}（{percentText(grossProfitRate)}）</span>
+              {canManageExpenses && <span>其他费用 {money(expenseTotal)}</span>}
             </div>
           </CardContent>
         </Card>
@@ -250,14 +337,21 @@ export default async function FinanceProfitPage({
                   <span className="text-muted-foreground">{segment.label}</span>
                   <span className="ml-auto tabular-nums">{money(segment.value)}</span>
                   <span className="w-14 text-right tabular-nums text-muted-foreground">
-                    {percentText(sharePercent(segment.value, received))}
+                    {percentText(ratePercent(segment.value, received))}
                   </span>
                 </div>
               ))}
             </div>
             <div className="rounded-lg border border-dashed bg-muted/20 px-4 py-3 text-sm tabular-nums text-muted-foreground">
               实收 {money(received)} − 商品与运费成本 {money(costTotal)} − 提成 {money(commission)} − 手续费 {money(fee)} ={' '}
-              <b className="text-emerald-600">净利润 {money(profit)}</b>
+              {canManageExpenses ? (
+                <>
+                  订单利润 {money(profit)}；再减月度其他费用 {money(expenseTotal)} ={' '}
+                  <b className="text-emerald-600">摊后净利 {money(netProfit)}</b>
+                </>
+              ) : (
+                <b className="text-emerald-600">净利润 {money(profit)}</b>
+              )}
             </div>
             <details className="text-xs text-muted-foreground">
               <summary className="cursor-pointer text-primary">计算口径与数据来源</summary>
@@ -268,6 +362,7 @@ export default async function FinanceProfitPage({
                 <p>④ 产品成本：Σ(结清单价 × 数量)；运费成本、运费提成率取订单成本页填写值。</p>
                 <p>⑤ 产品提成：商品行实收 × 提成率；运费提成：(运费实收 − 运费成本) × 运费提成率。</p>
                 <p>⑥ 手续费：优先取订单录入的手续费，未填时取利润页手工维护值，均按汇率折算。</p>
+                <p>⑦ 其他费用：按月录入的其他运费、人工工资和其他费用，按直归店铺或分摊明细扣减到店铺；订单明细仍保留分摊前利润。</p>
               </div>
             </details>
           </div>
@@ -277,11 +372,11 @@ export default async function FinanceProfitPage({
           <h2 className="text-sm font-medium">本期看点</h2>
           <div className="mt-3 space-y-4 text-sm">
             <div>
-              <div className="text-xs font-medium text-muted-foreground">利润集中度</div>
+              <div className="text-xs font-medium text-muted-foreground">订单利润集中度</div>
               <p className="mt-1 leading-6">
                 {topShop ? (
                   <>
-                    <span className="font-medium text-primary">{topShop.label}</span> 贡献 {percentText(shopShare)} 的利润
+                    <span className="font-medium text-primary">{topShop.label}</span> 贡献 {percentText(shopShare)} 的订单利润
                     {topSalesperson ? (
                       <>
                         ；<span className="font-medium text-primary">{topSalesperson.label}</span> 贡献 {percentText(salespersonShare)}。
@@ -291,10 +386,21 @@ export default async function FinanceProfitPage({
                 ) : '本期暂无已结清订单。'}
               </p>
             </div>
+            {canManageExpenses && (
+              <div>
+                <div className="text-xs font-medium text-muted-foreground">费用影响</div>
+                <p className="mt-1 leading-6">
+                  本月其他费用 {money(expenseTotal)}，占实收 {percentText(sharePercent(expenseTotal, received))}；扣除后净利率 {percentText(profitRate)}。
+                  {expenseTotals.unallocated > 0.005 && (
+                    <> 其中 {money(expenseTotals.unallocated)} 未分摊到店铺。</>
+                  )}
+                </p>
+              </div>
+            )}
             <div>
               <div className="text-xs font-medium text-muted-foreground">成本占比</div>
               <p className="mt-1 leading-6">
-                产品成本占实收 {percentText(sharePercent(productCost, received))}，总扣减占实收 {percentText(sharePercent(deduction, received))}，剩余利润率 {percentText(profitRate)}。
+                产品成本占实收 {percentText(sharePercent(productCost, received))}，总扣减{canManageExpenses ? '（含其他费用）' : ''}占实收 {percentText(sharePercent(deduction, received))}，剩余净利率 {percentText(profitRate)}。
               </p>
             </div>
             <div>
@@ -309,9 +415,17 @@ export default async function FinanceProfitPage({
 
       <div className="grid gap-4 xl:grid-cols-2">
         {groupSummaries.map((summary) => (
-          <GroupSummaryCard key={summary.label} summary={summary} />
+          <GroupSummaryCard
+            key={summary.label}
+            summary={summary}
+            expenseByKey={summary.label === '店铺' ? shopExpenseMap : undefined}
+          />
         ))}
       </div>
+
+      {canManageExpenses && (
+        <ProfitExpenses period={period} overview={expenseOverview} stats={shopStats} />
+      )}
 
       <section className="overflow-hidden rounded-xl border bg-card">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3">
