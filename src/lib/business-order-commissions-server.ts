@@ -817,6 +817,18 @@ function buildCommissionRows(
         }
         return priority[current.status] > priority[acc.status] ? current : acc
       }, undefined)
+      const activeClearance =
+        clearance && (clearance.status === 'pending' || clearance.status === 'confirmed')
+          ? clearance
+          : null
+      const activeClearanceRows = activeClearance
+        ? item.item_ids
+            .map((id) => clearanceMap.get(id))
+            .filter(
+              (entry): entry is ClearanceRow =>
+                entry != null && (entry.status === 'pending' || entry.status === 'confirmed'),
+            )
+        : []
       const itemLegacyLocked =
         itemClearances.length === item.item_ids.length &&
         itemClearances.length > 0 &&
@@ -837,9 +849,9 @@ function buildCommissionRows(
         freightCost > 0 && !itemNoCommissionMode
           ? freight?.freight_commission_rate ?? defaultFreightCommissionRate
           : 0
-      const freightSnapshot = item.item_ids
-        .map((id) => clearanceMap.get(id))
-        .find((entry) => entry && entry.freight_commission_rate_snapshot != null)
+      const freightSnapshot = activeClearanceRows.find(
+        (entry) => entry.freight_commission_rate_snapshot != null,
+      )
       const freightRate = freightSnapshot?.freight_commission_rate_snapshot ?? previewFreightRate
       const freightCommission = round4((freightProfit * freightRate) / 100)
       const overrideRates = item.item_ids
@@ -883,9 +895,10 @@ function buildCommissionRows(
             : overriddenRate ?? matchedRule?.rate ?? 0
       const productReceived = Number(item.product_received_amount)
 
-      // 结清记录里的金额快照优先，保证已提交/已结清的历史不被后续规则或分摊调整改写。
-      const snapshotAmounts = item.item_ids
-        .map((id) => clearanceMap.get(id)?.commission_amount_snapshot)
+      // 结清记录里的金额快照优先，保证已提交/已结清的历史不被后续规则或分摊调整改写；
+      // 已驳回记录重新提交时按当前设置重算，不再沿用旧快照。
+      const snapshotAmounts = activeClearanceRows
+        .map((entry) => entry.commission_amount_snapshot)
         .filter((amount): amount is number => amount != null)
       const productCommission =
         snapshotAmounts.length === item.item_ids.length && snapshotAmounts.length > 0
@@ -898,17 +911,13 @@ function buildCommissionRows(
 
       // 主管分成：结清快照优先；已提交/已结清但没有主管快照的记录保持无主管，
       // 避免事后新增师徒对把旧订单追认为主管分成。未结清时才按当前配置预览。
-      const activeClearance =
-        clearance && (clearance.status === 'pending' || clearance.status === 'confirmed')
-          ? clearance
-          : null
-      const supervisorSnapshot = itemClearances.find((entry) => entry.supervisor_id !== null)
+      const supervisorSnapshot = activeClearanceRows.find((entry) => entry.supervisor_id !== null)
       const configSupervisor = activeClearance ? null : supervisorConfig
       const supervisorId = supervisorSnapshot?.supervisor_id ?? configSupervisor?.supervisor_id ?? null
       const supervisorMode = supervisorSnapshot?.supervisor_mode ?? configSupervisor?.mode ?? null
       const supervisorRate = supervisorSnapshot?.supervisor_rate ?? configSupervisor?.rate ?? 0
-      const snapshotSupervisorAmounts = item.item_ids
-        .map((id) => clearanceMap.get(id)?.supervisor_amount)
+      const snapshotSupervisorAmounts = activeClearanceRows
+        .map((entry) => entry.supervisor_amount)
         .filter((amount): amount is number => amount != null)
       const supervisorAmount = supervisorMode
         ? snapshotSupervisorAmounts.length === item.item_ids.length
