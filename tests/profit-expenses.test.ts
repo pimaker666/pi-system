@@ -32,6 +32,7 @@ function entry(
     id: 'entry',
     period: '2026-12',
     category: 'other',
+    category_name: '其他费用',
     title: '测试费用',
     amount_cny: amount,
     scope: 'shared',
@@ -108,6 +109,20 @@ test('勾选店铺时只在这些店铺之间分摊', () => {
     weights.map((item) => item.shop_id),
     ['b', 'c'],
   )
+})
+
+test('自定义科目按科目 code 分别汇总', () => {
+  const entries: ProfitExpenseEntry[] = [
+    entry(600, [{ shop_id: 'a', amount_cny: 600, ratio: 1 }]),
+    {
+      ...entry(300, [{ shop_id: 'b', amount_cny: 300, ratio: 1 }]),
+      category: 'custom_platform',
+      category_name: '平台服务费',
+    },
+  ]
+  const totals = totalsFromExpenseEntries(entries)
+  assert.equal(totals.total, 900)
+  assert.deepEqual(totals.byCategory, { other: 600, custom_platform: 300 })
 })
 
 test('汇总费用时区分已分摊与未分摊', () => {

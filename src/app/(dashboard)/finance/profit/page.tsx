@@ -188,6 +188,7 @@ export default async function FinanceProfitPage({
           locked: false,
           locked_at: null,
           shops: [],
+          categories: [],
         }),
   ])
   const exportHref = `/api/finance/profit/export/xlsx?period=${encodeURIComponent(period)}`

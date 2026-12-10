@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { ChevronDown, Lock, Pencil, Plus, Trash2, Unlock } from 'lucide-react'
+import { Check, ChevronDown, Lock, Pencil, Plus, Tags, Trash2, Unlock, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -25,13 +25,14 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import {
+  deleteProfitExpenseCategory,
+  saveProfitExpenseCategory,
   setProfitPeriodLock,
   saveProfitExpense,
   voidProfitExpense,
 } from '@/lib/actions/profit-expenses'
 import {
   ALLOCATION_BASIS_LABELS,
-  EXPENSE_CATEGORY_LABELS,
   allocateByWeights,
   round2,
   totalsFromExpenseEntries,
@@ -39,6 +40,7 @@ import {
   type ProfitAllocationBasis,
   type ProfitExpenseAllocation,
   type ProfitExpenseCategory,
+  type ProfitExpenseCategoryOption,
   type ProfitExpenseEntry,
   type ProfitExpenseOverview,
   type ProfitExpenseScope,
@@ -70,10 +72,21 @@ function formatDateTime(value: string | null) {
   })
 }
 
-const CATEGORY_STYLES: Record<ProfitExpenseCategory, string> = {
-  other_freight: 'bg-sky-50 text-sky-700',
-  salary: 'bg-violet-50 text-violet-700',
-  other: 'bg-amber-50 text-amber-700',
+const CATEGORY_STYLES = [
+  'bg-sky-50 text-sky-700',
+  'bg-violet-50 text-violet-700',
+  'bg-amber-50 text-amber-700',
+  'bg-emerald-50 text-emerald-700',
+  'bg-rose-50 text-rose-700',
+  'bg-slate-100 text-slate-700',
+]
+
+function categoryStyle(code: string) {
+  let hash = 0
+  for (let index = 0; index < code.length; index += 1) {
+    hash = (hash * 31 + code.charCodeAt(index)) % 997
+  }
+  return CATEGORY_STYLES[hash % CATEGORY_STYLES.length]
 }
 
 interface ProfitExpensesProps {
@@ -94,9 +107,9 @@ interface FormState {
   manualAmounts: Record<string, string>
 }
 
-function emptyForm(): FormState {
+function emptyForm(category = 'other_freight'): FormState {
   return {
-    category: 'other_freight',
+    category,
     title: '',
     amount: '',
     scope: 'direct',
@@ -112,8 +125,16 @@ export function ProfitExpenses({ period, overview, stats }: ProfitExpensesProps)
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<ProfitExpenseEntry | null>(null)
-  const [form, setForm] = useState<FormState>(emptyForm)
+  const defaultCategory =
+    overview.categories.find((category) => category.code === 'other_freight')?.code ??
+    overview.categories.find((category) => category.is_active)?.code ??
+    'other_freight'
+  const [form, setForm] = useState<FormState>(() => emptyForm(defaultCategory))
   const [pending, startTransition] = useTransition()
+  const [categoryOpen, setCategoryOpen] = useState(false)
+  const [newCategoryName, setNewCategoryName] = useState('')
+  const [renamingCode, setRenamingCode] = useState<string | null>(null)
+  const [renamingName, setRenamingName] = useState('')
 
   const totals = useMemo(() => totalsFromExpenseEntries(overview.entries), [overview.entries])
   const statsShops = useMemo(
@@ -127,6 +148,22 @@ export function ProfitExpenses({ period, overview, stats }: ProfitExpensesProps)
     form.scope === 'shared' && form.basis !== 'manual'
       ? statsShops
       : overview.shops.map((shop) => ({ id: shop.id, name: shop.name, is_active: shop.is_active }))
+
+  const categoryOptions = useMemo(() => {
+    const options = overview.categories.filter((category) => category.is_active)
+    const current = overview.categories.find((category) => category.code === form.category)
+    if (current && !options.some((category) => category.code === current.code)) {
+      return [...options, current]
+    }
+    return options
+  }, [form.category, overview.categories])
+
+  const summaryCategories = useMemo(() => {
+    const used = new Set(Object.keys(totals.byCategory))
+    return overview.categories.filter(
+      (category) => category.is_active || used.has(category.code),
+    )
+  }, [overview.categories, totals.byCategory])
 
   const amountNumber = useMemo(() => {
     const parsed = Number(form.amount)
@@ -164,7 +201,7 @@ export function ProfitExpenses({ period, overview, stats }: ProfitExpensesProps)
 
   function reset() {
     setEditing(null)
-    setForm(emptyForm())
+    setForm(emptyForm(defaultCategory))
   }
 
   function openCreate() {
@@ -342,6 +379,83 @@ export function ProfitExpenses({ period, overview, stats }: ProfitExpensesProps)
     })
   }
 
+  function addCategory() {
+    const name = newCategoryName.trim()
+    if (!name) {
+      toast.error('请填写科目名称')
+      return
+    }
+    startTransition(async () => {
+      const result = await saveProfitExpenseCategory({ name })
+      if (!result.ok) {
+        toast.error(result.error)
+        return
+      }
+      toast.success('科目已新增')
+      setNewCategoryName('')
+      router.refresh()
+    })
+  }
+
+  function startRename(category: ProfitExpenseCategoryOption) {
+    setRenamingCode(category.code)
+    setRenamingName(category.name)
+  }
+
+  function submitRename() {
+    if (!renamingCode) return
+    const name = renamingName.trim()
+    if (!name) {
+      toast.error('请填写科目名称')
+      return
+    }
+    startTransition(async () => {
+      const result = await saveProfitExpenseCategory({ code: renamingCode, name })
+      if (!result.ok) {
+        toast.error(result.error)
+        return
+      }
+      toast.success('科目已重命名')
+      setRenamingCode(null)
+      setRenamingName('')
+      router.refresh()
+    })
+  }
+
+  function enableCategory(category: ProfitExpenseCategoryOption) {
+    startTransition(async () => {
+      const result = await saveProfitExpenseCategory({
+        code: category.code,
+        name: category.name,
+        isActive: true,
+      })
+      if (!result.ok) {
+        toast.error(result.error)
+        return
+      }
+      toast.success('科目已启用')
+      router.refresh()
+    })
+  }
+
+  function removeCategory(category: ProfitExpenseCategoryOption) {
+    const message = `删除科目「${category.name}」？如果已有历史费用，只会停用并从新增下拉中隐藏，历史费用不受影响。`
+    if (!window.confirm(message)) return
+    startTransition(async () => {
+      const result = await deleteProfitExpenseCategory(category.code)
+      if (!result.ok) {
+        toast.error(result.error)
+        return
+      }
+      toast.success(result.action === 'archived' ? '科目已停用' : '科目已删除')
+      if (renamingCode === category.code) {
+        setRenamingCode(null)
+        setRenamingName('')
+      }
+      router.refresh()
+    })
+  }
+
   function handleVoid(entry: ProfitExpenseEntry) {
     if (!window.confirm(`确定作废「${entry.title}」这笔费用吗？作废后不再参与分摊。`)) return
     startTransition(async () => {
@@ -374,7 +488,11 @@ export function ProfitExpenses({ period, overview, stats }: ProfitExpensesProps)
             <span className="text-xs text-muted-foreground">锁定于 {formatDateTime(overview.locked_at)}</span>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" variant="ghost" size="sm" onClick={() => setCategoryOpen(true)}>
+            <Tags className="mr-1.5 h-4 w-4" />
+            管理科目
+          </Button>
           <Button type="button" variant="outline" size="sm" onClick={toggleLock} disabled={pending}>
             {overview.locked ? <Unlock className="mr-1.5 h-4 w-4" /> : <Lock className="mr-1.5 h-4 w-4" />}
             {overview.locked ? '解锁本月' : '锁定本月'}
@@ -391,11 +509,14 @@ export function ProfitExpenses({ period, overview, stats }: ProfitExpensesProps)
           <div className="text-xs text-muted-foreground">费用合计</div>
           <div className="mt-0.5 text-lg font-semibold tabular-nums">{money(totals.total)}</div>
         </div>
-        {(['other_freight', 'salary', 'other'] as ProfitExpenseCategory[]).map((category) => (
-          <div key={category} className="rounded-lg border bg-muted/20 px-3 py-2">
-            <div className="text-xs text-muted-foreground">{EXPENSE_CATEGORY_LABELS[category]}</div>
+        {summaryCategories.map((category) => (
+          <div key={category.code} className="rounded-lg border bg-muted/20 px-3 py-2">
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span className="truncate">{category.name}</span>
+              {!category.is_active && <span className="shrink-0 text-[10px]">（已停用）</span>}
+            </div>
             <div className="mt-0.5 text-lg font-semibold tabular-nums">
-              {money(totals.byCategory[category])}
+              {money(totals.byCategory[category.code] ?? 0)}
             </div>
           </div>
         ))}
@@ -431,8 +552,8 @@ export function ProfitExpenses({ period, overview, stats }: ProfitExpensesProps)
             return (
               <TableRow key={entry.id}>
                 <TableCell>
-                  <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${CATEGORY_STYLES[entry.category]}`}>
-                    {EXPENSE_CATEGORY_LABELS[entry.category]}
+                  <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${categoryStyle(entry.category)}`}>
+                    {entry.category_name}
                   </span>
                 </TableCell>
                 <TableCell className="max-w-[260px]">
@@ -545,15 +666,16 @@ export function ProfitExpenses({ period, overview, stats }: ProfitExpensesProps)
                 <Label htmlFor="expense-category">费用科目</Label>
                 <Select
                   value={form.category}
-                  onValueChange={(value) => handleCategoryChange(value as ProfitExpenseCategory)}
+                  onValueChange={handleCategoryChange}
                 >
                   <SelectTrigger id="expense-category">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {Object.entries(EXPENSE_CATEGORY_LABELS).map(([value, label]) => (
-                      <SelectItem key={value} value={value}>
-                        {label}
+                    {categoryOptions.map((category) => (
+                      <SelectItem key={category.code} value={category.code}>
+                        {category.name}
+                        {!category.is_active ? '（已停用）' : ''}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -752,6 +874,163 @@ export function ProfitExpenses({ period, overview, stats }: ProfitExpensesProps)
             </Button>
             <Button type="button" onClick={submit} disabled={pending || overview.locked}>
               {pending ? '保存中…' : editing ? '保存修改' : '添加费用'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={categoryOpen}
+        onOpenChange={(nextOpen) => {
+          setCategoryOpen(nextOpen)
+          if (!nextOpen) {
+            setNewCategoryName('')
+            setRenamingCode(null)
+            setRenamingName('')
+          }
+        }}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>管理费用科目</DialogTitle>
+            <DialogDescription>
+              科目用于费用分类和汇总。重命名会同步到历史费用；已被使用的科目删除时只停用，不影响历史数据。
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="flex items-center gap-2">
+              <Input
+                aria-label="新科目名称"
+                placeholder="新科目名称，例如：平台服务费"
+                maxLength={30}
+                value={newCategoryName}
+                onChange={(event) => setNewCategoryName(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    addCategory()
+                  }
+                }}
+              />
+              <Button type="button" size="sm" onClick={addCategory} disabled={pending}>
+                <Plus className="mr-1 h-4 w-4" />
+                新增
+              </Button>
+            </div>
+
+            <div className="max-h-72 space-y-1 overflow-y-auto rounded-lg border p-2">
+              {overview.categories.map((category) => (
+                <div
+                  key={category.code}
+                  className="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted/40"
+                >
+                  {renamingCode === category.code ? (
+                    <>
+                      <Input
+                        aria-label={`重命名 ${category.name}`}
+                        className="h-8"
+                        maxLength={30}
+                        value={renamingName}
+                        autoFocus
+                        onChange={(event) => setRenamingName(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault()
+                            submitRename()
+                          }
+                          if (event.key === 'Escape') {
+                            setRenamingCode(null)
+                            setRenamingName('')
+                          }
+                        }}
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
+                        aria-label="保存科目名称"
+                        disabled={pending}
+                        onClick={submitRename}
+                      >
+                        <Check className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
+                        aria-label="取消重命名"
+                        disabled={pending}
+                        onClick={() => {
+                          setRenamingCode(null)
+                          setRenamingName('')
+                        }}
+                      >
+                        <X className="h-4 w-4" />
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <span className="min-w-0 flex-1 truncate text-sm">{category.name}</span>
+                      {!category.is_active && (
+                        <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                          已停用
+                        </span>
+                      )}
+                      {!category.is_active && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8"
+                          aria-label={`启用 ${category.name}`}
+                          title="启用"
+                          disabled={pending}
+                          onClick={() => enableCategory(category)}
+                        >
+                          <Check className="h-4 w-4" />
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
+                        aria-label={`重命名 ${category.name}`}
+                        title="重命名"
+                        disabled={pending}
+                        onClick={() => startRename(category)}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-destructive"
+                        aria-label={`删除 ${category.name}`}
+                        title="删除或停用"
+                        disabled={pending}
+                        onClick={() => removeCategory(category)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <p className="text-xs text-muted-foreground">
+              新增科目后可在「新增费用」下拉中直接选择；停用科目不会出现在新费用里，但历史费用仍按原科目展示。
+            </p>
+          </div>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setCategoryOpen(false)}>
+              关闭
             </Button>
           </DialogFooter>
         </DialogContent>

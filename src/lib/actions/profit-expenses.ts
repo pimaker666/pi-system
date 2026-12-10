@@ -14,6 +14,7 @@ import {
   type ProfitAllocationBasis,
   type ProfitExpenseAllocation,
   type ProfitExpenseCategory,
+  type ProfitExpenseCategoryOption,
   type ProfitExpenseEntry,
   type ProfitExpenseOverview,
   type ProfitExpenseScope,
@@ -35,7 +36,7 @@ const allocationSchema = z.object({
 const saveSchema = z.object({
   entryId: z.string().uuid().nullable().optional(),
   period: periodSchema,
-  category: z.enum(['other_freight', 'salary', 'other']),
+  category: z.string().trim().regex(/^[a-z0-9_]{1,64}$/, '费用科目无效'),
   title: z.string().trim().min(1, '项目名称不能为空').max(200, '项目名称最多 200 个字符'),
   amountCny: z.coerce.number().positive('费用金额必须大于 0').max(999999999999),
   scope: z.enum(['direct', 'shared']),
@@ -90,7 +91,7 @@ export async function getProfitExpenseOverview(period: string): Promise<ProfitEx
   const normalizedPeriod = parsed.success ? parsed.data : period
   const supabase = await createClient()
 
-  const [entriesResult, shopsResult, lockResult] = await Promise.all([
+  const [entriesResult, shopsResult, lockResult, categoriesResult] = await Promise.all([
     supabase
       .from('finance_profit_expense_entries')
       .select(
@@ -109,6 +110,12 @@ export async function getProfitExpenseOverview(period: string): Promise<ProfitEx
       .select('locked_at, unlocked_at')
       .eq('period', `${normalizedPeriod}-01`)
       .maybeSingle(),
+    supabase
+      .from('finance_profit_expense_categories')
+      .select('code, name, sort_order, is_active')
+      .order('is_active', { ascending: false })
+      .order('sort_order')
+      .order('name'),
   ])
 
   if (entriesResult.error) {
@@ -120,6 +127,12 @@ export async function getProfitExpenseOverview(period: string): Promise<ProfitEx
   if (lockResult.error) {
     throw new Error(`利润费用锁定状态读取失败：${lockResult.error.message}`)
   }
+  if (categoriesResult.error) {
+    throw new Error(`费用科目读取失败：${categoriesResult.error.message}`)
+  }
+
+  const categories = (categoriesResult.data ?? []) as ProfitExpenseCategoryOption[]
+  const categoryNames = new Map(categories.map((category) => [category.code, category.name]))
 
   const entries: ProfitExpenseEntry[] = (entriesResult.data ?? []).map((row) => {
     const record = row as unknown as ProfitExpenseEntry & {
@@ -135,6 +148,7 @@ export async function getProfitExpenseOverview(period: string): Promise<ProfitEx
       id: record.id,
       period: String(record.period).slice(0, 7),
       category: record.category,
+      category_name: categoryNames.get(record.category) ?? record.category,
       title: record.title,
       amount_cny: Number(record.amount_cny),
       scope: record.scope,
@@ -156,6 +170,7 @@ export async function getProfitExpenseOverview(period: string): Promise<ProfitEx
     locked: active,
     locked_at: active ? lock?.locked_at ?? null : null,
     shops: (shopsResult.data ?? []) as ProfitExpenseShop[],
+    categories,
   }
 }
 
@@ -289,6 +304,49 @@ export async function voidProfitExpense(entryId: string, reason?: string) {
   if (error) return { ok: false as const, error: error.message }
   revalidatePath('/finance/profit')
   return { ok: true as const }
+}
+
+const categorySchema = z.object({
+  code: z.string().trim().regex(/^[a-z0-9_]{1,64}$/, '费用科目无效').nullable().optional(),
+  name: z.string().trim().min(1, '科目名称不能为空').max(30, '科目名称最多 30 个字符'),
+  isActive: z.boolean().nullable().optional(),
+})
+
+/** 新增、重命名或启用/停用费用科目；code 为空表示新增。 */
+export async function saveProfitExpenseCategory(input: {
+  code?: string | null
+  name: string
+  isActive?: boolean | null
+}) {
+  await requireFinanceAccess()
+  const parsed = categorySchema.safeParse(input)
+  if (!parsed.success) {
+    return { ok: false as const, error: parsed.error.issues[0]?.message ?? '科目信息无效' }
+  }
+  const supabase = await createClient()
+  const { data, error } = await supabase.rpc('save_finance_profit_expense_category', {
+    p_name: parsed.data.name,
+    p_code: parsed.data.code ?? null,
+    p_sort_order: null,
+    p_is_active: parsed.data.isActive ?? null,
+  })
+  if (error) return { ok: false as const, error: error.message }
+  revalidatePath('/finance/profit')
+  return { ok: true as const, code: data as string }
+}
+
+/** 删除费用科目；已有历史费用引用时自动改为停用。 */
+export async function deleteProfitExpenseCategory(code: string) {
+  await requireFinanceAccess()
+  const parsedCode = z.string().trim().regex(/^[a-z0-9_]{1,64}$/).safeParse(code)
+  if (!parsedCode.success) return { ok: false as const, error: '费用科目无效' }
+  const supabase = await createClient()
+  const { data, error } = await supabase.rpc('delete_finance_profit_expense_category', {
+    p_code: parsedCode.data,
+  })
+  if (error) return { ok: false as const, error: error.message }
+  revalidatePath('/finance/profit')
+  return { ok: true as const, action: (data as 'deleted' | 'archived') ?? 'deleted' }
 }
 
 export async function setProfitPeriodLock(period: string, locked: boolean) {

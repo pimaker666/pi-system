@@ -1,8 +1,15 @@
 import type { BusinessOrderProfitRow } from '@/lib/business-order-profit-query'
 
-export type ProfitExpenseCategory = 'other_freight' | 'salary' | 'other'
+export type ProfitExpenseCategory = string
 export type ProfitExpenseScope = 'direct' | 'shared'
 export type ProfitAllocationBasis = 'revenue' | 'order_count' | 'profit' | 'manual'
+
+export interface ProfitExpenseCategoryOption {
+  code: string
+  name: string
+  sort_order: number
+  is_active: boolean
+}
 
 export interface ProfitExpenseAllocation {
   shop_id: string | null
@@ -15,6 +22,7 @@ export interface ProfitExpenseEntry {
   id: string
   period: string
   category: ProfitExpenseCategory
+  category_name: string
   title: string
   amount_cny: number
   scope: ProfitExpenseScope
@@ -38,6 +46,7 @@ export interface ProfitExpenseOverview {
   locked: boolean
   locked_at: string | null
   shops: ProfitExpenseShop[]
+  categories: ProfitExpenseCategoryOption[]
 }
 
 export interface ShopStat {
@@ -54,12 +63,6 @@ export interface AllocationWeight {
   weight: number
 }
 
-export const EXPENSE_CATEGORY_LABELS: Record<ProfitExpenseCategory, string> = {
-  other_freight: '其他运费',
-  salary: '人工工资',
-  other: '其他费用',
-}
-
 export const ALLOCATION_BASIS_LABELS: Record<ProfitAllocationBasis, string> = {
   revenue: '按实收占比',
   profit: '按订单净利占比',
@@ -74,24 +77,28 @@ export function round2(value: number) {
 export interface ProfitExpenseTotals {
   total: number
   unallocated: number
-  byCategory: Record<ProfitExpenseCategory, number>
+  byCategory: Record<string, number>
 }
 
 export function totalsFromExpenseEntries(entries: ProfitExpenseEntry[]): ProfitExpenseTotals {
   const totals: ProfitExpenseTotals = {
     total: 0,
     unallocated: 0,
-    byCategory: { other_freight: 0, salary: 0, other: 0 },
+    byCategory: {},
   }
   for (const entry of entries) {
     totals.total += entry.amount_cny
-    totals.byCategory[entry.category] += entry.amount_cny
+    totals.byCategory[entry.category] =
+      (totals.byCategory[entry.category] ?? 0) + entry.amount_cny
     totals.unallocated += entry.allocations
       .filter((allocation) => !allocation.shop_id)
       .reduce((sum, allocation) => sum + allocation.amount_cny, 0)
   }
   totals.total = round2(totals.total)
   totals.unallocated = round2(totals.unallocated)
+  for (const code of Object.keys(totals.byCategory)) {
+    totals.byCategory[code] = round2(totals.byCategory[code])
+  }
   return totals
 }
 
