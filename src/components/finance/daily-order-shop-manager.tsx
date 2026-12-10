@@ -92,8 +92,8 @@ export function DailyOrderShopManager({ shops, groups, salespeople }: Props) {
 
   const shopForm = (shop?: ShopRow) => (
     <form key={shop?.id ?? 'new'} className="space-y-4" onSubmit={(event) => submitShop(event, shop)}>
-      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,180px)_minmax(0,110px)_minmax(0,180px)_auto] md:items-end">
-        <div className="space-y-2">
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_180px_110px_190px_auto] md:items-end">
+        <div className="space-y-2 md:col-span-2 xl:col-span-1">
           <Label>店铺名称</Label>
           <Input name="name" defaultValue={shop?.name ?? ''} required maxLength={100} />
         </div>
@@ -128,7 +128,7 @@ export function DailyOrderShopManager({ shops, groups, salespeople }: Props) {
             </SelectContent>
           </Select>
         </div>
-        <label className="flex h-10 items-center gap-2 text-sm">
+        <label className="flex h-10 items-center gap-2 whitespace-nowrap text-sm">
           <input name="is_active" type="checkbox" defaultChecked={shop?.is_active ?? true} />启用
         </label>
       </div>
@@ -181,31 +181,31 @@ export function DailyOrderShopManager({ shops, groups, salespeople }: Props) {
       <Card>
         <CardHeader><CardTitle className="text-base">店铺分组</CardTitle></CardHeader>
         <CardContent className="space-y-4">
-          <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(event) => submitGroup(event)}>
-            <Input name="name" placeholder="输入新分组名称" required maxLength={100} />
+          <form className="flex flex-col gap-2 lg:flex-row" onSubmit={(event) => submitGroup(event)}>
+            <Input name="name" className="min-w-0 flex-1" placeholder="输入新分组名称" required maxLength={100} />
             <Select name="commission_mode" defaultValue="rule">
-              <SelectTrigger className="sm:w-[180px]"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="w-full shrink-0 lg:w-[180px]"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="rule">按提成规则计提</SelectItem>
                 <SelectItem value="batch">整批分摊提成</SelectItem>
               </SelectContent>
             </Select>
-            <Button type="submit" disabled={pending}>新增分组</Button>
+            <Button type="submit" className="shrink-0" disabled={pending}>新增分组</Button>
           </form>
           {groups.length > 0 && (
-            <div className="grid gap-2 lg:grid-cols-2">
+            <div className="space-y-2">
               {groups.map((group) => (
-                <form key={group.id} className="flex gap-2 rounded-md border p-2" onSubmit={(event) => submitGroup(event, group)}>
-                  <Input name="name" defaultValue={group.name} required maxLength={100} aria-label={`${group.name} 分组名称`} />
+                <form key={group.id} className="flex flex-col gap-2 rounded-md border p-2 lg:flex-row" onSubmit={(event) => submitGroup(event, group)}>
+                  <Input name="name" className="min-w-0 flex-1" defaultValue={group.name} required maxLength={100} aria-label={`${group.name} 分组名称`} />
                   <Select name="commission_mode" defaultValue={group.commission_mode ?? 'rule'}>
-                    <SelectTrigger className="w-[170px]"><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="w-full shrink-0 lg:w-[180px]"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="rule">按提成规则计提</SelectItem>
                       <SelectItem value="batch">整批分摊提成</SelectItem>
                     </SelectContent>
                   </Select>
-                  <Button type="submit" variant="outline" disabled={pending}>保存</Button>
-                  <Button type="button" variant="destructive" disabled={pending} onClick={() => deleteGroup(group)}>删除</Button>
+                  <Button type="submit" variant="outline" className="shrink-0" disabled={pending}>保存</Button>
+                  <Button type="button" variant="destructive" className="shrink-0" disabled={pending} onClick={() => deleteGroup(group)}>删除</Button>
                 </form>
               ))}
             </div>
