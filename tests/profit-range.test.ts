@@ -9,7 +9,9 @@ import {
   profitExpenseByPeriod,
   profitPeriodsForRange,
   profitRangeLabel,
+  profitRatePercent,
   profitYearOptions,
+  sortProfitRows,
   summarizeProfitByMonth,
 } from '../src/lib/profit-range.ts'
 import type { BusinessOrderProfitRow } from '../src/lib/business-order-profit-query.ts'
@@ -107,4 +109,26 @@ test('月度序列包含零订单月份，并扣减对应月份费用', () => {
 test('年度下拉包含当前年份和 URL 选中年份', () => {
   assert.deepEqual(profitYearOptions('2026', '2026', 2), ['2026', '2025', '2024'])
   assert.deepEqual(profitYearOptions('2026', '2022', 2), ['2026', '2025', '2024', '2022'])
+})
+
+test('利润明细数字列支持升降序，利润率按展示口径排序', () => {
+  const rows = [
+    row({ order_id: 'a', profit_period: '2026-01', received_amount: 100, profit_amount: 50 }),
+    row({ order_id: 'b', profit_period: '2026-01', received_amount: 200, profit_amount: 20 }),
+    row({ order_id: 'c', profit_period: '2026-01', received_amount: 0, profit_amount: 0 }),
+  ]
+
+  assert.deepEqual(
+    sortProfitRows(rows, 'received_amount', 'desc').map((item) => item.order_id),
+    ['b', 'a', 'c'],
+  )
+  assert.deepEqual(
+    sortProfitRows(rows, 'profit_amount', 'asc').map((item) => item.order_id),
+    ['c', 'b', 'a'],
+  )
+  assert.deepEqual(
+    sortProfitRows(rows, 'profit_rate', 'desc').map((item) => item.order_id),
+    ['a', 'b', 'c'],
+  )
+  assert.equal(profitRatePercent(rows[2]), 0)
 })

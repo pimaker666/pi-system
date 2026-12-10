@@ -12,6 +12,7 @@ import {
 } from '@/lib/actions/profit-expenses'
 import { ProfitExpenses } from '@/components/finance/profit-expenses'
 import { ProfitRangeFilter } from '@/components/finance/profit-range-filter'
+import { ProfitRowsTable } from '@/components/finance/profit-rows-table'
 import {
   expenseByShop,
   shopStatsFromRows,
@@ -574,7 +575,9 @@ export default async function FinanceProfitPage({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3">
           <div>
             <h2 className="text-sm font-medium">双结清订单明细</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">{profitRangeLabel(range.year, range.monthCodes)}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {profitRangeLabel(range.year, range.monthCodes)} · 点击数字表头可切换升序/降序
+            </p>
           </div>
           <div className="flex items-center gap-3">
             <span className="text-xs text-muted-foreground">共 {rows.length} 单</span>
@@ -588,53 +591,7 @@ export default async function FinanceProfitPage({
             )}
           </div>
         </div>
-        <Table className="min-w-[1280px]" containerClassName="max-h-[560px]">
-          <TableHeader>
-              <TableRow>
-                <TableHead className="sticky top-0 z-20 bg-background shadow-sm">归属月</TableHead>
-                <TableHead className="sticky top-0 z-20 bg-background shadow-sm">订单号</TableHead>
-                <TableHead className="sticky top-0 z-20 bg-background shadow-sm">店铺</TableHead>
-                <TableHead className="sticky top-0 z-20 bg-background shadow-sm">业务员</TableHead>
-                <TableHead className="sticky top-0 z-20 bg-background text-right shadow-sm">实收</TableHead>
-                <TableHead className="sticky top-0 z-20 bg-background text-right shadow-sm">产品成本</TableHead>
-                <TableHead className="sticky top-0 z-20 bg-background text-right shadow-sm">运费成本</TableHead>
-                <TableHead className="sticky top-0 z-20 bg-background text-right shadow-sm">产品提成</TableHead>
-                <TableHead className="sticky top-0 z-20 bg-background text-right shadow-sm">运费提成</TableHead>
-                <TableHead className="sticky top-0 z-20 bg-background text-right shadow-sm">手续费</TableHead>
-                <TableHead className="sticky top-0 z-20 bg-background text-right shadow-sm">利润</TableHead>
-                <TableHead className="sticky top-0 z-20 bg-background text-right shadow-sm">利润率</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map((row) => (
-                <TableRow key={row.order_id}>
-                  <TableCell>{row.profit_period}</TableCell>
-                  <TableCell className="font-medium">{row.external_order_number || row.order_number}</TableCell>
-                  <TableCell>{row.shop_name || '—'}</TableCell>
-                  <TableCell>{row.salesperson_name || '—'}</TableCell>
-                  <TableCell className="text-right tabular-nums">{money(row.received_amount)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{money(row.product_cost)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{money(row.freight_cost)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{money(row.product_commission_amount)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{money(row.freight_commission_amount)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{money(row.fee_amount)}</TableCell>
-                  <TableCell className="text-right font-medium tabular-nums text-emerald-600">
-                    {money(row.profit_amount)}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums text-muted-foreground">
-                    {percentText(sharePercent(row.profit_amount, row.received_amount))}
-                  </TableCell>
-                </TableRow>
-              ))}
-              {rows.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={12} className="py-12 text-center text-muted-foreground">
-                    所选范围暂无双结清订单
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
+        <ProfitRowsTable rows={rows} />
       </section>
     </div>
   )

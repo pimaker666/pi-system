@@ -212,3 +212,35 @@ export function profitYearOptions(
   }
   return [...years].sort((a, b) => b.localeCompare(a))
 }
+
+export type ProfitSortKey =
+  | 'received_amount'
+  | 'product_cost'
+  | 'freight_cost'
+  | 'product_commission_amount'
+  | 'freight_commission_amount'
+  | 'fee_amount'
+  | 'profit_amount'
+  | 'profit_rate'
+
+export type ProfitSortDirection = 'asc' | 'desc'
+
+/** 利润率与表格展示口径一致：实收为 0 时记 0，负数利润不显示为负百分比。 */
+export function profitRatePercent(row: BusinessOrderProfitRow): number {
+  if (!Number.isFinite(row.received_amount) || row.received_amount <= 0) return 0
+  return Math.max(0, (row.profit_amount / row.received_amount) * 100)
+}
+
+/** 明细表按数字列排序；返回新数组，不改变服务端传入的原始顺序。 */
+export function sortProfitRows(
+  rows: BusinessOrderProfitRow[],
+  key: ProfitSortKey,
+  direction: ProfitSortDirection,
+): BusinessOrderProfitRow[] {
+  const factor = direction === 'asc' ? 1 : -1
+  return [...rows].sort((left, right) => {
+    const leftValue = key === 'profit_rate' ? profitRatePercent(left) : left[key]
+    const rightValue = key === 'profit_rate' ? profitRatePercent(right) : right[key]
+    return (leftValue - rightValue) * factor
+  })
+}
