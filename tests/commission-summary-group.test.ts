@@ -1,7 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { groupTotalsByYearMonth, groupYearTotalsBySalesperson } from '../src/lib/commission-summary-group.ts'
+import {
+  findLatestActivePeriod,
+  groupTotalsByYearMonth,
+  groupYearTotalsBySalesperson,
+} from '../src/lib/commission-summary-group.ts'
 
 test('总览按年度和结清归属月分组，年月均倒序', () => {
   const groups = groupTotalsByYearMonth([
@@ -61,4 +65,41 @@ test('年度人员汇总跨月合并同一收益人，并保留首次出现顺�
     [20, 30],
   )
   assert.equal(people[2].rows[0].amount, 40)
+})
+
+test('默认展开最近一个有提成的月份，跳过零提成月份', () => {
+  const period = findLatestActivePeriod(
+    [
+      { period: '2026-11', amount: 0 },
+      { period: '2026-10', amount: 120 },
+      { period: '2026-09', amount: 30 },
+    ],
+    (row) => row.amount,
+  )
+
+  assert.equal(period, '2026-10')
+})
+
+test('默认展开月份忽略空期间并规范为 YYYY-MM', () => {
+  const period = findLatestActivePeriod(
+    [
+      { period: '', amount: 100 },
+      { period: '2026-08-15', amount: 50 },
+    ],
+    (row) => row.amount,
+  )
+
+  assert.equal(period, '2026-08')
+})
+
+test('全部月份为零提成时不默认展开', () => {
+  const period = findLatestActivePeriod(
+    [
+      { period: '2026-11', amount: 0 },
+      { period: '2026-10', amount: 0 },
+    ],
+    (row) => row.amount,
+  )
+
+  assert.equal(period, null)
 })

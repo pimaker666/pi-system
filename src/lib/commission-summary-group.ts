@@ -35,6 +35,23 @@ export function groupYearTotalsBySalesperson<T extends { salespersonName: string
 }
 
 /**
+ * 找出最近一个有提成的结清归属月（YYYY-MM），供总览默认展开。
+ * 跳过没有归属月、金额为 0 或负数的汇总行；全部为 0 时不展开任何月份。
+ */
+export function findLatestActivePeriod<T extends { period: string }>(
+  totals: T[],
+  getAmount: (row: T) => number,
+): string | null {
+  const activePeriods = new Set<string>()
+  for (const total of totals) {
+    const period = total.period?.slice(0, 7) || ''
+    if (!period) continue
+    if (getAmount(total) > 0) activePeriods.add(period)
+  }
+  return [...activePeriods].sort((left, right) => right.localeCompare(left))[0] ?? null
+}
+
+/**
  * 把「收益人 + 结清归属月」的汇总行整理成 年度 → 月份 → 明细行 的层级。
  * 行内顺序沿用服务端已排好的收益人顺序，年、月均按倒序，最新结清月份排在最前。
  */
