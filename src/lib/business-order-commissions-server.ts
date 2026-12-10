@@ -1125,8 +1125,13 @@ export async function fetchBusinessOrderCommissions(
   customOrderRates: CustomerCustomOrderCommissionRate[]
   defaultFreightCommissionRate: number
 }> {
+  // 已结清页的日期筛选是结清日期，旧链接里残留的发货日期不能再暗中生效。
+  const effectiveFilters =
+    scope === 'settled'
+      ? { ...filters, shippingDateFrom: undefined, shippingDateTo: undefined }
+      : filters
   // 第一波：订单主查询先行；结清记录覆盖全部命中订单用于待结/已结范围判定。
-  const allOrders = await fetchMatchingOrders(supabase, filters)
+  const allOrders = await fetchMatchingOrders(supabase, effectiveFilters)
   const allItemIds = allOrders.flatMap((order) =>
     (order.business_order_items ?? []).map((item) => item.id),
   )

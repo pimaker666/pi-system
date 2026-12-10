@@ -11,7 +11,10 @@ import type {
   OperatorCommissionSummaryTotal,
   ShopOperatorRule,
 } from '@/types'
-import type { BusinessOrderCommissionFilters } from '@/lib/business-order-commission'
+import {
+  matchesClearanceDateRange,
+  type BusinessOrderCommissionFilters,
+} from '@/lib/business-order-commission'
 import { fetchEligibleCommissionRows } from '@/lib/business-order-commissions-server'
 import { collectBusinessOrderShippingDates } from '@/lib/business-daily-orders'
 import { matchCommissionRule, type CommissionRuleContext } from '@/lib/commission-rules'
@@ -288,7 +291,12 @@ export async function fetchOperatorCommission(
   } = {},
 ): Promise<OperatorCommissionResult> {
   const scope = options.scope ?? 'pending'
-  const commissionRows = await fetchEligibleCommissionRows(supabase, filters)
+  // 已结清页只认结清日期，避免旧链接残留的发货日期造成看不见的筛选。
+  const effectiveFilters =
+    scope === 'settled'
+      ? { ...filters, shippingDateFrom: undefined, shippingDateTo: undefined }
+      : filters
+  const commissionRows = await fetchEligibleCommissionRows(supabase, effectiveFilters)
   if (commissionRows.length === 0) {
     return { rows: [], totalCount: 0, summary: options.includeSummary ? [] : undefined }
   }
@@ -518,13 +526,23 @@ export async function fetchOperatorCommission(
     }
   }
 
-  const scoped = built.filter((row) =>
-    scope === 'settled'
-      ? row.clearance_status === 'confirmed'
-      : options.pendingOnly
-        ? row.clearance_status === 'pending'
-        : row.clearance_status !== 'confirmed',
-  )
+  const scoped = built.filter((row) => {
+    if (scope === 'settled') {
+      if (row.clearance_status !== 'confirmed') return false
+      if (filters.clearanceDateFrom || filters.clearanceDateTo) {
+        const clearance = clearanceMap.get(`${row.order_id}\u0000${row.operator_id}`)
+        return matchesClearanceDateRange(
+          [clearance?.confirmed_at],
+          filters.clearanceDateFrom,
+          filters.clearanceDateTo,
+        )
+      }
+      return true
+    }
+    return options.pendingOnly
+      ? row.clearance_status === 'pending'
+      : row.clearance_status !== 'confirmed'
+  })
   const filtered = options.operatorId
     ? scoped.filter((row) => row.operator_id === options.operatorId)
     : scoped

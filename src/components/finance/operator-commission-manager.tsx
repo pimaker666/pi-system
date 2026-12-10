@@ -814,6 +814,8 @@ export function OperatorCommissionManager({
     if (filters.dateTo) params.set('dateTo', filters.dateTo)
     if (filters.shippingDateFrom) params.set('shippingDateFrom', filters.shippingDateFrom)
     if (filters.shippingDateTo) params.set('shippingDateTo', filters.shippingDateTo)
+    if (filters.clearanceDateFrom) params.set('clearanceDateFrom', filters.clearanceDateFrom)
+    if (filters.clearanceDateTo) params.set('clearanceDateTo', filters.clearanceDateTo)
     filters.shops.forEach((id) => params.append('shops', id))
     filters.salespeople.forEach((id) => params.append('salespeople', id))
     filters.shopGroups.forEach((id) => params.append('shopGroups', id))
@@ -1314,19 +1316,33 @@ export function OperatorCommissionManager({
               className="xl:col-span-2"
             />
             <DateRangePicker
+              key={`order-date-${filters.dateFrom ?? ''}-${filters.dateTo ?? ''}`}
               from={filters.dateFrom}
               to={filters.dateTo}
               label="下单日期"
               className="md:col-span-2"
             />
-            <DateRangePicker
-              from={filters.shippingDateFrom}
-              to={filters.shippingDateTo}
-              nameFrom="shippingDateFrom"
-              nameTo="shippingDateTo"
-              label="发货日期"
-              className="md:col-span-2"
-            />
+            {exportScope === 'settled' ? (
+              <DateRangePicker
+                key={`clearance-date-${filters.clearanceDateFrom ?? ''}-${filters.clearanceDateTo ?? ''}`}
+                from={filters.clearanceDateFrom}
+                to={filters.clearanceDateTo}
+                nameFrom="clearanceDateFrom"
+                nameTo="clearanceDateTo"
+                label="结清日期"
+                className="md:col-span-2"
+              />
+            ) : (
+              <DateRangePicker
+                key={`shipping-date-${filters.shippingDateFrom ?? ''}-${filters.shippingDateTo ?? ''}`}
+                from={filters.shippingDateFrom}
+                to={filters.shippingDateTo}
+                nameFrom="shippingDateFrom"
+                nameTo="shippingDateTo"
+                label="发货日期"
+                className="md:col-span-2"
+              />
+            )}
             <MultiSelect name="shops" label="店铺" options={shops} selected={filters.shops} />
             {!isSalespersonView && (
               <MultiSelect
