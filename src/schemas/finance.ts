@@ -101,6 +101,32 @@ export const businessOrderItemUnsettleSchema = z.object({
     .min(1, '至少选择一条订单明细行'),
 })
 
+export const settledOrderCostAdjustmentSchema = z.object({
+  business_order_item_ids: z
+    .array(z.string().uuid('订单明细行 ID 无效'))
+    .min(1, '至少选择一条订单明细行')
+    .max(100, '一次最多调整 100 条订单明细行'),
+  unit_cost: z.preprocess(
+    (value) => (value === '' || value === null || value === undefined ? null : Number(value)),
+    z.number({ invalid_type_error: '成本必须是数字' })
+      .min(0, '成本不能为负')
+      .max(999999999999, '成本超出允许范围')
+      .refine((value) => value === Math.round(value * 10000) / 10000, '成本最多保留 4 位小数'),
+  ),
+  reason: z
+    .string()
+    .trim()
+    .min(1, '请填写调整原因')
+    .max(500, '调整原因最多 500 个字符'),
+})
+
+export const settledOrderCostAdjustmentQuerySchema = z.object({
+  business_order_item_ids: z
+    .array(z.string().uuid('订单明细行 ID 无效'))
+    .min(1, '至少选择一条订单明细行')
+    .max(100, '一次最多查询 100 条订单明细行'),
+})
+
 const scale4Refine = (value: number) => value === Math.round(value * 10000) / 10000
 
 const booleanSelect = z.preprocess(
@@ -275,4 +301,5 @@ export type FinanceTransactionInput = z.infer<typeof financeTransactionSchema>
 export type FinanceCostInput = z.infer<typeof financeCostSchema>
 export type BusinessOrderItemCostOverrideInput = z.infer<typeof businessOrderItemCostOverrideSchema>
 export type BusinessOrderItemSettlementInput = z.infer<typeof businessOrderItemSettlementSchema>
+export type SettledOrderCostAdjustmentInput = z.infer<typeof settledOrderCostAdjustmentSchema>
 export type FinanceJournalImportRowInput = z.infer<typeof financeJournalImportRowSchema>

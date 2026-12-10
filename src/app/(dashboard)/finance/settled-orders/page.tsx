@@ -44,7 +44,7 @@ export default async function FinanceSettledOrdersPage({
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">已结算订单</h1>
             <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
-              在“订单成本”页结算的产品行归档到此处。明细列表可取消结算；汇总分析按结算年月、店铺、业务员与发货分类统计产品实收、结算成本与产品毛利率，多维总览可把任意三个维度组合成行列交叉表，只算产品本身，不扣运费、提成和手续费。
+              在“订单成本”页结算的产品行归档到此处。明细列表可取消结算，也可带原因调整已结算成本——调整直接修正归档、不撤销结算，并追加只读审计记录；汇总分析按结算年月、店铺、业务员与发货分类统计产品实收、结算成本与产品毛利率，多维总览可把任意三个维度组合成行列交叉表，只算产品本身，不扣运费、提成和手续费。
             </p>
           </div>
           <SettledOrderViewTabs view={view} />

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
-import { hasCurrentPermission, requireFinanceAccess } from '@/lib/auth'
+import { hasCurrentPermission, requireFinanceAccess, requireFinancePage } from '@/lib/auth'
 import { chinaToday } from '@/lib/daily-order-costs-server'
 import {
   isMergedBusinessDailyItemFullyPaid,
@@ -32,13 +32,15 @@ import {
   financeJournalImportPreviewSchema,
   financeJournalImportRuleSchema,
   financeTransactionSchema,
+  settledOrderCostAdjustmentQuerySchema,
+  settledOrderCostAdjustmentSchema,
   type FinanceJournalImportRowInput,
 } from '@/schemas/finance'
 import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
 import { approvalRequiredKey, requestApprovalForAction } from '@/lib/approval-gate'
 import type { ActionResult } from './products'
-import type { CurrencyCode } from '@/types'
+import type { CurrencyCode, SettledCostAdjustment } from '@/types'
 
 function revalidateFinance() {
   revalidatePath('/finance')
@@ -473,6 +475,124 @@ export async function unsettleBusinessOrderItems(input: {
 
   revalidateSettlement()
   return { ok: true }
+}
+
+function settledCostAdjustmentError(message: string): string {
+  if (message.startsWith('Approved account required')) return '账号未审批，不能调整结算成本'
+  if (message.startsWith('Finance or admin permission required')) {
+    return '只有财务或管理员可以调整结算成本'
+  }
+  if (message.startsWith('finance.page.settled_orders permission required')) {
+    return '当前账号没有已结算订单页面权限'
+  }
+  if (message.startsWith('At least one settled product line')) return '请选择已结算的产品行'
+  if (message.startsWith('At most 100 settled product lines')) {
+    return '一次最多调整 100 条已结算产品行'
+  }
+  if (message.startsWith('Unit cost is invalid')) return '成本金额无效'
+  if (message.startsWith('Unit cost supports at most 4 decimals')) {
+    return '成本最多保留 4 位小数'
+  }
+  if (message.startsWith('Adjustment reason is required')) {
+    return '请填写调整原因，且不超过 500 个字符'
+  }
+  if (message.startsWith('Product line ') && message.includes(' is not settled')) {
+    return '所选产品行尚未结算，不能调整'
+  }
+  if (message.startsWith('Order for product line ') && message.includes(' is voided')) {
+    return '订单已作废，不能调整结算成本'
+  }
+  if (message.startsWith('Settled cost for product line ') && message.includes(' is empty')) {
+    return '结算成本为空，不能调整'
+  }
+  if (message.startsWith('New cost equals current cost')) {
+    return '新成本与原成本相同，无需调整'
+  }
+  return message
+}
+
+/** 已结算成本调整：只改结算归档单位成本并追加审计，不撤销结算、不改结清月份。 */
+export async function adjustSettledOrderItemCost(input: {
+  business_order_item_ids: string[]
+  unit_cost: number
+  reason: string
+}): Promise<ActionResult> {
+  await requireFinancePage('settledOrders')
+  const parsed = settledOrderCostAdjustmentSchema.safeParse(input)
+  if (!parsed.success) {
+    return { ok: false, fieldErrors: parsed.error.flatten().fieldErrors }
+  }
+
+  const supabase = await createClient()
+  const { error } = await supabase.rpc('adjust_settled_order_item_cost', {
+    p_item_ids: parsed.data.business_order_item_ids,
+    p_new_unit_cost: parsed.data.unit_cost,
+    p_reason: parsed.data.reason,
+  })
+  if (error) return { ok: false, error: settledCostAdjustmentError(error.message) }
+
+  revalidatePath('/finance/settled-orders')
+  revalidatePath('/finance/profit')
+  revalidatePath('/finance/performance')
+  return { ok: true }
+}
+
+export interface SettledCostAdjustmentResult extends ActionResult {
+  rows?: SettledCostAdjustment[]
+}
+
+/** 读取已结算产品行的成本调整审计，按时间倒序。 */
+export async function getSettledOrderCostAdjustments(input: {
+  business_order_item_ids: string[]
+}): Promise<SettledCostAdjustmentResult> {
+  await requireFinancePage('settledOrders')
+  const parsed = settledOrderCostAdjustmentQuerySchema.safeParse(input)
+  if (!parsed.success) {
+    return { ok: false, fieldErrors: parsed.error.flatten().fieldErrors }
+  }
+
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('finance_business_order_item_cost_adjustments')
+    .select(
+      'id, business_order_item_id, old_unit_cost, new_unit_cost, quantity, period, reason, adjusted_at, profile:profiles!adjusted_by(chinese_name, full_name, email)',
+    )
+    .in('business_order_item_id', parsed.data.business_order_item_ids)
+    .order('adjusted_at', { ascending: false })
+    .limit(200)
+  if (error) return { ok: false, error: `读取成本调整记录失败：${error.message}` }
+
+  const rows = (data ?? []).map((record) => {
+    const raw = record as unknown as {
+      id: string
+      business_order_item_id: string
+      old_unit_cost: number | string
+      new_unit_cost: number | string
+      quantity: number | string
+      period: string
+      reason: string
+      adjusted_at: string
+      profile:
+        | { chinese_name: string | null; full_name: string | null; email: string | null }
+        | { chinese_name: string | null; full_name: string | null; email: string | null }[]
+        | null
+    }
+    const profile = Array.isArray(raw.profile) ? raw.profile[0] ?? null : raw.profile
+    return {
+      id: raw.id,
+      business_order_item_id: raw.business_order_item_id,
+      old_unit_cost: Number(raw.old_unit_cost),
+      new_unit_cost: Number(raw.new_unit_cost),
+      quantity: Number(raw.quantity),
+      period: raw.period,
+      reason: raw.reason,
+      adjusted_at: raw.adjusted_at,
+      adjusted_by_name:
+        profile?.chinese_name?.trim() || profile?.full_name?.trim() || profile?.email?.trim() || null,
+    }
+  })
+
+  return { ok: true, rows }
 }
 
 const EXCHANGE_RATE_ID_CHUNK = 100

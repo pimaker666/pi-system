@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useMemo, useRef, useState, useTransition } from 'react'
-import { RotateCcw } from 'lucide-react'
+import { PencilLine, RotateCcw } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -24,6 +24,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { SettledCostAdjustmentDialog } from '@/components/finance/settled-cost-adjustment-dialog'
 import { unsettleBusinessOrderItems } from '@/lib/actions/finance'
 import { formatCostValue } from '@/lib/business-order-cost'
 import { formatDailyMoney, SHIPPING_LABELS } from '@/lib/daily-orders'
@@ -59,6 +60,7 @@ export function SettledOrderTable({ rows }: SettledOrderTableProps) {
   const [pending, startTransition] = useTransition()
   const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set())
   const [unsettleItemIds, setUnsettleItemIds] = useState<string[] | null>(null)
+  const [adjustItemId, setAdjustItemId] = useState<string | null>(null)
   const tableRef = useRef<HTMLTableElement>(null)
   const [pinnedCol, setPinnedCol] = useState<number | null>(null)
 
@@ -105,6 +107,9 @@ export function SettledOrderTable({ rows }: SettledOrderTableProps) {
     return [...map.values()]
   }, [rows])
   const allSelected = rows.length > 0 && rows.every((row) => selectedItemIds.has(row.business_order_item_id))
+  const adjustRow = adjustItemId
+    ? rows.find((row) => row.business_order_item_id === adjustItemId) ?? null
+    : null
 
   function toggleRow(itemId: string, checked: boolean) {
     setSelectedItemIds((previous) => {
@@ -272,17 +277,28 @@ export function SettledOrderTable({ rows }: SettledOrderTableProps) {
                   <TableCell className={cellCn(12, 'whitespace-nowrap text-xs text-muted-foreground')}>
                     {row.settled_by_name ?? '—'}
                   </TableCell>
-                  <TableCell className={cellCn(13)}>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={pending}
-                      onClick={() => setUnsettleItemIds([row.business_order_item_id])}
-                    >
-                      <RotateCcw className="mr-1 h-3 w-3" />
-                      取消结算
-                    </Button>
+                  <TableCell className={cellCn(13, 'whitespace-nowrap')}>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setAdjustItemId(row.business_order_item_id)}
+                      >
+                        <PencilLine className="mr-1 h-3 w-3" />
+                        调整成本
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={pending}
+                        onClick={() => setUnsettleItemIds([row.business_order_item_id])}
+                      >
+                        <RotateCcw className="mr-1 h-3 w-3" />
+                        取消结算
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               )
@@ -297,6 +313,13 @@ export function SettledOrderTable({ rows }: SettledOrderTableProps) {
           )}
         </TableBody>
         </Table>
+
+      <SettledCostAdjustmentDialog
+        row={adjustRow}
+        onOpenChange={(open) => {
+          if (!open) setAdjustItemId(null)
+        }}
+      />
 
       <AlertDialog open={unsettleItemIds != null} onOpenChange={(open) => !open && setUnsettleItemIds(null)}>
         <AlertDialogContent>

@@ -318,6 +318,18 @@ export interface SettledOrderRow {
   settled_at: string
 }
 
+export interface SettledCostAdjustment {
+  id: string
+  business_order_item_id: string
+  old_unit_cost: number
+  new_unit_cost: number
+  quantity: number
+  period: string
+  reason: string
+  adjusted_at: string
+  adjusted_by_name: string | null
+}
+
 export interface FinanceOrder {
   id: string
   pi_id: string | null
