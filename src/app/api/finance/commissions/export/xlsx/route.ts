@@ -40,6 +40,12 @@ const COLUMNS = [
   '币种',
   '产品提点(%)',
   '产品提成',
+  '提成来源',
+  '主管',
+  '主管方式',
+  '主管比例(%)',
+  '主管分成',
+  '业务员实得',
   '运费实收金额',
   '运费成本(CNY)',
   '运费利润',
@@ -50,12 +56,12 @@ const COLUMNS = [
 ] as const
 
 const WIDTHS = [
-  18, 12, 12, 20, 14, 12, 10, 24, 14, 10, 32, 18, 10, 12, 14, 8, 10, 14, 14, 14, 14, 10, 14, 12,
-  10,
+  18, 12, 12, 20, 14, 12, 10, 24, 14, 10, 32, 18, 10, 12, 14, 8, 10, 14, 10, 10, 10, 10, 14, 14,
+  14, 14, 14, 10, 14, 12, 10,
 ]
 
 /** 订单级字段：同一订单多产品行时纵向合并，只写首行。 */
-const ORDER_LEVEL_COLUMNS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 16, 19, 20, 21, 22, 23]
+const ORDER_LEVEL_COLUMNS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 16, 25, 26, 27, 28, 29]
 
 function styleHeader(row: ExcelJS.Row) {
   row.height = 26
@@ -147,6 +153,12 @@ async function buildXlsx(filters: BusinessOrderCommissionFilters, scope: 'pendin
       isFirst ? row.currency : '',
       row.product_commission_rate,
       row.product_commission_amount,
+      row.product_commission_amount_source === 'batch' ? '整批分摊' : '提点规则',
+      isFirst ? row.supervisor_name ?? '' : '',
+      row.supervisor_mode ? (row.supervisor_mode === 'split' ? '从提成划出' : '额外计提') : '',
+      row.supervisor_mode ? row.supervisor_rate : '',
+      row.supervisor_mode ? row.supervisor_amount : '',
+      row.supervisor_mode ? row.salesperson_commission_amount : '',
       isFirst ? row.freight_received_amount : '',
       isFirst ? row.freight_cost : '',
       isFirst ? row.freight_profit : '',
@@ -156,10 +168,10 @@ async function buildXlsx(filters: BusinessOrderCommissionFilters, scope: 'pendin
       row.clearance_period ?? '',
     ])
     styleBody(excelRow)
-    for (const column of [14, 15, 18, 19, 20, 21, 23]) {
+    for (const column of [14, 15, 18, 23, 24, 25, 26, 27, 29]) {
       excelRow.getCell(column).numFmt = CURRENCY_FORMAT
     }
-    for (const column of [17, 22]) {
+    for (const column of [17, 22, 28]) {
       excelRow.getCell(column).numFmt = RATE_FORMAT
     }
     excelRow.getCell(7).numFmt = '0'

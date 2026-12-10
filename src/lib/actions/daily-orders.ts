@@ -1,6 +1,6 @@
 'use server'
 
-import { revalidatePath } from 'next/cache'
+import { revalidatePath, revalidateTag } from 'next/cache'
 import { hasCurrentPermission, requireApproved, requireFinanceAccess } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
 import {
@@ -86,6 +86,11 @@ function revalidateDailyOrders(id?: string) {
   if (id) revalidatePath(`/finance/daily-orders/${id}/edit`)
 }
 
+/** 店铺/分组选项有 120 秒缓存；保存后立即失效，避免设置页回显旧提成方式。 */
+function revalidateShopOptions() {
+  revalidateTag('daily-order-options')
+}
+
 export async function createDailyOrder(raw: unknown): Promise<DailyOrderActionResult> {
   await requireFinanceAccess()
   const parsed = dailyOrderSchema.safeParse(raw)
@@ -163,15 +168,17 @@ export async function saveDailyOrderShop(raw: unknown): Promise<ActionResult> {
   const parsed = dailyOrderShopSchema.safeParse(raw)
   if (!parsed.success) return { ok: false, error: firstError(parsed.error) }
   const supabase = await createClient()
-  const { error } = await supabase.rpc('save_finance_daily_order_shop', {
+  const { error } = await supabase.rpc('save_finance_daily_order_shop_with_mode', {
     p_shop_id: parsed.data.id ?? null,
     p_name: parsed.data.name,
     p_group_id: parsed.data.group_id ?? null,
     p_is_active: parsed.data.is_active,
     p_salesperson_ids: parsed.data.salesperson_ids,
     p_default_currency: parsed.data.default_currency,
+    p_commission_mode: parsed.data.commission_mode ?? null,
   })
   if (error) return { ok: false, error: mapError(error.message) }
+  revalidateShopOptions()
   revalidateDailyOrders()
   return { ok: true }
 }
@@ -181,11 +188,13 @@ export async function saveDailyOrderShopGroup(raw: unknown): Promise<ActionResul
   const parsed = dailyOrderShopGroupSchema.safeParse(raw)
   if (!parsed.success) return { ok: false, error: firstError(parsed.error) }
   const supabase = await createClient()
-  const { error } = await supabase.rpc('save_finance_daily_order_shop_group', {
+  const { error } = await supabase.rpc('save_finance_daily_order_shop_group_with_mode', {
     p_group_id: parsed.data.id ?? null,
     p_name: parsed.data.name,
+    p_commission_mode: parsed.data.commission_mode,
   })
   if (error) return { ok: false, error: mapError(error.message) }
+  revalidateShopOptions()
   revalidateDailyOrders()
   return { ok: true }
 }
@@ -197,6 +206,7 @@ export async function deleteDailyOrderShopGroup(id: string): Promise<ActionResul
   const supabase = await createClient()
   const { error } = await supabase.rpc('delete_finance_daily_order_shop_group', { p_group_id: parsed.data })
   if (error) return { ok: false, error: mapError(error.message) }
+  revalidateShopOptions()
   revalidateDailyOrders()
   return { ok: true }
 }

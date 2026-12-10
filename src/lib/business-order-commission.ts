@@ -98,6 +98,7 @@ export interface CommissionSummaryTotal {
  */
 export function summarizeCommissionByPeriod(
   rows: BusinessOrderCommissionRow[],
+  options?: { deductSupervisorShare?: boolean },
 ): CommissionSummaryTotal[] {
   const totals = new Map<string, CommissionSummaryTotal>()
   for (const row of rows) {
@@ -114,7 +115,11 @@ export function summarizeCommissionByPeriod(
     if (rate == null) {
       total.missingRateCount += 1
     } else {
-      total.productAmount += row.product_commission_amount * rate
+      const productAmount =
+        options?.deductSupervisorShare && row.supervisor_mode === 'split'
+          ? row.salesperson_commission_amount
+          : row.product_commission_amount
+      total.productAmount += productAmount * rate
       if (row.is_order_lead_row) {
         const freightProfit = row.freight_received_amount * rate - row.freight_cost
         total.freightAmount += Math.round(((freightProfit * row.freight_commission_rate) / 100) * 10000) / 10000

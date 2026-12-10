@@ -117,6 +117,7 @@ export default async function EditBusinessOrderPage({
       group_id: order.shop_group_id,
       is_active: false,
       default_currency: order.currency,
+      commission_mode: null,
       created_by: null,
       created_at: order.created_at,
       updated_at: order.updated_at,

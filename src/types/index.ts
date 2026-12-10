@@ -583,7 +583,14 @@ export type BusinessOrderCommissionRateSource =
   | 'custom_order_count'
   | 'shipping_category'
   | 'rule'
+  | 'batch_allocation'
   | 'none'
+
+/** 店铺分组的业务提成模式：按规则逐单计提，或整批输入总额后分摊。 */
+export type ShopGroupCommissionMode = 'rule' | 'batch'
+
+/** 主管分成方式：split=从业务员提成里划出；extra=公司额外计提。 */
+export type SupervisorCommissionMode = 'split' | 'extra'
 
 export type CommissionRuleLine = 'business' | 'operator'
 
@@ -631,7 +638,11 @@ export interface BusinessOrderCommissionRow {
   shipping_dates: string[]
   shop_name: string | null
   shop_group_name: string | null
+  /** 订单归属业务员 ID（主管分成按此匹配师徒对）。 */
+  salesperson_id: string | null
   salesperson_name: string
+  /** 该订单生效的业务提成模式：店铺单独设置优先，否则跟随店铺分组。 */
+  commission_mode: ShopGroupCommissionMode
   order_number: string
   external_order_number: string | null
   customer_name: string | null
@@ -663,8 +674,23 @@ export interface BusinessOrderCommissionRow {
   category_default_rate: number | null
   /** 仅定制发货分类按定制订单数匹配到的提点（百分数），未命中时为 null。 */
   custom_order_count_rate: number | null
-  /** 产品提成 = 产品实收金额 × 产品提点% ÷ 100。 */
+  /** 产品提成金额（原币）。整批分摊时等于该行分摊金额之和。 */
   product_commission_amount: number
+  /** 产品提成金额来源：按提点计算或整批分摊。 */
+  product_commission_amount_source: 'rate' | 'batch'
+  /** 整批分摊批次 ID；按提点计算时为 null。 */
+  commission_batch_id: string | null
+  /** 主管 ID/姓名；未配置师徒对时为 null。 */
+  supervisor_id: string | null
+  supervisor_name: string | null
+  /** 主管分成方式；未配置时为 null。 */
+  supervisor_mode: SupervisorCommissionMode | null
+  /** 主管分成比例（百分数）。 */
+  supervisor_rate: number
+  /** 主管分成金额（原币）。 */
+  supervisor_amount: number
+  /** 业务员实得（原币）：split 时已扣除主管分成，extra 时等于产品提成。 */
+  salesperson_commission_amount: number
   /** 运费实收金额（订单级）。 */
   freight_received_amount: number
   /** 运费成本（订单级，人工填）。 */
@@ -901,6 +927,8 @@ export interface DailyOrderShop {
   group_id: string | null
   is_active: boolean
   default_currency: CurrencyCode
+  /** 店铺级提成模式：null=跟随所属分组；rule/batch=该店铺单独指定。 */
+  commission_mode: ShopGroupCommissionMode | null
   created_by: string | null
   created_at: string
   updated_at: string
@@ -909,9 +937,60 @@ export interface DailyOrderShop {
 export interface DailyOrderShopGroup {
   id: string
   name: string
+  /** 业务提成模式：rule=按提成规则计提；batch=整批输入总额后按订单金额分摊。 */
+  commission_mode: ShopGroupCommissionMode
   created_by: string | null
   created_at: string
   updated_at: string
+}
+
+/** 主管分成配置：一个主管对一个下属业务员的提成分成。 */
+export interface SupervisorCommissionRate {
+  id: string
+  supervisor_id: string
+  salesperson_id: string
+  mode: SupervisorCommissionMode
+  /** 分成比例（百分数，0~100）。 */
+  rate: number
+  enabled: boolean
+  note: string | null
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
+
+/** 整批分摊批次（审计与撤销）。 */
+export interface CommissionAllocationBatch {
+  id: string
+  currency: CurrencyCode
+  /** 分摊基数：按订单产品实收或订单总额。 */
+  base: 'product_received' | 'order_total'
+  total_amount: number
+  order_count: number
+  item_count: number
+  note: string | null
+  status: 'active' | 'revoked'
+  created_by: string | null
+  created_by_name: string | null
+  created_at: string
+  revoked_at: string | null
+}
+
+/** 主管在「我的提成」看到的下属订单分成。 */
+export interface SupervisorCommissionShareRow {
+  item_id: string
+  order_id: string
+  order_number: string
+  order_date: string
+  salesperson_name: string
+  product_name: string
+  period: string
+  currency: string | null
+  commission_amount: number
+  supervisor_mode: SupervisorCommissionMode
+  supervisor_rate: number
+  supervisor_amount: number
+  status: CommissionClearanceStatus
 }
 
 export interface DailyOrderShopSalesperson {

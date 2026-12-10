@@ -36,12 +36,15 @@ export function DailyOrderShopManager({ shops, groups, salespeople }: Props) {
     const data = new FormData(form)
     startTransition(async () => {
       const groupId = data.get('group_id')
+      const commissionMode = data.get('commission_mode')
       const result = await saveDailyOrderShop({
         id: shop?.id,
         name: data.get('name'),
         group_id: typeof groupId === 'string' && groupId !== 'ungrouped' ? groupId : null,
         is_active: data.get('is_active') === 'on',
         default_currency: data.get('default_currency'),
+        commission_mode:
+          commissionMode === 'rule' || commissionMode === 'batch' ? commissionMode : null,
         salesperson_ids: data.getAll('salesperson_ids'),
       })
       if (!result.ok) {
@@ -59,7 +62,11 @@ export function DailyOrderShopManager({ shops, groups, salespeople }: Props) {
     const form = event.currentTarget
     const data = new FormData(form)
     startTransition(async () => {
-      const result = await saveDailyOrderShopGroup({ id: group?.id, name: data.get('name') })
+      const result = await saveDailyOrderShopGroup({
+        id: group?.id,
+        name: data.get('name'),
+        commission_mode: data.get('commission_mode') === 'batch' ? 'batch' : 'rule',
+      })
       if (!result.ok) {
         toast.error(result.error ?? '保存失败')
         return
@@ -85,7 +92,7 @@ export function DailyOrderShopManager({ shops, groups, salespeople }: Props) {
 
   const shopForm = (shop?: ShopRow) => (
     <form key={shop?.id ?? 'new'} className="space-y-4" onSubmit={(event) => submitShop(event, shop)}>
-      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,200px)_minmax(0,120px)_auto] md:items-end">
+      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,180px)_minmax(0,110px)_minmax(0,180px)_auto] md:items-end">
         <div className="space-y-2">
           <Label>店铺名称</Label>
           <Input name="name" defaultValue={shop?.name ?? ''} required maxLength={100} />
@@ -110,10 +117,24 @@ export function DailyOrderShopManager({ shops, groups, salespeople }: Props) {
             </SelectContent>
           </Select>
         </div>
+        <div className="space-y-2">
+          <Label>提成方式</Label>
+          <Select name="commission_mode" defaultValue={shop?.commission_mode ?? 'inherit'}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="inherit">跟随分组</SelectItem>
+              <SelectItem value="rule">按提成规则计提</SelectItem>
+              <SelectItem value="batch">整批分摊提成</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
         <label className="flex h-10 items-center gap-2 text-sm">
           <input name="is_active" type="checkbox" defaultChecked={shop?.is_active ?? true} />启用
         </label>
       </div>
+      <p className="-mt-2 text-xs text-muted-foreground">
+        提成方式默认跟随所属分组；单个店铺可单独改为按提成规则或整批分摊，店铺设置优先。
+      </p>
       <div className="space-y-2">
         <Label>分配业务员</Label>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -162,6 +183,13 @@ export function DailyOrderShopManager({ shops, groups, salespeople }: Props) {
         <CardContent className="space-y-4">
           <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(event) => submitGroup(event)}>
             <Input name="name" placeholder="输入新分组名称" required maxLength={100} />
+            <Select name="commission_mode" defaultValue="rule">
+              <SelectTrigger className="sm:w-[180px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="rule">按提成规则计提</SelectItem>
+                <SelectItem value="batch">整批分摊提成</SelectItem>
+              </SelectContent>
+            </Select>
             <Button type="submit" disabled={pending}>新增分组</Button>
           </form>
           {groups.length > 0 && (
@@ -169,13 +197,22 @@ export function DailyOrderShopManager({ shops, groups, salespeople }: Props) {
               {groups.map((group) => (
                 <form key={group.id} className="flex gap-2 rounded-md border p-2" onSubmit={(event) => submitGroup(event, group)}>
                   <Input name="name" defaultValue={group.name} required maxLength={100} aria-label={`${group.name} 分组名称`} />
+                  <Select name="commission_mode" defaultValue={group.commission_mode ?? 'rule'}>
+                    <SelectTrigger className="w-[170px]"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="rule">按提成规则计提</SelectItem>
+                      <SelectItem value="batch">整批分摊提成</SelectItem>
+                    </SelectContent>
+                  </Select>
                   <Button type="submit" variant="outline" disabled={pending}>保存</Button>
                   <Button type="button" variant="destructive" disabled={pending} onClick={() => deleteGroup(group)}>删除</Button>
                 </form>
               ))}
             </div>
           )}
-          <p className="text-xs text-muted-foreground">删除分组不会删除店铺，原分组内店铺会自动移至“未分组”。</p>
+          <p className="text-xs text-muted-foreground">
+            删除分组不会删除店铺，原分组内店铺会自动移至“未分组”。分组提成方式是默认值，分组内单个店铺可在下方单独覆盖。
+          </p>
         </CardContent>
       </Card>
 

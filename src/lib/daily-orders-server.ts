@@ -111,7 +111,7 @@ export async function fetchDailyOrderOptions(supabase: SupabaseClient) {
       }
     },
     ['daily-order-options', privileged ? 'privileged' : profile.id],
-    { revalidate: DAILY_ORDER_OPTIONS_TTL_SECONDS },
+    { revalidate: DAILY_ORDER_OPTIONS_TTL_SECONDS, tags: ['daily-order-options'] },
   )()
 }
 

@@ -9,6 +9,9 @@ import type {
   CustomerCommissionTag,
   CustomerCustomOrderCommissionRate,
   DailyOrderShippingCategory,
+  ShopGroupCommissionMode,
+  SupervisorCommissionMode,
+  SupervisorCommissionShareRow,
 } from '@/types'
 import { matchCommissionRule, type CommissionRuleContext } from '@/lib/commission-rules'
 import {
@@ -43,6 +46,8 @@ const COMMISSION_ORDER_SELECT = `*, business_order_items(*), salesperson:profile
 interface ItemCommissionRow {
   business_order_item_id: string
   commission_rate: number
+  commission_amount: number | null
+  commission_batch_id: string | null
 }
 
 interface OrderCommissionRow {
@@ -284,11 +289,21 @@ async function fetchItemCommissionsFor(supabase: SupabaseClient, itemIds: string
   for (const chunk of chunkIds(itemIds)) {
     const { data, error } = await supabase
       .from('finance_business_order_item_commissions')
-      .select('business_order_item_id, commission_rate')
+      .select('business_order_item_id, commission_rate, commission_amount, commission_batch_id')
       .in('business_order_item_id', chunk)
     if (error) throw new Error(`产品提点覆盖读取失败：${error.message}`)
-    for (const row of (data ?? []) as Array<{ business_order_item_id: string; commission_rate: number | string }>) {
-      rows.push({ business_order_item_id: row.business_order_item_id, commission_rate: Number(row.commission_rate) })
+    for (const row of (data ?? []) as Array<{
+      business_order_item_id: string
+      commission_rate: number | string
+      commission_amount: number | string | null
+      commission_batch_id: string | null
+    }>) {
+      rows.push({
+        business_order_item_id: row.business_order_item_id,
+        commission_rate: Number(row.commission_rate),
+        commission_amount: row.commission_amount == null ? null : Number(row.commission_amount),
+        commission_batch_id: row.commission_batch_id,
+      })
     }
   }
   return rows
@@ -326,6 +341,12 @@ interface ClearanceRow {
   business_order_item_id: string
   status: import('@/types').CommissionClearanceStatus
   period: string
+  commission_amount_snapshot: number | null
+  supervisor_id: string | null
+  supervisor_mode: import('@/types').SupervisorCommissionMode | null
+  supervisor_rate: number | null
+  supervisor_amount: number | null
+  salesperson_amount: number | null
 }
 
 /** 只取当前筛选命中明细行的结清记录；历史全表不再整表翻页进内存。 */
@@ -337,18 +358,33 @@ async function fetchCommissionClearancesFor(
   for (const chunk of chunkIds(itemIds)) {
     const { data, error } = await supabase
       .from('finance_business_order_item_commission_clearances')
-      .select('business_order_item_id, status, period')
+      .select(
+        'business_order_item_id, status, period, commission_amount_snapshot, supervisor_id, supervisor_mode, supervisor_rate, supervisor_amount, salesperson_amount',
+      )
       .in('business_order_item_id', chunk)
     if (error) throw new Error(`提成结清记录读取失败：${error.message}`)
     for (const row of (data ?? []) as Array<{
       business_order_item_id: string
       status: import('@/types').CommissionClearanceStatus
       period: string
+      commission_amount_snapshot: number | string | null
+      supervisor_id: string | null
+      supervisor_mode: import('@/types').SupervisorCommissionMode | null
+      supervisor_rate: number | string | null
+      supervisor_amount: number | string | null
+      salesperson_amount: number | string | null
     }>) {
       rows.push({
         business_order_item_id: row.business_order_item_id,
         status: row.status,
         period: row.period.slice(0, 7),
+        commission_amount_snapshot:
+          row.commission_amount_snapshot == null ? null : Number(row.commission_amount_snapshot),
+        supervisor_id: row.supervisor_id,
+        supervisor_mode: row.supervisor_mode,
+        supervisor_rate: row.supervisor_rate == null ? null : Number(row.supervisor_rate),
+        supervisor_amount: row.supervisor_amount == null ? null : Number(row.supervisor_amount),
+        salesperson_amount: row.salesperson_amount == null ? null : Number(row.salesperson_amount),
       })
     }
   }
@@ -452,6 +488,14 @@ function legacyRuleSource(
   return source ? LEGACY_RULE_SOURCES[source] : 'rule'
 }
 
+interface SupervisorCommissionConfig {
+  supervisor_id: string
+  salesperson_id: string
+  supervisor_name: string
+  mode: import('@/types').SupervisorCommissionMode
+  rate: number
+}
+
 interface CommissionBuildContext {
   /** 业务线提成规则，已按 priority 升序；旧设置入口通过 legacy_source 同步。 */
   businessRules: CommissionRule[]
@@ -461,12 +505,21 @@ interface CommissionBuildContext {
   customOrderRates: CustomerCustomOrderCommissionRate[]
   defaultFreightCommissionRate: number
   itemRateMap: Map<string, number>
+  /** 整批分摊写入的产品行金额（人民币）；有值时优先于提点。 */
+  itemAmountMap: Map<string, number>
+  itemBatchMap: Map<string, string>
   orderFreightMap: Map<string, OrderCommissionRow>
   tagMap: Map<string, CustomerCommissionTag>
   clearanceMap: Map<string, ClearanceRow>
   financialLabelMap: Map<string, ProductFinancialLabelRow>
   customOrderCounts: Map<string, number>
   customerTagColors: Map<string, string | null>
+  /** 业务员 → 主管分成配置（一个业务员至多一个主管）。 */
+  supervisorBySalesperson: Map<string, SupervisorCommissionConfig>
+  /** 店铺分组 → 提成模式（分组默认值）；未配置时按 rule 处理。 */
+  shopGroupModes: Map<string, import('@/types').ShopGroupCommissionMode>
+  /** 店铺 → 店铺级提成模式覆盖；null/未配置时跟随分组。 */
+  shopModes: Map<string, import('@/types').ShopGroupCommissionMode>
 }
 
 type MergedCommissionItems = ReturnType<typeof filterMergedItemsByCategoryCompletion>
@@ -499,8 +552,22 @@ async function loadCommissionContext(
         .filter((id): id is string => typeof id === 'string' && id.length > 0),
     ),
   ]
+  const shopGroupIds = [
+    ...new Set(
+      orders
+        .map((order) => order.shop_group_id)
+        .filter((id): id is string => typeof id === 'string' && id.length > 0),
+    ),
+  ]
+  const shopIds = [
+    ...new Set(
+      orders
+        .map((order) => order.shop_id)
+        .filter((id): id is string => typeof id === 'string' && id.length > 0),
+    ),
+  ]
 
-  const [businessRules, orderContext, categoryRates, customerTags, customOrderRates, defaultFreightCommissionRate, itemCommissions, orderCommissions, clearances, financialLabels, customOrderCounts, customerTagColors] =
+  const [businessRules, orderContext, categoryRates, customerTags, customOrderRates, defaultFreightCommissionRate, itemCommissions, orderCommissions, clearances, financialLabels, customOrderCounts, customerTagColors, supervisorRates, shopGroupModes, shopModes] =
     await Promise.all([
       fetchCommissionRules(supabase, 'business'),
       fetchCommissionOrderContext(supabase, orderIds),
@@ -514,6 +581,9 @@ async function loadCommissionContext(
       fetchProductFinancialLabelsFor(supabase, productIds),
       fetchCustomOrderCounts(supabase, customerIds),
       fetchCustomerTagColors(supabase, orderIds),
+      fetchSupervisorCommissionConfigs(supabase),
+      fetchShopGroupCommissionModes(supabase, shopGroupIds),
+      fetchShopCommissionModes(supabase, shopIds),
     ])
 
   return {
@@ -524,13 +594,97 @@ async function loadCommissionContext(
     customOrderRates,
     defaultFreightCommissionRate,
     itemRateMap: new Map(itemCommissions.map((row) => [row.business_order_item_id, row.commission_rate])),
+    itemAmountMap: new Map(
+      itemCommissions
+        .filter((row) => row.commission_amount != null)
+        .map((row) => [row.business_order_item_id, row.commission_amount as number]),
+    ),
+    itemBatchMap: new Map(
+      itemCommissions
+        .filter((row) => row.commission_batch_id != null)
+        .map((row) => [row.business_order_item_id, row.commission_batch_id as string]),
+    ),
     orderFreightMap: new Map(orderCommissions.map((row) => [row.business_order_id, row])),
     tagMap: new Map(customerTags.map((tag) => [tag.tag_color.toLowerCase(), tag])),
     clearanceMap: new Map(clearances.map((row) => [row.business_order_item_id, row])),
     financialLabelMap: new Map(financialLabels.map((row) => [row.product_id, row])),
     customOrderCounts,
     customerTagColors,
+    supervisorBySalesperson: new Map(supervisorRates.map((row) => [row.salesperson_id, row])),
+    shopGroupModes,
+    shopModes,
   }
+}
+
+/** 主管分成配置：只取启用中的师徒对；一个业务员只保留一条（按更新时间取最新）。 */
+async function fetchSupervisorCommissionConfigs(
+  supabase: SupabaseClient,
+): Promise<SupervisorCommissionConfig[]> {
+  const { data, error } = await supabase
+    .from('finance_supervisor_commission_rates')
+    .select(
+      'supervisor_id, salesperson_id, mode, rate, supervisor:profiles!supervisor_id(chinese_name, full_name, email)',
+    )
+    .eq('enabled', true)
+    .order('updated_at', { ascending: false })
+  if (error) throw new Error(`主管分成配置读取失败：${error.message}`)
+
+  const configs = new Map<string, SupervisorCommissionConfig>()
+  for (const row of (data ?? []) as unknown as Array<{
+    supervisor_id: string
+    salesperson_id: string
+    mode: SupervisorCommissionMode
+    rate: number | string
+    supervisor: Pick<import('@/types').Profile, 'chinese_name' | 'full_name' | 'email'> | null
+  }>) {
+    if (configs.has(row.salesperson_id)) continue
+    configs.set(row.salesperson_id, {
+      supervisor_id: row.supervisor_id,
+      salesperson_id: row.salesperson_id,
+      supervisor_name: displayProfileName(row.supervisor),
+      mode: row.mode,
+      rate: Number(row.rate),
+    })
+  }
+  return [...configs.values()]
+}
+
+/** 店铺分组提成模式；未配置或未分组时按 rule。 */
+async function fetchShopGroupCommissionModes(
+  supabase: SupabaseClient,
+  groupIds: string[],
+): Promise<Map<string, ShopGroupCommissionMode>> {
+  const modes = new Map<string, ShopGroupCommissionMode>()
+  if (groupIds.length === 0) return modes
+  const { data, error } = await supabase
+    .from('finance_daily_order_shop_groups')
+    .select('id, commission_mode')
+    .in('id', groupIds)
+  if (error) throw new Error(`店铺分组提成模式读取失败：${error.message}`)
+  for (const row of (data ?? []) as Array<{ id: string; commission_mode: ShopGroupCommissionMode | null }>) {
+    modes.set(row.id, row.commission_mode === 'batch' ? 'batch' : 'rule')
+  }
+  return modes
+}
+
+/** 店铺级提成模式覆盖；未设置时由调用方回退到所属分组。 */
+async function fetchShopCommissionModes(
+  supabase: SupabaseClient,
+  shopIds: string[],
+): Promise<Map<string, ShopGroupCommissionMode>> {
+  const modes = new Map<string, ShopGroupCommissionMode>()
+  if (shopIds.length === 0) return modes
+  const { data, error } = await supabase
+    .from('finance_daily_order_shops')
+    .select('id, commission_mode')
+    .in('id', shopIds)
+  if (error) throw new Error(`店铺提成模式读取失败：${error.message}`)
+  for (const row of (data ?? []) as Array<{ id: string; commission_mode: ShopGroupCommissionMode | null }>) {
+    if (row.commission_mode === 'rule' || row.commission_mode === 'batch') {
+      modes.set(row.id, row.commission_mode)
+    }
+  }
+  return modes
 }
 
 /** 订单 → 提成明细行；行内金额口径与提成页/汇总页展示完全一致。 */
@@ -543,12 +697,17 @@ function buildCommissionRows(
     orderContext,
     defaultFreightCommissionRate,
     itemRateMap,
+    itemAmountMap,
+    itemBatchMap,
     orderFreightMap,
     tagMap,
     clearanceMap,
     financialLabelMap,
     customOrderCounts,
     customerTagColors,
+    supervisorBySalesperson,
+    shopGroupModes,
+    shopModes,
   } = ctx
   const builtRows: BusinessOrderCommissionRow[] = []
 
@@ -579,6 +738,15 @@ function buildCommissionRows(
     const customOrderCount = order.customer_id ? customOrderCounts.get(order.customer_id) ?? 0 : 0
     const orderWindow = orderContext.get(order.id)
     const orderRowSpan = mergedItems.length
+    // 1688 等整批分摊不参与提点规则：店铺单独设置优先，否则跟随店铺分组；未分摊时提成为 0。
+    const groupCommissionMode =
+      (order.shop_group_id ? shopGroupModes.get(order.shop_group_id) : null) ?? 'rule'
+    const shopCommissionMode = order.shop_id ? shopModes.get(order.shop_id) ?? null : null
+    const commissionMode = shopCommissionMode ?? groupCommissionMode
+    const batchMode = commissionMode === 'batch'
+    const salespersonId = order.salesperson_id ?? null
+    const supervisorConfig = salespersonId ? supervisorBySalesperson.get(salespersonId) ?? null : null
+    const supervisorName = supervisorConfig?.supervisor_name ?? null
 
     mergedItems.forEach((item, index) => {
       const category = item.daily_shipping_category
@@ -600,21 +768,27 @@ function buildCommissionRows(
         orderIndex: orderWindow?.orderIndex ?? null,
         tenureMonths: orderWindow?.tenureMonths ?? null,
       }
-      const matchedRule = commissionCalculable
-        ? matchCommissionRule(businessRules, ruleContext)
-        : null
-      const productCommissionRateSource: BusinessOrderCommissionRateSource =
-        overriddenRate !== undefined
+      const matchedRule =
+        commissionCalculable && !batchMode
+          ? matchCommissionRule(businessRules, ruleContext)
+          : null
+      const itemAmounts = item.item_ids.map((id) => itemAmountMap.get(id))
+      const batchId =
+        item.item_ids.map((id) => itemBatchMap.get(id)).find((id): id is string => Boolean(id)) ?? null
+      const hasBatchAmount = itemAmounts.some((amount) => amount != null)
+      const productCommissionRateSource: BusinessOrderCommissionRateSource = hasBatchAmount
+        ? 'batch_allocation'
+        : overriddenRate !== undefined && !batchMode
           ? 'override'
           : matchedRule
             ? legacyRuleSource(matchedRule.rule.legacy_source)
             : 'none'
-      const effectiveRate = commissionCalculable
-        ? overriddenRate ?? matchedRule?.rate ?? 0
-        : 0
+      const effectiveRate = batchMode
+        ? 0
+        : commissionCalculable
+          ? overriddenRate ?? matchedRule?.rate ?? 0
+          : 0
       const productReceived = Number(item.product_received_amount)
-      const productCommission = round4((productReceived * effectiveRate) / 100)
-      const representativeItemId = item.item_ids[0] ?? order.id
 
       // 合并行中任一明细行有结清记录即视为该合并行已结清；多行状态冲突时取 confirmed > pending > rejected。
       const itemClearances = item.item_ids
@@ -630,6 +804,42 @@ function buildCommissionRows(
         return priority[current.status] > priority[acc.status] ? current : acc
       }, undefined)
 
+      // 结清记录里的金额快照优先，保证已提交/已结清的历史不被后续规则或分摊调整改写。
+      const snapshotAmounts = item.item_ids
+        .map((id) => clearanceMap.get(id)?.commission_amount_snapshot)
+        .filter((amount): amount is number => amount != null)
+      const productCommission =
+        snapshotAmounts.length === item.item_ids.length && snapshotAmounts.length > 0
+          ? round4(snapshotAmounts.reduce((sum, amount) => sum + amount, 0))
+          : hasBatchAmount
+            ? round4(itemAmounts.reduce<number>((sum, amount) => sum + (amount ?? 0), 0))
+            : round4((productReceived * effectiveRate) / 100)
+
+      // 主管分成：结清快照优先；已提交/已结清但没有主管快照的记录保持无主管，
+      // 避免事后新增师徒对把旧订单追认为主管分成。未结清时才按当前配置预览。
+      const activeClearance =
+        clearance && (clearance.status === 'pending' || clearance.status === 'confirmed')
+          ? clearance
+          : null
+      const supervisorSnapshot = itemClearances.find((entry) => entry.supervisor_id !== null)
+      const configSupervisor = activeClearance ? null : supervisorConfig
+      const supervisorId = supervisorSnapshot?.supervisor_id ?? configSupervisor?.supervisor_id ?? null
+      const supervisorMode = supervisorSnapshot?.supervisor_mode ?? configSupervisor?.mode ?? null
+      const supervisorRate = supervisorSnapshot?.supervisor_rate ?? configSupervisor?.rate ?? 0
+      const snapshotSupervisorAmounts = item.item_ids
+        .map((id) => clearanceMap.get(id)?.supervisor_amount)
+        .filter((amount): amount is number => amount != null)
+      const supervisorAmount = supervisorMode
+        ? snapshotSupervisorAmounts.length === item.item_ids.length
+          ? round4(snapshotSupervisorAmounts.reduce((sum, amount) => sum + amount, 0))
+          : round4((productCommission * supervisorRate) / 100)
+        : 0
+      const salespersonCommissionAmount =
+        supervisorMode === 'split'
+          ? round4(productCommission - supervisorAmount)
+          : productCommission
+      const representativeItemId = item.item_ids[0] ?? order.id
+
       builtRows.push({
         order_id: order.id,
         item_id: representativeItemId,
@@ -638,7 +848,9 @@ function buildCommissionRows(
         shipping_dates: shippingDates,
         shop_name: order.shop_name_snapshot,
         shop_group_name: order.shop_group_name_snapshot,
+        salesperson_id: salespersonId,
         salesperson_name: salespersonName,
+        commission_mode: commissionMode,
         order_number: order.order_number,
         external_order_number: order.external_order_number,
         customer_name: commissionCalculable ? customerNameFromSnapshot(order.customer_snapshot) : null,
@@ -666,6 +878,18 @@ function buildCommissionRows(
         custom_order_count_rate:
           matchedRule?.rule.legacy_source === 'custom_tier' ? matchedRule.rate : null,
         product_commission_amount: productCommission,
+        product_commission_amount_source: hasBatchAmount ? 'batch' : 'rate',
+        commission_batch_id: batchId,
+        supervisor_id: supervisorId,
+        supervisor_name: supervisorId
+          ? supervisorConfig?.supervisor_id === supervisorId
+            ? supervisorName
+            : '主管'
+          : null,
+        supervisor_mode: supervisorMode,
+        supervisor_rate: supervisorRate,
+        supervisor_amount: supervisorAmount,
+        salesperson_commission_amount: salespersonCommissionAmount,
         freight_received_amount: freightReceived,
         freight_cost: freightCost,
         freight_profit: freightProfit,
@@ -683,6 +907,109 @@ function buildCommissionRows(
   return builtRows
 }
 
+/**
+ * 按给定订单构建提成行（提成规则、整批分摊、主管分成同一口径）。
+ * 用于提交结清时快照产品提成与主管分成，避免页面与服务器各算一套。
+ */
+export async function buildCommissionRowsForOrders(
+  supabase: SupabaseClient,
+  orders: BusinessDailyLedgerOrder[],
+): Promise<BusinessOrderCommissionRow[]> {
+  const eligibleOrders = orders
+    .map((order) => ({ order, items: filterMergedItemsByCategoryCompletion(order) }))
+    .filter((entry) => !entry.order.voided_at && entry.items.length > 0)
+  if (eligibleOrders.length === 0) return []
+  const ctx = await loadCommissionContext(
+    supabase,
+    eligibleOrders.map(({ order }) => order),
+  )
+  return buildCommissionRows(eligibleOrders, ctx)
+}
+
+/** 按指定产品明细行反查提成行；整批分摊只作用于已勾选的显式行。 */
+export async function fetchCommissionRowsForItemIds(
+  supabase: SupabaseClient,
+  itemIds: string[],
+): Promise<BusinessOrderCommissionRow[]> {
+  if (itemIds.length === 0) return []
+  const wantedItems = new Set(itemIds)
+  const orderIds = new Set<string>()
+  for (const chunk of chunkIds(itemIds)) {
+    const { data, error } = await supabase
+      .from('business_order_items')
+      .select('id, order_id')
+      .in('id', chunk)
+    if (error) throw new Error(`订单明细行读取失败：${error.message}`)
+    for (const row of (data ?? []) as Array<{ id: string; order_id: string }>) {
+      if (wantedItems.has(row.id)) orderIds.add(row.order_id)
+    }
+  }
+  if (orderIds.size === 0) return []
+
+  const orders: BusinessDailyLedgerOrder[] = []
+  for (const chunk of chunkIds([...orderIds])) {
+    const { data, error } = await supabase
+      .from('business_orders')
+      .select(COMMISSION_ORDER_SELECT)
+      .in('id', chunk)
+      .is('voided_at', null)
+    if (error) throw new Error(`提成订单读取失败：${error.message}`)
+    orders.push(...((data ?? []) as unknown as BusinessDailyLedgerOrder[]))
+  }
+
+  const rows = await buildCommissionRowsForOrders(supabase, orders)
+  return rows.filter((row) => row.item_ids.some((id) => wantedItems.has(id)))
+}
+
+/** 提成整批分摊批次列表（财务设置/撤销入口）。 */
+export async function fetchCommissionBatches(
+  supabase: SupabaseClient,
+  limit = 20,
+): Promise<Array<{
+  id: string
+  currency: string
+  base: 'product_received' | 'order_total'
+  total_amount: number
+  order_count: number
+  item_count: number
+  note: string | null
+  status: 'active' | 'revoked'
+  created_at: string
+  creator_name: string
+}>> {
+  const { data, error } = await supabase
+    .from('finance_commission_batches')
+    .select(
+      'id, currency, base, total_amount, order_count, item_count, note, status, created_at, creator:profiles!created_by(chinese_name, full_name, email)',
+    )
+    .order('created_at', { ascending: false })
+    .limit(limit)
+  if (error) throw new Error(`整批分摊记录读取失败：${error.message}`)
+  return ((data ?? []) as unknown as Array<{
+    id: string
+    currency: string
+    base: 'product_received' | 'order_total'
+    total_amount: number | string
+    order_count: number | string
+    item_count: number | string
+    note: string | null
+    status: 'active' | 'revoked'
+    created_at: string
+    creator: Pick<import('@/types').Profile, 'chinese_name' | 'full_name' | 'email'> | null
+  }>).map((row) => ({
+    id: row.id,
+    currency: row.currency,
+    base: row.base,
+    total_amount: Number(row.total_amount),
+    order_count: Number(row.order_count),
+    item_count: Number(row.item_count),
+    note: row.note,
+    status: row.status,
+    created_at: row.created_at,
+    creator_name: displayProfileName(row.creator),
+  }))
+}
+
 export async function fetchBusinessOrderCommissions(
   supabase: SupabaseClient,
   filters: BusinessOrderCommissionFilters,
@@ -690,6 +1017,8 @@ export async function fetchBusinessOrderCommissions(
   pageSize = COMMISSION_PAGE_SIZE,
   scope: 'pending' | 'settled' = 'pending',
   includeSummary = false,
+  /** 「我的提成」按业务员实得汇总（split 模式扣除主管分成）。 */
+  summaryNetOfSupervisor = false,
 ): Promise<{
   rows: BusinessOrderCommissionRow[]
   /** 仅在 includeSummary 时返回：全量已结清行的服务端汇总，不再把明细行整体下发给浏览器。 */
@@ -734,7 +1063,9 @@ export async function fetchBusinessOrderCommissions(
 
   return {
     rows: includeSummary ? builtRows.slice(offset, offset + pageSize) : builtRows,
-    summary: includeSummary ? summarizeCommissionByPeriod(builtRows) : undefined,
+    summary: includeSummary
+      ? summarizeCommissionByPeriod(builtRows, { deductSupervisorShare: summaryNetOfSupervisor })
+      : undefined,
     totalCount: scopedOrders.length,
     commissionRules: ctx.businessRules,
     categoryRates: ctx.categoryRates,
@@ -776,7 +1107,9 @@ export async function fetchConfirmedCommissionBySalesperson(
   const period = `${month}-01`
   const { data: clearances, error: clearanceError } = await supabase
     .from('finance_business_order_item_commission_clearances')
-    .select('business_order_item_id')
+    .select(
+      'business_order_item_id, supervisor_id, supervisor_mode, supervisor_amount',
+    )
     .eq('status', 'confirmed')
     .eq('period', period)
   if (clearanceError) {
@@ -789,10 +1122,10 @@ export async function fetchConfirmedCommissionBySalesperson(
   for (const chunk of chunkIds(itemIds)) {
     const { data, error } = await supabase
       .from('business_order_items')
-      .select('order_id')
+      .select('id, order_id')
       .in('id', chunk)
     if (error) throw new Error(`提成订单明细读取失败：${error.message}`)
-    for (const row of (data ?? []) as Array<{ order_id: string }>) {
+    for (const row of (data ?? []) as Array<{ id: string; order_id: string }>) {
       orderIds.add(row.order_id)
     }
   }
@@ -816,7 +1149,7 @@ export async function fetchConfirmedCommissionBySalesperson(
   const rows = buildCommissionRows(eligibleOrders, ctx)
 
   const salespersonByOrderId = new Map(
-    orders.map((order) => [order.id, order.salesperson?.id ?? null]),
+    orders.map((order) => [order.id, order.salesperson_id ?? order.salesperson?.id ?? null]),
   )
   const totals = new Map<string, number>()
   for (const row of rows) {
@@ -824,15 +1157,115 @@ export async function fetchConfirmedCommissionBySalesperson(
     const rate = row.currency === 'USD' ? row.settlement_exchange_rate_to_cny : 1
     if (rate == null) continue
     const salespersonId = salespersonByOrderId.get(row.order_id)
-    if (!salespersonId) continue
-    let amount = row.product_commission_amount * rate
-    if (row.is_order_lead_row) {
-      amount += round4((row.freight_received_amount * rate - row.freight_cost) * row.freight_commission_rate / 100)
+    if (salespersonId) {
+      // split 用业务员实得快照扣掉主管分成；extra 业务员保持全额提成。
+      const baseAmount =
+        row.supervisor_mode === 'split'
+          ? row.salesperson_commission_amount
+          : row.product_commission_amount
+      let amount = baseAmount * rate
+      if (row.is_order_lead_row) {
+        amount += round4((row.freight_received_amount * rate - row.freight_cost) * row.freight_commission_rate / 100)
+      }
+      totals.set(salespersonId, (totals.get(salespersonId) ?? 0) + amount)
     }
-    totals.set(salespersonId, (totals.get(salespersonId) ?? 0) + amount)
+    // 主管分成跟随订单币种折算人民币；两种模式主管都增加。
+    if (row.supervisor_id && row.supervisor_amount > 0) {
+      totals.set(
+        row.supervisor_id,
+        (totals.get(row.supervisor_id) ?? 0) + row.supervisor_amount * rate,
+      )
+    }
   }
   // 与结清提成总览同口径：明细先裸加总，最后按人一次四舍五入，避免逐行累加漂移
   return new Map([...totals].map(([id, total]) => [id, round4(total)]))
+}
+
+/**
+ * 主管在「我的提成」查看下属订单分成：直接读结清快照，待确认的记录也展示以便预告。
+ * 走 security definer RPC，以 supervisor_id 快照鉴权，不依赖组织架构与订单 RLS，
+ * 删除师徒配置后历史分成仍可见。
+ */
+export async function fetchSupervisorCommissionShares(
+  supabase: SupabaseClient,
+): Promise<SupervisorCommissionShareRow[]> {
+  const { data, error } = await supabase.rpc('list_my_supervisor_commission_shares')
+  if (error) throw new Error(`主管分成读取失败：${error.message}`)
+
+  return ((data ?? []) as Array<{
+    business_order_item_id: string
+    period: string
+    status: import('@/types').CommissionClearanceStatus
+    supervisor_mode: SupervisorCommissionMode
+    supervisor_rate: number | string
+    supervisor_amount: number | string
+    commission_amount_snapshot: number | string | null
+    product_name: string
+    order_id: string
+    order_number: string
+    order_date: string
+    currency: string | null
+    salesperson_name: string
+  }>).map((row) => ({
+    item_id: row.business_order_item_id,
+    order_id: row.order_id,
+    order_number: row.order_number,
+    order_date: row.order_date,
+    salesperson_name: row.salesperson_name,
+    product_name: row.product_name,
+    period: row.period.slice(0, 7),
+    currency: row.currency,
+    commission_amount: Number(row.commission_amount_snapshot ?? 0),
+    supervisor_mode: row.supervisor_mode,
+    supervisor_rate: Number(row.supervisor_rate),
+    supervisor_amount: Number(row.supervisor_amount),
+    status: row.status,
+  }))
+}
+
+/** 主管分成配置（财务设置页）。 */
+export async function fetchSupervisorCommissionRates(
+  supabase: SupabaseClient,
+): Promise<Array<{
+  id: string
+  supervisor_id: string
+  salesperson_id: string
+  mode: SupervisorCommissionMode
+  rate: number
+  enabled: boolean
+  note: string | null
+  supervisor_name: string
+  salesperson_name: string
+}>> {
+  const { data, error } = await supabase
+    .from('finance_supervisor_commission_rates')
+    .select(
+      'id, supervisor_id, salesperson_id, mode, rate, enabled, note, supervisor:profiles!supervisor_id(chinese_name, full_name, email), salesperson:profiles!salesperson_id(chinese_name, full_name, email)',
+    )
+    .order('created_at', { ascending: true })
+  if (error) throw new Error(`主管分成配置读取失败：${error.message}`)
+
+  return ((data ?? []) as unknown as Array<{
+    id: string
+    supervisor_id: string
+    salesperson_id: string
+    mode: SupervisorCommissionMode
+    rate: number | string
+    enabled: boolean
+    note: string | null
+    supervisor: Pick<import('@/types').Profile, 'chinese_name' | 'full_name' | 'email'> | null
+    salesperson: Pick<import('@/types').Profile, 'chinese_name' | 'full_name' | 'email'> | null
+  }>).map((row) => ({
+    id: row.id,
+    supervisor_id: row.supervisor_id,
+    salesperson_id: row.salesperson_id,
+    mode: row.mode,
+    rate: Number(row.rate),
+    enabled: row.enabled,
+    note: row.note,
+    supervisor_name: displayProfileName(row.supervisor),
+    salesperson_name: displayProfileName(row.salesperson),
+  }))
 }
 
 const ATTENTION_TTL_MS = 30_000

@@ -81,12 +81,16 @@ export const dailyOrderShopSchema = z.object({
   group_id: z.string().uuid().nullable().optional(),
   is_active: z.boolean(),
   default_currency: z.enum(dailyOrderCurrencies),
+  // null=跟随分组；rule=按提成规则；batch=整批分摊。店铺设置优先于分组。
+  commission_mode: z.enum(['rule', 'batch']).nullable().optional(),
   salesperson_ids: z.array(z.string().uuid()).max(200),
 })
 
 export const dailyOrderShopGroupSchema = z.object({
   id: z.string().uuid().optional(),
   name: z.string().trim().min(1, '请输入分组名称').max(100),
+  // rule=按提成规则逐单计提；batch=整批输入总提成后按订单金额分摊。
+  commission_mode: z.enum(['rule', 'batch']),
 })
 
 export const paymentAccountSchema = z.object({

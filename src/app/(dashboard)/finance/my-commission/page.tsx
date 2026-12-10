@@ -2,8 +2,12 @@ import { redirect } from 'next/navigation'
 import { CommissionManager } from '@/components/finance/commission-manager'
 import { CommissionSummary } from '@/components/finance/commission-summary'
 import { OperatorCommissionManager } from '@/components/finance/operator-commission-manager'
+import { SupervisorCommissionShares } from '@/components/finance/supervisor-commission-shares'
 import { requireApproved } from '@/lib/auth'
-import { fetchBusinessOrderCommissions } from '@/lib/business-order-commissions-server'
+import {
+  fetchBusinessOrderCommissions,
+  fetchSupervisorCommissionShares,
+} from '@/lib/business-order-commissions-server'
 import { parseBusinessOrderCommissionFilters } from '@/lib/business-order-commission'
 import { fetchDailyOrderOptions } from '@/lib/daily-orders-server'
 import {
@@ -105,18 +109,27 @@ export default async function MyCommissionPage({
   const parsedFilters = parseBusinessOrderCommissionFilters(search)
   const filters = { ...parsedFilters, salespeople: [profile.id] }
   const supabase = await createClient()
-  const [options, commissions] = await Promise.all([
+  const [options, commissions, supervisorShares] = await Promise.all([
     fetchDailyOrderOptions(supabase),
-    fetchBusinessOrderCommissions(supabase, filters, filters.page, undefined, 'settled', true),
+    // 业务员实得口径：split 模式扣除主管分成后再汇总。
+    fetchBusinessOrderCommissions(supabase, filters, filters.page, undefined, 'settled', true, true),
+    profile.role === 'supervisor'
+      ? fetchSupervisorCommissionShares(supabase)
+      : Promise.resolve([]),
   ])
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold">我的提成</h1>
-        <p className="text-sm text-muted-foreground">查看本人已确认结清的历史订单及按结清归属月汇总的提成。</p>
+        <p className="text-sm text-muted-foreground">
+          查看本人已确认结清的历史订单及按结清归属月汇总的提成。
+          {profile.role === 'supervisor' && ' 下属订单的主管分成在下方单独汇总，工资表会自动合并。'}
+        </p>
       </div>
 
       <CommissionSummary totals={commissions.summary ?? []} showSalesperson={false} />
+
+      {supervisorShares.length > 0 && <SupervisorCommissionShares rows={supervisorShares} />}
 
       <CommissionManager
         rows={commissions.rows}

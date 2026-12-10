@@ -10,6 +10,8 @@ import {
   mergeBusinessDailyItems,
   type BusinessDailyLedgerOrder,
 } from '@/lib/business-daily-orders'
+import { buildCommissionRowsForOrders } from '@/lib/business-order-commissions-server'
+import { allocateProportional } from '@/lib/commission-allocation'
 import type { ActionResult } from './products'
 
 // 校验 schema 为本文件私有（原 @/schemas/business-order-commission 只有一个消费者，已并入）。
@@ -277,6 +279,19 @@ export async function saveBusinessOrderItemCommission(input: {
   if (lock.error) return { ok: false, error: lock.error }
   if (lock.locked.size > 0) {
     return { ok: false, error: '该产品行已提交或已结清，如需调整提点请先撤销结清' }
+  }
+
+  // 整批分摊金额优先于提点；清空提点会删除整行覆盖，导致分摊金额一起丢失，必须先从整批里撤销。
+  for (const chunk of chunkIds(itemIds)) {
+    const { data, error } = await supabase
+      .from('finance_business_order_item_commissions')
+      .select('business_order_item_id, commission_batch_id')
+      .in('business_order_item_id', chunk)
+      .not('commission_batch_id', 'is', null)
+    if (error) return { ok: false, error: error.message }
+    if ((data ?? []).length > 0) {
+      return { ok: false, error: '该产品行已参与整批分摊，请先在「整批分摊提成」里撤销后再调整提点' }
+    }
   }
 
   if (parsed.data.rate === null) {
@@ -776,7 +791,7 @@ export async function submitBusinessOrderCommissionClearance(input: {
     const { data, error } = await supabase
       .from('business_orders')
       .select(
-        'id, currency, status, voided_at, salesperson_id, customer_id, business_order_items(*), business_order_shipments(*, business_order_shipment_items(*)), business_order_returns(*, business_order_return_items(*)), business_order_payment_allocations(order_item_id, allocation_target, amount, voided_at, transfer:business_customer_transfers(voided_at))',
+        'id, currency, status, voided_at, salesperson_id, customer_id, shop_id, shop_group_id, shop_name_snapshot, shop_group_name_snapshot, business_order_items(*), business_order_shipments(*, business_order_shipment_items(*)), business_order_returns(*, business_order_return_items(*)), business_order_payment_allocations(order_item_id, allocation_target, amount, voided_at, transfer:business_customer_transfers(voided_at))',
       )
       .in('id', chunk)
     if (error) return { ok: false, error: error.message }
@@ -845,19 +860,65 @@ export async function submitBusinessOrderCommissionClearance(input: {
     return { ok: false, error: '部分订单明细未匹配到产品行' }
   }
 
+  // 提交时快照产品提成与主管分成：金额按合并行的产品提成均分到明细行，
+  // 主管分成再按比例均分，保证各行快照之和与页面展示一致。
+  const commissionRows = await buildCommissionRowsForOrders(
+    supabase,
+    orders as unknown as BusinessDailyLedgerOrder[],
+  )
+  const itemCommissionMap = new Map<string, number>()
+  const itemSupervisorMap = new Map<string, number>()
+  const itemSupervisorMeta = new Map<
+    string,
+    { supervisorId: string | null; mode: 'split' | 'extra' | null; rate: number | null }
+  >()
+  for (const row of commissionRows) {
+    const weights = row.item_ids.map(() => 1)
+    const commissions = allocateProportional(row.product_commission_amount, weights)
+    const supervisorAmounts = row.supervisor_mode
+      ? allocateProportional(row.supervisor_amount, weights)
+      : weights.map(() => 0)
+    row.item_ids.forEach((id, index) => {
+      itemCommissionMap.set(id, commissions[index])
+      itemSupervisorMap.set(id, supervisorAmounts[index])
+      itemSupervisorMeta.set(id, {
+        supervisorId: row.supervisor_id,
+        mode: row.supervisor_mode,
+        rate: row.supervisor_rate,
+      })
+    })
+  }
+
   const periodDate = clearancePeriodToDate(parsed.data.period)
   const now = new Date().toISOString()
-  const rows = itemIds.map((id) => ({
-    business_order_item_id: id,
-    period: periodDate,
-    status: (direct ? 'confirmed' : 'pending') as 'confirmed' | 'pending',
-    submitted_by: profile.id,
-    submitted_at: now,
-    confirmed_by: direct ? profile.id : null,
-    confirmed_at: direct ? now : null,
-    rejected_reason: null,
-    rejected_read_at: null,
-  }))
+  const rows = itemIds.map((id) => {
+    const commissionAmount = itemCommissionMap.get(id) ?? null
+    const supervisor = itemSupervisorMeta.get(id)
+    const supervisorAmount = itemSupervisorMap.get(id) ?? 0
+    const salespersonAmount =
+      commissionAmount == null
+        ? null
+        : supervisor?.mode === 'split'
+          ? Math.round((commissionAmount - supervisorAmount) * 10000) / 10000
+          : commissionAmount
+    return {
+      business_order_item_id: id,
+      period: periodDate,
+      status: (direct ? 'confirmed' : 'pending') as 'confirmed' | 'pending',
+      submitted_by: profile.id,
+      submitted_at: now,
+      confirmed_by: direct ? profile.id : null,
+      confirmed_at: direct ? now : null,
+      rejected_reason: null,
+      rejected_read_at: null,
+      commission_amount_snapshot: commissionAmount,
+      supervisor_id: supervisor?.supervisorId ?? null,
+      supervisor_mode: supervisor?.mode ?? null,
+      supervisor_rate: supervisor?.rate ?? null,
+      supervisor_amount: supervisor?.mode ? supervisorAmount : null,
+      salesperson_amount: salespersonAmount,
+    }
+  })
 
   const { error } = await supabase
     .from('finance_business_order_item_commission_clearances')

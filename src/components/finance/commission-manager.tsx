@@ -15,7 +15,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { CommissionBatchDialog } from '@/components/finance/commission-batch-dialog'
 import { CommissionRuleSettings } from '@/components/finance/commission-rule-settings'
+import { SupervisorCommissionDialog } from '@/components/finance/supervisor-commission-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DateRangePicker } from '@/components/shared/date-range-picker'
@@ -298,6 +300,18 @@ function RateEditor({ row, readOnly }: { row: BusinessOrderCommissionRow; readOn
 
   if (!row.commission_calculable) {
     return <span className="text-sm text-muted-foreground">待补客户</span>
+  }
+
+  if (row.commission_mode === 'batch') {
+    const allocated = row.product_commission_amount_source === 'batch'
+    return (
+      <div className="leading-tight">
+        <div className="text-sm font-semibold">{allocated ? '整批分摊' : '待分摊'}</div>
+        <div className="text-[11px] text-muted-foreground">
+          {allocated ? '按整批总额分摊，金额优先于提点' : '该店铺按整批分摊计提，不使用提成规则'}
+        </div>
+      </div>
+    )
   }
 
   if (readOnly) {
@@ -1586,6 +1600,7 @@ export function CommissionManager({
           已收齐且已发货的产品行自动进入本页；未关联客户的订单仅供补充客户信息，不能计算或结清提成。
           产品提成 = 产品实收金额 × 产品提点%；运费利润 = 运费实收 − 运费成本；运费提成 = 运费利润 × 运费提点%。
           产品提点优先级：手动逐行 &gt; 提成规则（按规则顺序，命中第一条即采用）。旧设置中的客户标记 / 定制单数 / 发货分类会自动同步为规则。
+          「整批分摊」的店铺分组不使用提点规则，由「整批分摊提成」输入总额后按订单金额分摊；主管分成按师徒对配置，提交结清时按快照锁定。
         </p>
         <div className="flex flex-wrap gap-2">
           {!readOnly && canManageCategoryRates && (
@@ -1594,6 +1609,12 @@ export function CommissionManager({
               rules={commissionRules}
               tagOptions={customerTags.map((tag) => ({ color: tag.tag_color, label: tag.label }))}
             />
+          )}
+          {!readOnly && canManageCategoryRates && (
+            <>
+              <CommissionBatchDialog filters={filters} selectedItemIds={[...selectedItemIds]} />
+              <SupervisorCommissionDialog />
+            </>
           )}
           {!readOnly && isAdmin && <CustomerTagsDialog customerTags={customerTags} />}
           {!readOnly && canManageCategoryRates && <CustomOrderCountRatesDialog rates={customOrderRates} />}
@@ -1972,7 +1993,14 @@ export function CommissionManager({
                       />
                     </TableCell>
                     <TableCell className="bg-sky-50 font-semibold text-sky-950 tabular-nums">
-                      {formatCommissionMoney(row.product_commission_amount, row, currentExchangeRate)}
+                      <div>{formatCommissionMoney(row.product_commission_amount, row, currentExchangeRate)}</div>
+                      {row.supervisor_mode && row.supervisor_amount > 0 && (
+                        <div className="mt-0.5 text-[11px] font-normal text-muted-foreground">
+                          {row.supervisor_mode === 'split'
+                            ? `主管 ${row.supervisor_name ?? '—'} 分成 ${formatCommissionMoney(row.supervisor_amount, row, currentExchangeRate)}，业务实得 ${formatCommissionMoney(row.salesperson_commission_amount, row, currentExchangeRate)}`
+                            : `主管 ${row.supervisor_name ?? '—'} 额外 ${formatCommissionMoney(row.supervisor_amount, row, currentExchangeRate)}`}
+                        </div>
+                      )}
                     </TableCell>
 
                     {isFirstRow && (
