@@ -48,9 +48,9 @@ export function CommissionSummary({
   showSupervisorShares?: boolean
 }) {
   const groups = useMemo(() => groupTotalsByYearMonth(totals), [totals])
-  // 年度默认展开、月份默认收起：先看年度与月度汇总，需要时再展开到收益人。
+  // 年度和月份默认展开，进入页面即可看到每个收益人的明细；需要时再逐级收起。
   const [collapsedYears, setCollapsedYears] = useState<Set<string>>(() => new Set())
-  const [expandedPeriods, setExpandedPeriods] = useState<Set<string>>(() => new Set())
+  const [collapsedPeriods, setCollapsedPeriods] = useState<Set<string>>(() => new Set())
   const allPeriods = groups.flatMap((group) => group.months.map((month) => month.period))
 
   const amountTotal = (amounts: SummaryAmounts) =>
@@ -82,7 +82,7 @@ export function CommissionSummary({
               size="sm"
               onClick={() => {
                 setCollapsedYears(new Set())
-                setExpandedPeriods(new Set(allPeriods))
+                setCollapsedPeriods(new Set())
               }}
             >
               展开全部明细
@@ -93,7 +93,7 @@ export function CommissionSummary({
               size="sm"
               onClick={() => {
                 setCollapsedYears(new Set(groups.map((group) => group.year)))
-                setExpandedPeriods(new Set())
+                setCollapsedPeriods(new Set(allPeriods))
               }}
             >
               收起全部
@@ -160,7 +160,7 @@ export function CommissionSummary({
                       group.months.map((month) => {
                         const monthAmounts = sumRows(month.rows)
                         const monthExpanded =
-                          showSalesperson && expandedPeriods.has(month.period)
+                          showSalesperson && !collapsedPeriods.has(month.period)
                         return (
                           <Fragment key={month.period}>
                             <tr className="border-b bg-muted/20 font-medium">
@@ -171,7 +171,7 @@ export function CommissionSummary({
                                     className="inline-flex items-center gap-1.5 text-left"
                                     aria-expanded={monthExpanded}
                                     onClick={() =>
-                                      toggleKey(setExpandedPeriods, expandedPeriods, month.period)
+                                      toggleKey(setCollapsedPeriods, collapsedPeriods, month.period)
                                     }
                                   >
                                     {monthExpanded ? (

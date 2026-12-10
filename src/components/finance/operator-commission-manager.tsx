@@ -702,9 +702,9 @@ export function OperatorCommissionManager({
   const [assignmentTarget, setAssignmentTarget] = useState<OperatorCommissionRow | null>(null)
   const [assignmentRows, setAssignmentRows] = useState<RuleDraft[]>([])
   const [exportingMode, setExportingMode] = useState<OperatorCommissionExportMode | null>(null)
-  // 已结清总览：年度默认展开、月份默认收起，展开后看到运营人明细。
+  // 已结清总览：年度、月份默认展开，进入页面即可看到运营人明细，需要时再收起。
   const [collapsedSummaryYears, setCollapsedSummaryYears] = useState<Set<string>>(() => new Set())
-  const [expandedSummaryPeriods, setExpandedSummaryPeriods] = useState<Set<string>>(() => new Set())
+  const [collapsedSummaryPeriods, setCollapsedSummaryPeriods] = useState<Set<string>>(() => new Set())
   const summaryGroups = useMemo(() => groupTotalsByYearMonth(summary ?? []), [summary])
   const summarizeSummaryRows = (rows: OperatorCommissionSummaryTotal[]) =>
     rows.reduce(
@@ -1157,9 +1157,7 @@ export function OperatorCommissionManager({
                   size="sm"
                   onClick={() => {
                     setCollapsedSummaryYears(new Set())
-                    setExpandedSummaryPeriods(
-                      new Set(summaryGroups.flatMap((group) => group.months.map((month) => month.period))),
-                    )
+                    setCollapsedSummaryPeriods(new Set())
                   }}
                 >
                   展开全部明细
@@ -1170,7 +1168,9 @@ export function OperatorCommissionManager({
                   size="sm"
                   onClick={() => {
                     setCollapsedSummaryYears(new Set(summaryGroups.map((group) => group.year)))
-                    setExpandedSummaryPeriods(new Set())
+                    setCollapsedSummaryPeriods(
+                      new Set(summaryGroups.flatMap((group) => group.months.map((month) => month.period))),
+                    )
                   }}
                 >
                   收起全部
@@ -1234,7 +1234,7 @@ export function OperatorCommissionManager({
                           group.months.map((month) => {
                             const monthAmounts = summarizeSummaryRows(month.rows)
                             const monthExpanded =
-                              actorRole !== 'operations' && expandedSummaryPeriods.has(month.period)
+                              actorRole !== 'operations' && !collapsedSummaryPeriods.has(month.period)
                             return (
                               <Fragment key={month.period}>
                                 <tr className="border-b bg-muted/20 font-medium">
@@ -1245,7 +1245,7 @@ export function OperatorCommissionManager({
                                         className="inline-flex items-center gap-1.5 text-left"
                                         aria-expanded={monthExpanded}
                                         onClick={() =>
-                                          setExpandedSummaryPeriods((current) => {
+                                          setCollapsedSummaryPeriods((current) => {
                                             const next = new Set(current)
                                             if (next.has(month.period)) next.delete(month.period)
                                             else next.add(month.period)
