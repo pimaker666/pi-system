@@ -1,6 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { DailyOrderFilters } from '@/schemas/daily-order'
-import type { BusinessDailyLedgerOrder } from '@/lib/business-daily-orders'
+import {
+  filterBusinessOrdersByShippingDateRange,
+  type BusinessDailyLedgerOrder,
+} from '@/lib/business-daily-orders'
 import type { CurrencyCode } from '@/types'
 import { applyBusinessOrderItemDisplay } from '@/lib/business-order-financials'
 import { fetchProductFinancialLabelsCached } from '@/lib/business-order-financials-server'
@@ -303,9 +306,11 @@ export async function fetchBusinessDailyLedgerSummary(
   page: number,
   pageSize: number,
 ): Promise<BusinessDailyLedgerPageSummary> {
-  const { data, error } = await supabase.rpc('get_business_daily_order_ledger', {
+  const { data, error } = await supabase.rpc('get_business_daily_order_ledger_v2', {
     p_date_from: filters.dateFrom ?? null,
     p_date_to: filters.dateTo ?? null,
+    p_shipping_from: filters.shippingDateFrom ?? null,
+    p_shipping_to: filters.shippingDateTo ?? null,
     p_shops: filters.shops,
     p_shop_groups: filters.shopGroups,
     p_salespeople: filters.salespeople,
@@ -497,15 +502,21 @@ export async function fetchBusinessDailyLedgerWithStatusSets(
     )
     const fresh = page.orders.filter((order) => !seenOrderIds.has(order.id))
     for (const order of fresh) seenOrderIds.add(order.id)
+    // 发货日期是订单表头与发货批次的并集，PostgREST 无法表达跨表 OR，这里在内存里后过滤。
+    const matched = filterBusinessOrdersByShippingDateRange(
+      fresh,
+      filters.shippingDateFrom,
+      filters.shippingDateTo,
+    )
 
-    if (fresh.length > 0) {
+    if (matched.length > 0) {
       const [withOutstanding, settledItemIds, confirmedCommissionItemIds] = await Promise.all([
-        attachOutstandingAmounts(supabase, fresh),
+        attachOutstandingAmounts(supabase, matched),
         needSettled
-          ? fetchSettledItemIdsForOrders(supabase, fresh)
+          ? fetchSettledItemIdsForOrders(supabase, matched)
           : Promise.resolve<string[]>([]),
         needCleared
-          ? fetchConfirmedCommissionItemIdsForOrders(supabase, fresh)
+          ? fetchConfirmedCommissionItemIdsForOrders(supabase, matched)
           : Promise.resolve<string[]>([]),
       ])
       for (const id of settledItemIds) settledItemIdsAll.add(id)

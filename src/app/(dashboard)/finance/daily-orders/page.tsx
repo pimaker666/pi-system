@@ -391,13 +391,21 @@ export default async function DailyOrdersPage({
             label="下单日期"
             className="md:col-span-2 xl:col-span-3"
           />
+          <DateRangePicker
+            from={filters.shippingDateFrom}
+            to={filters.shippingDateTo}
+            nameFrom="shippingDateFrom"
+            nameTo="shippingDateTo"
+            label="发货日期"
+            className="md:col-span-2 xl:col-span-3"
+          />
           <FormMultiSelect
             name="shops"
             label="店铺"
             allLabel="全部店铺"
             options={options.shops.map((shop) => ({ value: shop.id, label: shop.name }))}
             defaultSelected={filters.shops}
-            triggerClassName={selectClassName + ' xl:col-span-2'}
+            triggerClassName={selectClassName + ' xl:col-span-3'}
             panelClassName="w-64"
           />
           <FormMultiSelect
@@ -409,7 +417,7 @@ export default async function DailyOrdersPage({
               label: displayProfileName(person),
             }))}
             defaultSelected={filters.salespeople}
-            triggerClassName={selectClassName + ' xl:col-span-2'}
+            triggerClassName={selectClassName + ' xl:col-span-3'}
             panelClassName="w-56"
           />
           <FormMultiSelect
@@ -418,10 +426,10 @@ export default async function DailyOrdersPage({
             allLabel="全部结算状态"
             options={settlementOptions}
             defaultSelected={filters.settlementStatuses}
-            triggerClassName={selectClassName + ' xl:col-span-2'}
+            triggerClassName={selectClassName + ' xl:col-span-3'}
             emptyValue="all"
           />
-          <div className="flex flex-wrap gap-2 md:col-span-4 xl:col-span-3">
+          <div className="flex flex-wrap gap-2 md:col-span-4 xl:col-span-6">
             <Button type="submit">应用筛选</Button>
             <Button asChild type="button" variant="outline">
               <Link href="/finance/daily-orders">重置</Link>

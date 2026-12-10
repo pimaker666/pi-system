@@ -59,6 +59,9 @@ export const dailyOrderFilterSchema = z.object({
   q: z.string().trim().max(200).optional().default(''),
   dateFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   dateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  /** 发货日期：任一有效发货批次或订单登记的发货日期落在区间内即命中。 */
+  shippingDateFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  shippingDateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   shops: z.array(z.string().uuid()).default([]),
   shopGroups: z.array(z.string().uuid()).default([]),
   salespeople: z.array(z.string().uuid()).default([]),

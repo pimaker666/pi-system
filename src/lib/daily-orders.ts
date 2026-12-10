@@ -101,6 +101,8 @@ export function parseDailyOrderFilters(raw: Record<string, string | string[] | u
     q: scalar('q') || undefined,
     dateFrom: scalar('dateFrom') || undefined,
     dateTo: scalar('dateTo') || undefined,
+    shippingDateFrom: scalar('shippingDateFrom') || undefined,
+    shippingDateTo: scalar('shippingDateTo') || undefined,
     shops: values('shops', 'shop'),
     shopGroups: values('shopGroups', 'shopGroup'),
     salespeople: values('salespeople', 'salesperson'),
