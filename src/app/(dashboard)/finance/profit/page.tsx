@@ -1,5 +1,3 @@
-import { Download } from 'lucide-react'
-import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import {
@@ -571,28 +569,11 @@ export default async function FinanceProfitPage({
         />
       )}
 
-      <section className="overflow-hidden rounded-xl border bg-card">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3">
-          <div>
-            <h2 className="text-sm font-medium">双结清订单明细</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {profitRangeLabel(range.year, range.monthCodes)} · 点击数字表头可切换升序/降序
-            </p>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="text-xs text-muted-foreground">共 {rows.length} 单</span>
-            {rows.length > 0 && (
-              <Button asChild type="button" variant="outline" size="sm">
-                <a href={exportHref}>
-                  <Download className="mr-1.5 h-4 w-4" />
-                  导出 Excel
-                </a>
-              </Button>
-            )}
-          </div>
-        </div>
-        <ProfitRowsTable rows={rows} />
-      </section>
+      <ProfitRowsTable
+        rows={rows}
+        rangeLabel={profitRangeLabel(range.year, range.monthCodes)}
+        exportHref={exportHref}
+      />
     </div>
   )
 }

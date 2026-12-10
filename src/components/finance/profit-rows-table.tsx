@@ -1,8 +1,9 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, Download } from 'lucide-react'
 
+import { Button } from '@/components/ui/button'
 import {
   Table,
   TableBody,
@@ -74,13 +75,26 @@ function SortableHead({
   )
 }
 
-export function ProfitRowsTable({ rows }: { rows: BusinessOrderProfitRow[] }) {
+export function ProfitRowsTable({
+  rows,
+  rangeLabel,
+  exportHref,
+}: {
+  rows: BusinessOrderProfitRow[]
+  rangeLabel: string
+  exportHref: string
+}) {
   const [sort, setSort] = useState<ProfitSortState | null>(null)
 
   const sortedRows = useMemo(
     () => (sort ? sortProfitRows(rows, sort.key, sort.direction) : rows),
     [rows, sort],
   )
+
+  // 导出链接带上当前排序，服务端按同一顺序写 Excel；未排序时保持原顺序。
+  const sortedExportHref = sort
+    ? `${exportHref}${exportHref.includes('?') ? '&' : '?'}sort=${sort.key}&direction=${sort.direction}`
+    : exportHref
 
   const toggleSort = (key: ProfitSortKey) =>
     setSort((current) =>
@@ -90,62 +104,83 @@ export function ProfitRowsTable({ rows }: { rows: BusinessOrderProfitRow[] }) {
     )
 
   return (
-    <Table className="min-w-[1280px]" containerClassName="max-h-[560px]">
-      <TableHeader>
-        <TableRow>
-          <TableHead className="sticky top-0 z-20 bg-background shadow-sm">归属月</TableHead>
-          <TableHead className="sticky top-0 z-20 bg-background shadow-sm">订单号</TableHead>
-          <TableHead className="sticky top-0 z-20 bg-background shadow-sm">店铺</TableHead>
-          <TableHead className="sticky top-0 z-20 bg-background shadow-sm">业务员</TableHead>
-          <SortableHead label="实收" sortKey="received_amount" sort={sort} onSort={toggleSort} />
-          <SortableHead label="产品成本" sortKey="product_cost" sort={sort} onSort={toggleSort} />
-          <SortableHead label="运费成本" sortKey="freight_cost" sort={sort} onSort={toggleSort} />
-          <SortableHead
-            label="产品提成"
-            sortKey="product_commission_amount"
-            sort={sort}
-            onSort={toggleSort}
-          />
-          <SortableHead
-            label="运费提成"
-            sortKey="freight_commission_amount"
-            sort={sort}
-            onSort={toggleSort}
-          />
-          <SortableHead label="手续费" sortKey="fee_amount" sort={sort} onSort={toggleSort} />
-          <SortableHead label="利润" sortKey="profit_amount" sort={sort} onSort={toggleSort} />
-          <SortableHead label="利润率" sortKey="profit_rate" sort={sort} onSort={toggleSort} />
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {sortedRows.map((row) => (
-          <TableRow key={row.order_id}>
-            <TableCell>{row.profit_period}</TableCell>
-            <TableCell className="font-medium">{row.external_order_number || row.order_number}</TableCell>
-            <TableCell>{row.shop_name || '—'}</TableCell>
-            <TableCell>{row.salesperson_name || '—'}</TableCell>
-            <TableCell className="text-right tabular-nums">{money(row.received_amount)}</TableCell>
-            <TableCell className="text-right tabular-nums">{money(row.product_cost)}</TableCell>
-            <TableCell className="text-right tabular-nums">{money(row.freight_cost)}</TableCell>
-            <TableCell className="text-right tabular-nums">{money(row.product_commission_amount)}</TableCell>
-            <TableCell className="text-right tabular-nums">{money(row.freight_commission_amount)}</TableCell>
-            <TableCell className="text-right tabular-nums">{money(row.fee_amount)}</TableCell>
-            <TableCell className="text-right font-medium tabular-nums text-emerald-600">
-              {money(row.profit_amount)}
-            </TableCell>
-            <TableCell className="text-right tabular-nums text-muted-foreground">
-              {percentText(profitRatePercent(row))}
-            </TableCell>
-          </TableRow>
-        ))}
-        {rows.length === 0 && (
+    <section className="overflow-hidden rounded-xl border bg-card">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3">
+        <div>
+          <h2 className="text-sm font-medium">双结清订单明细</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {rangeLabel} · 点击数字表头可切换升序/降序
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="text-xs text-muted-foreground">共 {rows.length} 单</span>
+          {rows.length > 0 && (
+            <Button asChild type="button" variant="outline" size="sm">
+              <a href={sortedExportHref}>
+                <Download className="mr-1.5 h-4 w-4" />
+                导出 Excel
+              </a>
+            </Button>
+          )}
+        </div>
+      </div>
+      <Table className="min-w-[1280px]" containerClassName="max-h-[560px]">
+        <TableHeader>
           <TableRow>
-            <TableCell colSpan={12} className="py-12 text-center text-muted-foreground">
-              所选范围暂无双结清订单
-            </TableCell>
+            <TableHead className="sticky top-0 z-20 bg-background shadow-sm">归属月</TableHead>
+            <TableHead className="sticky top-0 z-20 bg-background shadow-sm">订单号</TableHead>
+            <TableHead className="sticky top-0 z-20 bg-background shadow-sm">店铺</TableHead>
+            <TableHead className="sticky top-0 z-20 bg-background shadow-sm">业务员</TableHead>
+            <SortableHead label="实收" sortKey="received_amount" sort={sort} onSort={toggleSort} />
+            <SortableHead label="产品成本" sortKey="product_cost" sort={sort} onSort={toggleSort} />
+            <SortableHead label="运费成本" sortKey="freight_cost" sort={sort} onSort={toggleSort} />
+            <SortableHead
+              label="产品提成"
+              sortKey="product_commission_amount"
+              sort={sort}
+              onSort={toggleSort}
+            />
+            <SortableHead
+              label="运费提成"
+              sortKey="freight_commission_amount"
+              sort={sort}
+              onSort={toggleSort}
+            />
+            <SortableHead label="手续费" sortKey="fee_amount" sort={sort} onSort={toggleSort} />
+            <SortableHead label="利润" sortKey="profit_amount" sort={sort} onSort={toggleSort} />
+            <SortableHead label="利润率" sortKey="profit_rate" sort={sort} onSort={toggleSort} />
           </TableRow>
-        )}
-      </TableBody>
-    </Table>
+        </TableHeader>
+        <TableBody>
+          {sortedRows.map((row) => (
+            <TableRow key={row.order_id}>
+              <TableCell>{row.profit_period}</TableCell>
+              <TableCell className="font-medium">{row.external_order_number || row.order_number}</TableCell>
+              <TableCell>{row.shop_name || '—'}</TableCell>
+              <TableCell>{row.salesperson_name || '—'}</TableCell>
+              <TableCell className="text-right tabular-nums">{money(row.received_amount)}</TableCell>
+              <TableCell className="text-right tabular-nums">{money(row.product_cost)}</TableCell>
+              <TableCell className="text-right tabular-nums">{money(row.freight_cost)}</TableCell>
+              <TableCell className="text-right tabular-nums">{money(row.product_commission_amount)}</TableCell>
+              <TableCell className="text-right tabular-nums">{money(row.freight_commission_amount)}</TableCell>
+              <TableCell className="text-right tabular-nums">{money(row.fee_amount)}</TableCell>
+              <TableCell className="text-right font-medium tabular-nums text-emerald-600">
+                {money(row.profit_amount)}
+              </TableCell>
+              <TableCell className="text-right tabular-nums text-muted-foreground">
+                {percentText(profitRatePercent(row))}
+              </TableCell>
+            </TableRow>
+          ))}
+          {rows.length === 0 && (
+            <TableRow>
+              <TableCell colSpan={12} className="py-12 text-center text-muted-foreground">
+                所选范围暂无双结清订单
+              </TableCell>
+            </TableRow>
+          )}
+        </TableBody>
+      </Table>
+    </section>
   )
 }

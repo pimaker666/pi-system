@@ -213,15 +213,18 @@ export function profitYearOptions(
   return [...years].sort((a, b) => b.localeCompare(a))
 }
 
-export type ProfitSortKey =
-  | 'received_amount'
-  | 'product_cost'
-  | 'freight_cost'
-  | 'product_commission_amount'
-  | 'freight_commission_amount'
-  | 'fee_amount'
-  | 'profit_amount'
-  | 'profit_rate'
+export const PROFIT_SORT_KEYS = [
+  'received_amount',
+  'product_cost',
+  'freight_cost',
+  'product_commission_amount',
+  'freight_commission_amount',
+  'fee_amount',
+  'profit_amount',
+  'profit_rate',
+] as const
+
+export type ProfitSortKey = (typeof PROFIT_SORT_KEYS)[number]
 
 export type ProfitSortDirection = 'asc' | 'desc'
 

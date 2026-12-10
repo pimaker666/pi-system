@@ -2,7 +2,13 @@ import ExcelJS from 'exceljs'
 import { NextResponse } from 'next/server'
 import { getFinancePageAccess } from '@/lib/auth'
 import { getBusinessOrderProfitRowsForRange } from '@/lib/actions/business-order-profit'
-import { parseProfitRange } from '@/lib/profit-range'
+import {
+  parseProfitRange,
+  PROFIT_SORT_KEYS,
+  sortProfitRows,
+  type ProfitSortDirection,
+  type ProfitSortKey,
+} from '@/lib/profit-range'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -82,6 +88,14 @@ export async function GET(request: Request) {
       )
     }
 
+    // 与页面明细表保持一致：导出沿用当前列排序；未指定时保持后端原始顺序。
+    const sortParam = params.get('sort')
+    const sortKey = PROFIT_SORT_KEYS.find((key) => key === sortParam) as
+      | ProfitSortKey
+      | undefined
+    const sortDirection: ProfitSortDirection = params.get('direction') === 'asc' ? 'asc' : 'desc'
+    const sortedRows = sortKey ? sortProfitRows(rows, sortKey, sortDirection) : rows
+
     const workbook = new ExcelJS.Workbook()
     workbook.creator = 'PI System'
     const sheet = workbook.addWorksheet('利润核算明细', { views: [{ state: 'frozen', ySplit: 1 }] })
@@ -96,7 +110,7 @@ export async function GET(request: Request) {
     let totalFee = 0
     let totalProfit = 0
 
-    for (const row of rows) {
+    for (const row of sortedRows) {
       const profitRate = row.received_amount > 0 ? row.profit_amount / row.received_amount : 0
       totalReceived += row.received_amount
       totalProductCost += row.product_cost
@@ -127,7 +141,7 @@ export async function GET(request: Request) {
       excelRow.getCell(12).numFmt = PERCENT_FORMAT
     }
 
-    if (rows.length > 0) {
+    if (sortedRows.length > 0) {
       const totalRow = sheet.addRow([
         '合计',
         '',
@@ -151,7 +165,10 @@ export async function GET(request: Request) {
         totalRow.getCell(column).numFmt = MONEY_FORMAT
       }
       totalRow.getCell(12).numFmt = PERCENT_FORMAT
-      sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1 + rows.length, column: COLUMNS.length } }
+      sheet.autoFilter = {
+        from: { row: 1, column: 1 },
+        to: { row: 1 + sortedRows.length, column: COLUMNS.length },
+      }
     }
 
     const buffer = await workbook.xlsx.writeBuffer()
