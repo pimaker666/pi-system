@@ -1,0 +1,156 @@
+import ExcelJS from 'exceljs'
+import { NextResponse } from 'next/server'
+import { getFinancePageAccess } from '@/lib/auth'
+import { getBusinessOrderProfitRows } from '@/lib/actions/business-order-profit'
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
+/** 单次最多导出的订单数，避免一次生成过大的工作簿。 */
+const EXPORT_ORDER_LIMIT = 5000
+
+const MONEY_FORMAT = '#,##0.00'
+const PERCENT_FORMAT = '0.00%'
+
+const COLUMNS = [
+  '归属月',
+  '订单号',
+  '店铺',
+  '业务员',
+  '实收',
+  '产品成本',
+  '运费成本',
+  '产品提成',
+  '运费提成',
+  '手续费',
+  '利润',
+  '利润率',
+] as const
+
+const WIDTHS = [10, 24, 20, 14, 14, 14, 14, 14, 14, 12, 14, 10]
+
+function styleHeader(row: ExcelJS.Row) {
+  row.height = 26
+  row.eachCell((cell) => {
+    cell.font = { bold: true, color: { argb: 'FFFFFFFF' } }
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1D4ED8' } }
+    cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true }
+  })
+}
+
+function styleBody(row: ExcelJS.Row) {
+  row.alignment = { vertical: 'middle' }
+  row.eachCell((cell) => {
+    cell.border = { bottom: { style: 'thin', color: { argb: 'FFE5E7EB' } } }
+  })
+}
+
+export async function GET(request: Request) {
+  const access = await getFinancePageAccess()
+  if (!access.profit) {
+    return NextResponse.json({ error: '当前账号没有利润核算导出权限' }, { status: 403 })
+  }
+
+  const period = new URL(request.url).searchParams.get('period') ?? ''
+  if (!/^\d{4}-\d{2}$/.test(period)) {
+    return NextResponse.json({ error: '月份格式应为 YYYY-MM' }, { status: 400 })
+  }
+
+  try {
+    const rows = await getBusinessOrderProfitRows({ period })
+    if (rows.length > EXPORT_ORDER_LIMIT) {
+      return NextResponse.json(
+        { error: `该月共有 ${rows.length} 单，单次最多导出 ${EXPORT_ORDER_LIMIT} 单，请缩小范围` },
+        { status: 413 },
+      )
+    }
+
+    const workbook = new ExcelJS.Workbook()
+    workbook.creator = 'PI System'
+    const sheet = workbook.addWorksheet('利润核算明细', { views: [{ state: 'frozen', ySplit: 1 }] })
+    sheet.columns = WIDTHS.map((width) => ({ width }))
+    styleHeader(sheet.addRow([...COLUMNS]))
+
+    let totalReceived = 0
+    let totalProductCost = 0
+    let totalFreightCost = 0
+    let totalProductCommission = 0
+    let totalFreightCommission = 0
+    let totalFee = 0
+    let totalProfit = 0
+
+    for (const row of rows) {
+      const profitRate = row.received_amount > 0 ? row.profit_amount / row.received_amount : 0
+      totalReceived += row.received_amount
+      totalProductCost += row.product_cost
+      totalFreightCost += row.freight_cost
+      totalProductCommission += row.product_commission_amount
+      totalFreightCommission += row.freight_commission_amount
+      totalFee += row.fee_amount
+      totalProfit += row.profit_amount
+
+      const excelRow = sheet.addRow([
+        row.profit_period,
+        row.external_order_number || row.order_number,
+        row.shop_name ?? '',
+        row.salesperson_name ?? '',
+        row.received_amount,
+        row.product_cost,
+        row.freight_cost,
+        row.product_commission_amount,
+        row.freight_commission_amount,
+        row.fee_amount,
+        row.profit_amount,
+        profitRate,
+      ])
+      styleBody(excelRow)
+      for (let column = 5; column <= 11; column += 1) {
+        excelRow.getCell(column).numFmt = MONEY_FORMAT
+      }
+      excelRow.getCell(12).numFmt = PERCENT_FORMAT
+    }
+
+    if (rows.length > 0) {
+      const totalRow = sheet.addRow([
+        '合计',
+        '',
+        '',
+        '',
+        totalReceived,
+        totalProductCost,
+        totalFreightCost,
+        totalProductCommission,
+        totalFreightCommission,
+        totalFee,
+        totalProfit,
+        totalReceived > 0 ? totalProfit / totalReceived : 0,
+      ])
+      totalRow.font = { bold: true }
+      totalRow.eachCell((cell) => {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } }
+        cell.border = { top: { style: 'thin', color: { argb: 'FFCBD5E1' } } }
+      })
+      for (let column = 5; column <= 11; column += 1) {
+        totalRow.getCell(column).numFmt = MONEY_FORMAT
+      }
+      totalRow.getCell(12).numFmt = PERCENT_FORMAT
+      sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1 + rows.length, column: COLUMNS.length } }
+    }
+
+    const buffer = await workbook.xlsx.writeBuffer()
+    const body = new Uint8Array(buffer as ArrayBuffer)
+    const fileName = `利润核算明细_${period}.xlsx`
+    return new NextResponse(body, {
+      headers: {
+        'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'Content-Disposition': `attachment; filename="profit-${period}.xlsx"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+        'Content-Length': String(body.byteLength),
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    })
+  } catch (error) {
+    console.error('[finance/profit/export] failed', error)
+    return NextResponse.json({ error: '导出利润核算明细失败，请稍后重试' }, { status: 500 })
+  }
+}

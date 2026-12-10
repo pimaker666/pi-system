@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -119,6 +120,7 @@ export default async function FinanceProfitPage({
   const periodValue = Array.isArray(raw.period) ? raw.period[0] : raw.period
   const period = /^\d{4}-\d{2}$/.test(periodValue ?? '') ? periodValue! : currentMonth()
   const rows = await getBusinessOrderProfitRows({ period })
+  const exportHref = `/api/finance/profit/export/xlsx?period=${encodeURIComponent(period)}`
 
   const total = (key: keyof Pick<
     BusinessOrderProfitRow,
@@ -312,9 +314,19 @@ export default async function FinanceProfitPage({
       </div>
 
       <section className="overflow-hidden rounded-xl border bg-card">
-        <div className="flex items-center justify-between border-b px-5 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3">
           <h2 className="text-sm font-medium">双结清订单明细</h2>
-          <span className="text-xs text-muted-foreground">共 {rows.length} 单</span>
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-muted-foreground">共 {rows.length} 单</span>
+            {rows.length > 0 && (
+              <Button asChild type="button" variant="outline" size="sm">
+                <a href={exportHref}>
+                  <Download className="mr-1.5 h-4 w-4" />
+                  导出 Excel
+                </a>
+              </Button>
+            )}
+          </div>
         </div>
         <Table className="min-w-[1280px]" containerClassName="max-h-[560px]">
           <TableHeader>
