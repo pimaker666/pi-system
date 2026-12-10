@@ -9,6 +9,8 @@ README*.md
 .env.local
 .env.vercel
 .env*.local
+deploy/nas/app.env
+deploy/nas/*.env
 .vercel
 coverage
 scripts/*.png
