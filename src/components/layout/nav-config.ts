@@ -1,4 +1,5 @@
 import {
+  BadgeCheck,
   BadgeDollarSign,
   BarChart3,
   Boxes,
@@ -134,8 +135,8 @@ export const NAV: NavItem[] = [
   },
   {
     href: '/finance/commission/settled',
-    label: '已结清订单',
-    icon: Check,
+    label: '提成已结清',
+    icon: BadgeCheck,
     requiredFinancePage: 'commissionSettled',
   },
   {
@@ -188,7 +189,7 @@ export const NAV_GROUPS = [
     hrefs: ['/finance/daily-orders', '/logistics', '/finance/costs', '/finance/settled-orders'],
   },
   {
-    label: '财务账簿',
+    label: '财务与人事',
     hrefs: ['/finance/journal', '/finance/payroll', '/finance/attendance', '/finance/leave', '/reimbursement'],
   },
   {
