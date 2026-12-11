@@ -34,9 +34,9 @@ const ICON_CLASS: Record<SidebarMode, string> = {
 }
 
 const LABEL_CLASS: Record<SidebarMode, string> = {
-  auto: 'w-full text-center text-[10px] leading-3 md:hidden xl:block xl:w-auto xl:flex-1 xl:text-left xl:text-[13.5px] xl:leading-5',
+  auto: 'w-full text-center text-[10px] leading-3 md:hidden xl:block xl:w-auto xl:flex-1 xl:text-left xl:text-[15px] xl:leading-5',
   expanded:
-    'w-full text-center text-[10px] leading-3 md:w-auto md:flex-1 md:text-left md:text-[13.5px] md:leading-5',
+    'w-full text-center text-[10px] leading-3 md:w-auto md:flex-1 md:text-left md:text-[15px] md:leading-5',
   collapsed: 'hidden',
 }
 
@@ -262,7 +262,7 @@ export function Sidebar({
           <span className="h-[5px] w-[5px] rounded-[1.5px] bg-white/40" />
         </div>
         <div className={BRAND_TEXT_CLASS[mode]}>
-          <div className="truncate text-[12.5px] font-extrabold tracking-[0.08em] text-white">PI SYSTEM</div>
+          <div className="truncate text-[13.5px] font-extrabold tracking-[0.08em] text-white">PI SYSTEM</div>
           <div className="truncate text-[10px] leading-4 text-slate-400">业务 · 财务工作台</div>
         </div>
         <button
@@ -291,7 +291,7 @@ export function Sidebar({
             }}
             placeholder="搜索菜单…"
             aria-label="搜索菜单"
-            className="min-w-0 flex-1 bg-transparent text-[12.5px] text-slate-100 outline-none placeholder:text-slate-500"
+            className="min-w-0 flex-1 bg-transparent text-[13.5px] text-slate-100 outline-none placeholder:text-slate-500"
           />
           {query ? (
             <button
@@ -340,7 +340,7 @@ export function Sidebar({
                   aria-expanded={!collapsed}
                   aria-controls={panelId}
                   className={cn(
-                    'sticky top-0 z-10 mb-0.5 w-full items-center gap-1.5 rounded-md bg-[hsl(var(--sidebar-background))] px-2 pb-1 pt-1.5 text-left text-[10.5px] font-semibold tracking-[0.08em] text-slate-400/80 transition-colors hover:text-slate-300',
+                    'sticky top-0 z-10 mb-0.5 w-full items-center gap-1.5 rounded-md bg-[hsl(var(--sidebar-background))] px-2 pb-1 pt-1.5 text-left text-[11.5px] font-semibold tracking-[0.08em] text-slate-400/80 transition-colors hover:text-slate-300',
                     GROUP_LABEL_CLASS[mode],
                   )}
                 >
@@ -426,10 +426,10 @@ export function Sidebar({
             {fullName?.slice(0, 1) || '用'}
           </div>
           <div className={cn('min-w-0', USER_TEXT_CLASS[mode])}>
-            <div className="truncate text-[12.5px] font-semibold text-white" title={fullName ?? '用户'}>
+            <div className="truncate text-[13.5px] font-semibold text-white" title={fullName ?? '用户'}>
               {fullName ?? '用户'}
             </div>
-            <div className="mt-0.5 text-[10.5px] text-slate-400">{ROLE_LABELS[role]}</div>
+            <div className="mt-0.5 text-[11px] text-slate-400">{ROLE_LABELS[role]}</div>
           </div>
         </div>
         <button
