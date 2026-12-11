@@ -2183,3 +2183,55 @@ export interface LeaveRequest {
 export interface LeaveRequestWithProfile extends LeaveRequest {
   applicant: Pick<Profile, 'id' | 'chinese_name' | 'full_name' | 'email'>
 }
+
+export type ShipmentTrackLocalStatus = '' | 'delivered'
+
+export type ShipmentTrackStatus = 'transit' | 'delivered' | 'exception' | 'unknown'
+
+/** 货代轨迹单条记录，date 为北京时间文本，如 2026-11-24 18:10:11 */
+export interface ShipmentTrackEvent {
+  date: string
+  loc: string
+  text: string
+}
+
+/** 物流看板的一票（一个运单号） */
+export interface ShipmentTrack {
+  id: string
+  tracking_number: string
+  carrier: string | null
+  forwarder_ref: string | null
+  destination_country: string | null
+  pieces: number | null
+  recipient: string | null
+  latest_status: string | null
+  latest_event_at: string | null
+  events: ShipmentTrackEvent[]
+  local_note: string | null
+  local_status: ShipmentTrackLocalStatus
+  order_id: string | null
+  customer_id: string | null
+  customer_name: string | null
+  customer_tag_color: string | null
+  link_source: 'auto' | 'manual'
+  last_fetched_at: string | null
+  fetch_error: string | null
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
+
+/** 页面展示用：附带派生出的状态与停滞天数 */
+export interface ShipmentTrackView extends ShipmentTrack {
+  status: ShipmentTrackStatus
+  stale_days: number | null
+  needs_attention: boolean
+}
+
+/** 物流看板「手动关联订单」的可选订单 */
+export interface ShipmentOrderOption {
+  id: string
+  order_number: string
+  customer_name: string | null
+  order_date: string | null
+}

@@ -20,6 +20,7 @@ import {
   Scale,
   Settings,
   ShieldCheck,
+  Truck,
   Users,
   UsersRound,
   Wallet,
@@ -68,6 +69,12 @@ export const NAV: NavItem[] = [
     label: '每日订单',
     icon: FileText,
     allowedRoles: ['sales', 'supervisor', 'admin', 'finance', 'operations'],
+  },
+  {
+    href: '/logistics',
+    label: '物流看板',
+    icon: Truck,
+    allowedRoles: ['sales', 'supervisor', 'admin', 'finance'],
   },
   {
     href: '/finance/costs',
@@ -178,7 +185,7 @@ export const NAV_GROUPS = [
   { label: 'PI 与工具', hrefs: ['/pi/create', '/pi/history', '/weight-calc', '/quote'] },
   {
     label: '订单与收款',
-    hrefs: ['/finance/daily-orders', '/finance/costs', '/finance/settled-orders'],
+    hrefs: ['/finance/daily-orders', '/logistics', '/finance/costs', '/finance/settled-orders'],
   },
   {
     label: '财务账簿',

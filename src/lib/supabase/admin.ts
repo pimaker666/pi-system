@@ -1,4 +1,5 @@
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
+import { SUPABASE_SERVER_URL } from './urls'
 
 /**
  * Admin client using the service_role key. NEVER expose this to the browser.
@@ -7,7 +8,7 @@ import { createClient as createSupabaseClient } from '@supabase/supabase-js'
  */
 export function createAdminClient() {
   return createSupabaseClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    SUPABASE_SERVER_URL,
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
     {
       auth: {
