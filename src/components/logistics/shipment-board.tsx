@@ -24,10 +24,12 @@ import {
   Trash2,
   Truck,
   Upload,
+  X,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { ImagePreview } from '@/components/ui/image-preview'
 import {
   Dialog,
   DialogContent,
@@ -65,10 +67,11 @@ import {
   setShipmentTrackOrder,
 } from '@/lib/actions/logistics'
 import { detectCarrier } from '@/lib/logistics/status'
-import { extractTrackingNumbers } from '@/lib/logistics/label'
+import { decodeTrackingNumbersFromImage } from '@/lib/logistics/decode'
 import { useFileDrop, validateImageFile } from '@/lib/hooks/use-file-drop'
+import { createClient } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
-import type { ShipmentOrderOption, ShipmentTrackView } from '@/types'
+import type { ShipmentOrderOption, ShipmentTrackImage, ShipmentTrackView } from '@/types'
 
 type TabKey = 'all' | 'transit' | 'delivered' | 'attention'
 
@@ -115,6 +118,68 @@ function matches(track: ShipmentTrackView, query: string) {
 }
 
 const AUTO_REFRESH_MS = 60_000
+const LABEL_IMAGE_BUCKET = 'shipment-label-images'
+const MAX_LABEL_IMAGES = 20
+
+interface LabelDraft {
+  id: string
+  file: File
+  previewUrl: string
+  fileName: string
+  numbersText: string
+}
+
+/** 局域网 http 访问属于非安全上下文，crypto.randomUUID 不可用；回退仍须是合法 v4 UUID。 */
+function newUuid() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (token) => {
+    const random = Math.floor(Math.random() * 16)
+    const value = token === 'x' ? random : (random & 0x3) | 0x8
+    return value.toString(16)
+  })
+}
+
+function splitNumbers(value: string) {
+  return value
+    .split(/[\s,;，；]+/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
+function normalizeNumber(value: string) {
+  return value.replace(/[\s-]/g, '').toUpperCase()
+}
+
+function imageExtension(type: string) {
+  if (type === 'image/png') return 'png'
+  if (type === 'image/webp') return 'webp'
+  return 'jpg'
+}
+
+async function uploadLabelImage(
+  supabase: ReturnType<typeof createClient>,
+  userId: string,
+  draft: LabelDraft,
+) {
+  const extension = imageExtension(draft.file.type)
+  const fileName = `${draft.id}.${extension}`
+  const path = `${userId}/${fileName}`
+  const { error } = await supabase.storage
+    .from(LABEL_IMAGE_BUCKET)
+    .upload(path, draft.file, { contentType: draft.file.type, upsert: false })
+  if (error) {
+    // 上次录入失败但图片已上传：同一草稿沿用同一路径，存在即视为成功。
+    const { data: existing } = await supabase.storage
+      .from(LABEL_IMAGE_BUCKET)
+      .list(userId, { limit: 100, search: fileName })
+    if (!existing?.some((item) => item.name === fileName)) {
+      throw new Error(`「${draft.fileName}」原图保存失败：${error.message}`)
+    }
+  }
+  return path
+}
 
 export function ShipmentBoard({
   tracks,
@@ -136,6 +201,8 @@ export function ShipmentBoard({
   const [adding, setAdding] = useState(false)
   const [recognizing, setRecognizing] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
+  const [labelDrafts, setLabelDrafts] = useState<LabelDraft[]>([])
+  const labelDraftsRef = useRef<LabelDraft[]>([])
   const imageInputRef = useRef<HTMLInputElement>(null)
   const { dragging: imageDragging, dropProps: imageDropProps } = useFileDrop({
     onFiles: (files) => {
@@ -143,6 +210,19 @@ export function ShipmentBoard({
     },
     disabled: recognizing,
   })
+
+  useEffect(() => {
+    labelDraftsRef.current = labelDrafts
+  }, [labelDrafts])
+
+  useEffect(
+    () => () => {
+      for (const draft of labelDraftsRef.current) {
+        URL.revokeObjectURL(draft.previewUrl)
+      }
+    },
+    [],
+  )
 
   useEffect(() => {
     const refresh = () => {
@@ -183,16 +263,75 @@ export function ShipmentBoard({
   }, [tracks, tab, query])
 
   async function handleAdd() {
-    const numbers = addText.trim()
-    if (!numbers) {
-      toast.error('请先粘贴运单号')
+    const emptyIndex = labelDrafts.findIndex(
+      (draft) => splitNumbers(draft.numbersText).length === 0,
+    )
+    if (emptyIndex >= 0) {
+      toast.error(`第 ${emptyIndex + 1} 张面单还没有运单号，请补填或移除该图片`)
       return
     }
+
+    const manualNumbers = splitNumbers(addText).map(normalizeNumber)
+    const draftEntries = labelDrafts.map((draft) => ({
+      draft,
+      numbers: [...new Set(splitNumbers(draft.numbersText).map(normalizeNumber))].filter(
+        Boolean,
+      ),
+    }))
+    const numbers = [
+      ...new Set([...manualNumbers, ...draftEntries.flatMap((entry) => entry.numbers)]),
+    ].filter(Boolean)
+
+    if (numbers.length === 0) {
+      toast.error('请先上传面单图片或粘贴运单号')
+      return
+    }
+    if (numbers.length > 50) {
+      toast.error('一次最多录入 50 个单号')
+      return
+    }
+    const invalid = numbers.find((number) => !/^[A-Z0-9]{6,64}$/.test(number))
+    if (invalid) {
+      toast.error(`单号「${invalid}」格式不对，只能包含字母和数字，长度 6-64 位`)
+      return
+    }
+
     setAdding(true)
     try {
+      const supabase = createClient()
+      const {
+        data: { user },
+      } = await supabase.auth.getUser()
+      if (!user) throw new Error('登录状态已失效，请刷新后重试')
+
+      const labelImages: {
+        number: string
+        path: string
+        file_name: string
+        mime_type: string
+        size_bytes: number
+      }[] = []
+      const attachedKeys = new Set<string>()
+      for (const entry of draftEntries) {
+        const path = await uploadLabelImage(supabase, user.id, entry.draft)
+        for (const number of entry.numbers) {
+          const key = `${number}\n${path}`
+          if (attachedKeys.has(key)) continue
+          attachedKeys.add(key)
+          labelImages.push({
+            number,
+            path,
+            file_name: entry.draft.fileName,
+            mime_type: entry.draft.file.type,
+            size_bytes: entry.draft.file.size,
+          })
+        }
+      }
+
       const formData = new FormData()
-      formData.set('tracking_numbers', numbers)
+      formData.set('tracking_numbers', numbers.join('\n'))
       formData.set('note', addNote.trim())
+      formData.set('label_images', JSON.stringify(labelImages))
       const result = await addShipmentTracks(formData)
       if (!result.ok) {
         const fieldError = result.fieldErrors
@@ -201,7 +340,17 @@ export function ShipmentBoard({
         toast.error(result.error ?? fieldError ?? '录入失败')
         return
       }
-      toast.success(`已录入 ${result.added?.length ?? 0} 票，正在抓取货代轨迹`)
+      if (result.imageWarning) {
+        // 单号已入库但原图绑定失败：保留图片草稿，便于直接重试。
+        setAddText('')
+        toast.warning(`${result.imageWarning}，请再点一次「录入并抓取」重试`)
+        return
+      }
+      toast.success(
+        `已录入 ${result.added?.length ?? 0} 票，正在抓取货代轨迹`,
+      )
+      for (const draft of labelDrafts) URL.revokeObjectURL(draft.previewUrl)
+      setLabelDrafts([])
       setAddText('')
       setAddNote('')
       setAddOpen(false)
@@ -210,25 +359,6 @@ export function ShipmentBoard({
     } finally {
       setAdding(false)
     }
-  }
-
-  function mergeRecognizedNumbers(numbers: string[]) {
-    const normalize = (value: string) => value.replace(/[\s-]/g, '').toUpperCase()
-    const existing = new Set(
-      addText.split(/[\s,;，；]+/).map(normalize).filter(Boolean),
-    )
-    const room = Math.max(0, 50 - existing.size)
-    const additions: string[] = []
-    for (const number of numbers) {
-      const value = normalize(number)
-      if (!value || existing.has(value) || additions.includes(value)) continue
-      if (additions.length >= room) break
-      additions.push(value)
-    }
-    if (additions.length > 0) {
-      setAddText([addText.trim(), ...additions].filter(Boolean).join('\n'))
-    }
-    return additions.length
   }
 
   async function handleImageFiles(rawFiles: File[]) {
@@ -259,12 +389,21 @@ export function ShipmentBoard({
     }
     if (files.length === 0) return
 
+    const room = Math.max(0, MAX_LABEL_IMAGES - labelDrafts.length)
+    if (room === 0) {
+      toast.error(`一次最多添加 ${MAX_LABEL_IMAGES} 张面单图片`)
+      return
+    }
     if (files.length > 10) {
       toast.info('一次最多识别 10 张，已处理前 10 张')
     }
-    const accepted = files.slice(0, 10)
+    const accepted = files.slice(0, Math.min(10, room))
+    if (accepted.length < files.length) {
+      toast.info(`最多还能添加 ${accepted.length} 张面单图片`)
+    }
 
     setRecognizing(true)
+    const created: LabelDraft[] = []
     try {
       const { BrowserMultiFormatReader } = await import('@zxing/browser')
       const { BarcodeFormat, DecodeHintType } = await import('@zxing/library')
@@ -279,34 +418,46 @@ export function ShipmentBoard({
       hints.set(DecodeHintType.TRY_HARDER, true)
       const reader = new BrowserMultiFormatReader(hints)
 
-      const numbers: string[] = []
+      let unmatched = 0
       for (const file of accepted) {
-        const url = URL.createObjectURL(file)
+        let numbers: string[] = []
         try {
-          const result = await reader.decodeFromImageUrl(url)
-          numbers.push(...extractTrackingNumbers(result.getText()))
+          numbers = [...new Set(await decodeTrackingNumbersFromImage(reader, file))]
         } catch {
-          // 这张图没有可解码的条码，继续下一张
-        } finally {
-          URL.revokeObjectURL(url)
+          // 图片读取/解码失败时仍保留该图，允许人工补填单号并保存原图。
         }
+        if (numbers.length === 0) unmatched += 1
+        created.push({
+          id: newUuid(),
+          file,
+          previewUrl: URL.createObjectURL(file),
+          fileName: file.name || '面单图片',
+          numbersText: numbers.join(' '),
+        })
       }
 
-      if (numbers.length === 0) {
-        toast.error(`看完 ${accepted.length} 张图片，没识别到单号，请手动粘贴`)
-        return
+      setLabelDrafts((current) => [...current, ...created].slice(0, MAX_LABEL_IMAGES))
+      if (unmatched === accepted.length) {
+        toast.info(`这 ${accepted.length} 张图片都没识别到单号，请在下方手动填写`)
+      } else if (unmatched > 0) {
+        toast.warning(`已识别其中 ${accepted.length - unmatched} 张，${unmatched} 张需要手动填写单号`)
+      } else {
+        toast.success(`已识别 ${accepted.length} 张面单，请核对单号后录入`)
       }
-      const added = mergeRecognizedNumbers(numbers)
-      if (added === 0) {
-        toast.info('识别到的单号已经在输入框里了')
-        return
-      }
-      toast.success(`从 ${accepted.length} 张图片里识别到 ${added} 个单号，请核对后录入`)
     } catch (err) {
+      for (const draft of created) URL.revokeObjectURL(draft.previewUrl)
       toast.error(err instanceof Error ? err.message : '图片识别失败')
     } finally {
       setRecognizing(false)
     }
+  }
+
+  function removeLabelDraft(id: string) {
+    setLabelDrafts((current) => {
+      const target = current.find((draft) => draft.id === id)
+      if (target) URL.revokeObjectURL(target.previewUrl)
+      return current.filter((draft) => draft.id !== id)
+    })
   }
 
   function handlePaste(event: ClipboardEvent<HTMLDivElement>) {
@@ -543,11 +694,11 @@ export function ShipmentBoard({
       </Card>
 
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
-        <DialogContent>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>添加运单</DialogTitle>
             <DialogDescription>
-              可以直接粘贴或拖拽图片（⌘V / Ctrl+V，支持多张）自动识别单号；也可以手动粘贴单号，一行一个。录入后会自动抓取货代轨迹。
+              粘贴或拖拽面单图片（⌘V / Ctrl+V，支持多张）自动识别单号。识别结果可以逐张修改；原图会随运单一起保存。也可以手动粘贴单号。
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3" onPaste={handlePaste}>
@@ -579,7 +730,7 @@ export function ShipmentBoard({
                 )}
               </div>
               <div className="text-xs">
-                支持拖放或选择 JPG/PNG/WebP 图片，最大 20MB；从面单条码识别运单号
+                支持拖放或选择 JPG/PNG/WebP 图片，最大 20MB；原图会保存到运单
               </div>
               <input
                 ref={imageInputRef}
@@ -594,12 +745,88 @@ export function ShipmentBoard({
                 }}
               />
             </div>
-            <Textarea
-              value={addText}
-              onChange={(event) => setAddText(event.target.value)}
-              placeholder={'9214490411389210886174\n3850 4068 2589\nEGNZ50003278'}
-              rows={5}
-            />
+            {labelDrafts.length > 0 ? (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium">
+                    识别结果（可修改）
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {labelDrafts.length} 张面单
+                  </span>
+                </div>
+                <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
+                  {labelDrafts.map((draft, index) => (
+                    <div
+                      key={draft.id}
+                      className="flex items-start gap-3 rounded-md border bg-muted/20 p-2"
+                    >
+                      <a
+                        href={draft.previewUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="查看原图"
+                        className="h-16 w-16 shrink-0 overflow-hidden rounded border bg-muted"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={draft.previewUrl}
+                          alt={draft.fileName}
+                          className="h-full w-full object-cover"
+                        />
+                      </a>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <Input
+                          value={draft.numbersText}
+                          aria-label={`第 ${index + 1} 张面单的运单号`}
+                          placeholder="未识别到，请手动填写运单号"
+                          className={cn(
+                            splitNumbers(draft.numbersText).length === 0 &&
+                              'border-destructive/60',
+                          )}
+                          onChange={(event) => {
+                            const value = event.target.value
+                            setLabelDrafts((current) =>
+                              current.map((item) =>
+                                item.id === draft.id
+                                  ? { ...item, numbersText: value }
+                                  : item,
+                              ),
+                            )
+                          }}
+                        />
+                        <div className="truncate text-xs text-muted-foreground">
+                          {draft.fileName} · 多个单号可用空格分隔
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label="移除这张面单"
+                        title="移除这张面单"
+                        disabled={adding}
+                        onClick={() => removeLabelDraft(draft.id)}
+                      >
+                        <X className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            <div className="space-y-1">
+              <label className="text-sm font-medium" htmlFor="shipment-add-numbers">
+                手动粘贴单号（可选）
+              </label>
+              <Textarea
+                id="shipment-add-numbers"
+                value={addText}
+                onChange={(event) => setAddText(event.target.value)}
+                placeholder={'9214490411389210886174\n3850 4068 2589\nEGNZ50003278'}
+                rows={4}
+              />
+            </div>
             <div className="space-y-1">
               <label className="text-sm font-medium" htmlFor="shipment-add-note">
                 备注（可选）
@@ -641,8 +868,39 @@ function TrackDetail({
   const [pickerOpen, setPickerOpen] = useState(false)
   const [orderQuery, setOrderQuery] = useState('')
   const [linking, setLinking] = useState(false)
+  const [imageUrls, setImageUrls] = useState<Record<string, string>>({})
   const delivered = track.status === 'delivered'
   const linkedOrder = orders.find((order) => order.id === track.order_id) ?? null
+  const images = useMemo<ShipmentTrackImage[]>(
+    () =>
+      [...(track.images ?? [])].sort((a, b) =>
+        a.created_at.localeCompare(b.created_at),
+      ),
+    [track.images],
+  )
+  const imagePathsKey = images.map((image) => image.storage_path).join('\n')
+
+  useEffect(() => {
+    if (!imagePathsKey) {
+      setImageUrls({})
+      return
+    }
+    let cancelled = false
+    createClient()
+      .storage.from(LABEL_IMAGE_BUCKET)
+      .createSignedUrls(imagePathsKey.split('\n'), 60 * 60)
+      .then(({ data }) => {
+        if (cancelled || !data) return
+        const next: Record<string, string> = {}
+        for (const entry of data) {
+          if (entry.path && entry.signedUrl) next[entry.path] = entry.signedUrl
+        }
+        setImageUrls(next)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [imagePathsKey])
   const orderKeyword = orderQuery.trim().toUpperCase()
   const orderOptions = orderKeyword
     ? orders.filter((order) =>
@@ -759,6 +1017,40 @@ function TrackDetail({
           <div>件数：{track.pieces ?? '—'}</div>
           <div>最近抓取：{formatWhen(track.last_fetched_at)}</div>
         </div>
+        {images.length > 0 ? (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="text-sm font-medium">面单原图</div>
+              <span className="text-xs text-muted-foreground">
+                {images.length} 张
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {images.map((image) => (
+                <div key={image.id} className="w-20">
+                  <ImagePreview
+                    src={imageUrls[image.storage_path] ?? null}
+                    rawSrc
+                    alt={image.file_name ?? '面单原图'}
+                    size="h-20 w-20"
+                    sizes="80px"
+                    fallback={
+                      <span className="text-[10px] text-muted-foreground">
+                        加载中
+                      </span>
+                    }
+                  />
+                  <div
+                    className="mt-1 truncate text-[11px] text-muted-foreground"
+                    title={image.file_name ?? '面单原图'}
+                  >
+                    {image.file_name ?? '面单原图'}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
         <div className="space-y-1">
           <div className="text-sm font-medium">关联订单</div>
           {track.order_id ? (

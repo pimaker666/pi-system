@@ -2195,6 +2195,17 @@ export interface ShipmentTrackEvent {
   text: string
 }
 
+/** 运单面单原图（私有 bucket shipment-label-images） */
+export interface ShipmentTrackImage {
+  id: string
+  track_id: string
+  storage_path: string
+  file_name: string | null
+  mime_type: string | null
+  size_bytes: number | null
+  created_at: string
+}
+
 /** 物流看板的一票（一个运单号） */
 export interface ShipmentTrack {
   id: string
@@ -2219,6 +2230,8 @@ export interface ShipmentTrack {
   created_by: string | null
   created_at: string
   updated_at: string
+  /** 面单原图 */
+  images?: ShipmentTrackImage[]
 }
 
 /** 页面展示用：附带派生出的状态与停滞天数 */

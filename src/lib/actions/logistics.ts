@@ -45,6 +45,24 @@ const shipmentNoteSchema = z
   })
   .strict()
 
+const labelImageSchema = z
+  .object({
+    number: z.string().trim().min(1),
+    path: z
+      .string()
+      .trim()
+      .regex(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(jpe?g|png|webp)$/,
+        '面单原图路径无效',
+      ),
+    file_name: z.string().trim().max(255).optional(),
+    mime_type: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+    size_bytes: z.number().int().positive().max(20 * 1024 * 1024),
+  })
+  .strict()
+
+const labelImagesSchema = z.array(labelImageSchema).max(200, '面单原图附件过多')
+
 const shipmentIdSchema = z.string().uuid('记录不存在')
 
 const shipmentOrderSchema = z
@@ -64,7 +82,7 @@ function parseTrackingNumbers(formData: FormData) {
 
 export async function addShipmentTracks(
   formData: FormData,
-): Promise<ActionResult & { added?: string[] }> {
+): Promise<ActionResult & { added?: string[]; imageWarning?: string }> {
   const profile = await requireProfile()
   if (profile.status !== 'approved') {
     return { ok: false, error: '账号未通过审核' }
@@ -78,8 +96,39 @@ export async function addShipmentTracks(
     return { ok: false, fieldErrors: parsed.error.flatten().fieldErrors }
   }
 
+  const rawImages = String(formData.get('label_images') ?? '').trim()
+  let labelImages: z.infer<typeof labelImagesSchema> = []
+  if (rawImages) {
+    let decoded: unknown
+    try {
+      decoded = JSON.parse(rawImages)
+    } catch {
+      return { ok: false, error: '面单原图信息格式错误' }
+    }
+    const imageParsed = labelImagesSchema.safeParse(decoded)
+    if (!imageParsed.success) {
+      return { ok: false, error: '面单原图信息无效，请重新选择图片' }
+    }
+    labelImages = imageParsed.data
+  }
+
+  // 路径必须是当前账号目录，且只能绑定本次录入的单号。
+  const numberSet = new Set(parsed.data.tracking_numbers)
+  const normalizedImages = labelImages.map((image) => ({
+    ...image,
+    number: normalizeTrackingNumber(image.number),
+  }))
+  if (
+    normalizedImages.some(
+      (image) => !numberSet.has(image.number) || !image.path.startsWith(`${profile.id}/`),
+    )
+  ) {
+    return { ok: false, error: '面单原图信息与本次录入的单号不一致' }
+  }
+
   const supabase = await createClient()
   const added: string[] = []
+  const trackIds = new Map<string, string>()
 
   for (const trackingNumber of parsed.data.tracking_numbers) {
     const { data: trackId, error } = await supabase.rpc('upsert_shipment_track', {
@@ -91,12 +140,30 @@ export async function addShipmentTracks(
     }
     added.push(trackingNumber)
     if (trackId) {
+      trackIds.set(trackingNumber, String(trackId))
       await refreshShipmentTrack(String(trackId), trackingNumber)
     }
   }
 
+  let imageWarning: string | undefined
+  for (const image of normalizedImages) {
+    const trackId = trackIds.get(image.number)
+    if (!trackId) continue
+    const { error } = await supabase.rpc('attach_shipment_track_image', {
+      p_track_id: trackId,
+      p_storage_path: image.path,
+      p_file_name: image.file_name ?? null,
+      p_mime_type: image.mime_type,
+      p_size_bytes: image.size_bytes,
+    })
+    if (error) {
+      imageWarning = `运单已录入，但面单原图保存失败：${error.message}`
+      break
+    }
+  }
+
   revalidatePath('/logistics')
-  return { ok: true, added }
+  return { ok: true, added, imageWarning }
 }
 
 export async function saveShipmentTrackNote(input: {

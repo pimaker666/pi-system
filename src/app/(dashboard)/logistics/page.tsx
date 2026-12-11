@@ -25,7 +25,12 @@ export default async function LogisticsPage() {
   const supabase = await createClient()
 
   const [tracksResult, ordersResult] = await Promise.all([
-    supabase.from('shipment_tracks').select('*').order('created_at', { ascending: false }),
+    supabase
+      .from('shipment_tracks')
+      .select(
+        '*, images:shipment_track_images(id, track_id, storage_path, file_name, mime_type, size_bytes, created_at)',
+      )
+      .order('created_at', { ascending: false }),
     supabase
       .from('business_orders')
       .select('id, order_number, customer_snapshot, order_date')
