@@ -18,13 +18,11 @@ interface SummaryAmounts {
   missingRateCount: number
 }
 
-const AVATAR_STYLES = [
-  { backgroundColor: '#eef2ff', color: '#4338ca' },
-  { backgroundColor: '#ecfdf5', color: '#047857' },
-  { backgroundColor: '#fff7ed', color: '#c2410c' },
-  { backgroundColor: '#f0f9ff', color: '#0369a1' },
-  { backgroundColor: '#faf5ff', color: '#7e22ce' },
-]
+interface SummaryTableRow {
+  id: string
+  name: string
+  amounts: SummaryAmounts
+}
 
 const amountFormat = new Intl.NumberFormat('en-US', {
   minimumFractionDigits: 2,
@@ -38,16 +36,6 @@ function formatAmount(value: number) {
 
 function displayAmount(value: number) {
   return Number(value) === 0 ? '—' : formatAmount(value)
-}
-
-function avatarStyle(name: string) {
-  let hash = 0
-  for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) % AVATAR_STYLES.length
-  return AVATAR_STYLES[hash]
-}
-
-function initialOf(name: string) {
-  return name.trim().slice(0, 1) || '—'
 }
 
 function sumRows(rows: CommissionSummaryTotal[]): SummaryAmounts {
@@ -77,60 +65,16 @@ function toggleKey(setter: (next: Set<string>) => void, current: Set<string>, ke
   setter(next)
 }
 
-function HeaderMetric({
-  label,
-  value,
-  strong = false,
+function ZeroEmpty({
+  message,
+  onShowZero,
 }: {
-  label: string
-  value: number
-  strong?: boolean
+  message: string
+  onShowZero: () => void
 }) {
-  return (
-    <span className="flex flex-col items-end gap-0.5 whitespace-nowrap">
-      <span className="text-[10px] text-muted-foreground">{label}</span>
-      <span
-        className={
-          strong
-            ? 'text-base font-semibold tabular-nums'
-            : 'text-sm font-medium tabular-nums'
-        }
-      >
-        {displayAmount(value)}
-      </span>
-    </span>
-  )
-}
-
-function MonthMetric({
-  label,
-  value,
-  strong = false,
-}: {
-  label: string
-  value: number
-  strong?: boolean
-}) {
-  return (
-    <span className="whitespace-nowrap text-[11px] text-muted-foreground">
-      {label}{' '}
-      <strong
-        className={
-          strong
-            ? 'text-[13px] font-semibold tabular-nums text-foreground'
-            : 'text-xs font-medium tabular-nums text-foreground/80'
-        }
-      >
-        {displayAmount(value)}
-      </strong>
-    </span>
-  )
-}
-
-function ZeroEmpty({ onShowZero }: { onShowZero: () => void }) {
   return (
     <div className="rounded-md border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
-      当前没有非零提成收益人
+      {message}
       <button
         type="button"
         className="ml-1 text-primary underline-offset-4 hover:underline"
@@ -138,6 +82,87 @@ function ZeroEmpty({ onShowZero }: { onShowZero: () => void }) {
       >
         显示零提成人员
       </button>
+    </div>
+  )
+}
+
+function SummaryTable({
+  rows,
+  includeSupervisor,
+}: {
+  rows: SummaryTableRow[]
+  includeSupervisor: boolean
+}) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[540px] text-sm">
+        <thead className="bg-muted/40 text-[11px] text-muted-foreground">
+          <tr>
+            <th className="px-3 py-2 text-left font-medium">收益人</th>
+            <th className="px-3 py-2 text-right font-medium">产品提成</th>
+            <th className="px-3 py-2 text-right font-medium">运费提成</th>
+            {includeSupervisor && (
+              <th className="px-3 py-2 text-right font-medium">主管分成</th>
+            )}
+            <th className="px-3 py-2 text-right font-medium">合计</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => {
+            const total = amountsTotal(row.amounts, includeSupervisor)
+            const zero = total === 0
+            return (
+              <tr key={row.id} className="border-t">
+                <td className="px-3 py-2">
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <span className={zero ? 'text-muted-foreground' : ''}>{row.name}</span>
+                    {zero && (
+                      <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                        无提成
+                      </span>
+                    )}
+                    {row.amounts.missingRateCount > 0 && (
+                      <span className="text-[11px] text-amber-600">
+                        {row.amounts.missingRateCount} 行未计入
+                      </span>
+                    )}
+                  </span>
+                </td>
+                <td
+                  className={`px-3 py-2 text-right tabular-nums ${
+                    row.amounts.productAmount === 0 ? 'text-muted-foreground/60' : ''
+                  }`}
+                >
+                  {displayAmount(row.amounts.productAmount)}
+                </td>
+                <td
+                  className={`px-3 py-2 text-right tabular-nums ${
+                    row.amounts.freightAmount === 0 ? 'text-muted-foreground/60' : ''
+                  }`}
+                >
+                  {displayAmount(row.amounts.freightAmount)}
+                </td>
+                {includeSupervisor && (
+                  <td
+                    className={`px-3 py-2 text-right tabular-nums ${
+                      row.amounts.supervisorAmount === 0 ? 'text-muted-foreground/60' : ''
+                    }`}
+                  >
+                    {displayAmount(row.amounts.supervisorAmount)}
+                  </td>
+                )}
+                <td
+                  className={`px-3 py-2 text-right tabular-nums ${
+                    zero ? 'text-muted-foreground/60' : 'font-medium'
+                  }`}
+                >
+                  {displayAmount(total)}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
     </div>
   )
 }
@@ -161,7 +186,6 @@ export function CommissionSummary({
     () => findLatestActivePeriod(totals, (row) => rowTotal(row, includeSupervisor)),
     [totals, includeSupervisor],
   )
-  const [collapsedYears, setCollapsedYears] = useState<Set<string>>(() => new Set())
   const [expandedPeriods, setExpandedPeriods] = useState<Set<string>>(
     () => new Set(defaultPeriod ? [defaultPeriod] : []),
   )
@@ -174,15 +198,23 @@ export function CommissionSummary({
   const keepAmounts = (amounts: SummaryAmounts) =>
     showZero || amountsTotal(amounts, includeSupervisor) !== 0 || amounts.missingRateCount > 0
 
+  const hiddenPersonCount = groups.reduce((count, group) => {
+    const people = groupYearTotalsBySalesperson(group.months)
+    return (
+      count +
+      people.filter((person) => !keepAmounts(sumRows(person.rows))).length
+    )
+  }, 0)
+
   const description = showSalesperson
-    ? `按年度汇总各收益人提成，再展开查看结清归属月明细。含产品提成（业务员实得）、运费提成${
+    ? `按年度汇总各收益人提成，再展开月份查看明细；产品提成（业务员实得）、运费提成${
         includeSupervisor ? '与主管分成' : ''
-      }；金额单位 CNY，「—」表示 0.00，零提成人员默认收起。`
+      }分列展示。金额单位 CNY，「—」表示 0.00，零提成人员默认收起。`
     : '按年度 → 结清归属月汇总产品提成（业务员实得）与运费提成；金额单位 CNY，「—」表示 0.00。'
 
   return (
     <section className="space-y-3 rounded-md border bg-card p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="font-semibold">已结清提成总览</h2>
           <p className="text-sm text-muted-foreground">{description}</p>
@@ -193,10 +225,7 @@ export function CommissionSummary({
               type="button"
               variant="ghost"
               size="sm"
-              onClick={() => {
-                setCollapsedYears(new Set())
-                setExpandedPeriods(new Set(allPeriods))
-              }}
+              onClick={() => setExpandedPeriods(new Set(allPeriods))}
             >
               全部展开
             </Button>
@@ -204,22 +233,21 @@ export function CommissionSummary({
               type="button"
               variant="ghost"
               size="sm"
-              onClick={() => {
-                setCollapsedYears(new Set(groups.map((group) => group.year)))
-                setExpandedPeriods(new Set())
-              }}
+              onClick={() => setExpandedPeriods(new Set())}
             >
               收起全部
             </Button>
-            <Button
-              type="button"
-              variant={showZero ? 'secondary' : 'outline'}
-              size="sm"
-              aria-pressed={showZero}
-              onClick={() => setShowZero((current) => !current)}
-            >
-              {showZero ? '隐藏零提成' : '显示零提成'}
-            </Button>
+            {(hiddenPersonCount > 0 || showZero) && (
+              <Button
+                type="button"
+                variant={showZero ? 'secondary' : 'outline'}
+                size="sm"
+                aria-pressed={showZero}
+                onClick={() => setShowZero((current) => !current)}
+              >
+                {showZero ? '隐藏零提成' : `显示 ${hiddenPersonCount} 位零提成`}
+              </Button>
+            )}
           </div>
         )}
       </div>
@@ -229,435 +257,294 @@ export function CommissionSummary({
       ) : (
         <div className="space-y-3">
           {groups.map((group) => {
-            const yearCollapsed = collapsedYears.has(group.year)
             const yearAmounts = sumRows(group.months.flatMap((month) => month.rows))
+            const yearTotal = amountsTotal(yearAmounts, includeSupervisor)
             const yearPeople = groupYearTotalsBySalesperson(group.months).map((person) => ({
               salespersonName: person.salespersonName,
               amounts: sumRows(person.rows),
             }))
             const visiblePeople = yearPeople.filter((person) => keepAmounts(person.amounts))
+            const hiddenPeople = yearPeople.length - visiblePeople.length
+            const zeroPeople = yearPeople.filter(
+              (person) => amountsTotal(person.amounts, includeSupervisor) === 0,
+            ).length
+            const yearContext = showSalesperson
+              ? showZero
+                ? `${group.months.length} 个结清月 · ${yearPeople.length} 位收益人（含 ${zeroPeople} 位零提成）`
+                : hiddenPeople > 0
+                  ? `${group.months.length} 个结清月 · ${visiblePeople.length} 位收益人 · ${hiddenPeople} 位零提成已隐藏`
+                  : `${group.months.length} 个结清月 · ${yearPeople.length} 位收益人`
+              : `${group.months.length} 个结清月 · 按月查看`
 
             return (
               <div key={group.year} className="overflow-hidden rounded-md border bg-background">
-                <button
-                  type="button"
-                  className="flex w-full flex-wrap items-center gap-x-2 gap-y-2 bg-muted/30 px-4 py-3 text-left transition-colors hover:bg-muted/50"
-                  aria-expanded={!yearCollapsed}
-                  onClick={() => toggleKey(setCollapsedYears, collapsedYears, group.year)}
-                >
-                  {yearCollapsed ? (
-                    <ChevronRight className="h-4 w-4 shrink-0" />
-                  ) : (
-                    <ChevronDown className="h-4 w-4 shrink-0" />
-                  )}
-                  <span className="font-semibold">{group.year} 年</span>
-                  <span className="rounded bg-background/80 px-1.5 py-0.5 text-[11px] text-muted-foreground ring-1 ring-inset ring-border">
-                    {group.months.length} 个月
-                  </span>
-                  {showSalesperson && (
-                    <span
-                      className="rounded bg-background/80 px-1.5 py-0.5 text-[11px] text-muted-foreground ring-1 ring-inset ring-border"
-                      title={
-                        visiblePeople.length < yearPeople.length
-                          ? `已隐藏 ${yearPeople.length - visiblePeople.length} 位零提成收益人`
-                          : undefined
-                      }
-                    >
-                      {visiblePeople.length < yearPeople.length
-                        ? `${visiblePeople.length} / ${yearPeople.length} 位收益人`
-                        : `${yearPeople.length} 位收益人`}
-                    </span>
-                  )}
-                  <span className="ml-auto flex flex-wrap items-center justify-end gap-x-5 gap-y-1">
-                    <HeaderMetric label="产品提成" value={yearAmounts.productAmount} />
-                    <HeaderMetric label="运费提成" value={yearAmounts.freightAmount} />
+                <header className="flex flex-wrap items-start justify-between gap-3 px-4 pb-3 pt-4">
+                  <div className="min-w-0">
+                    <h3 className="text-base font-semibold">{group.year} 年</h3>
+                    <p className="mt-0.5 text-[11.5px] text-muted-foreground">{yearContext}</p>
+                  </div>
+                  <div className="flex items-baseline gap-1.5 whitespace-nowrap sm:ml-auto">
+                    <span className="text-[10.5px] text-muted-foreground">年度总提成</span>
+                    <strong className="text-2xl font-semibold leading-none tabular-nums">
+                      {formatAmount(yearTotal)}
+                    </strong>
+                    <span className="text-[10px] text-muted-foreground">CNY</span>
+                  </div>
+                </header>
+
+                <div className="space-y-4 px-4 pb-4">
+                  <div
+                    className={`grid divide-x overflow-hidden rounded-md border bg-muted/20 ${
+                      includeSupervisor ? 'grid-cols-3' : 'grid-cols-2'
+                    }`}
+                  >
+                    <div className="px-3 py-2.5">
+                      <span className="block text-[10.5px] text-muted-foreground">产品提成</span>
+                      <strong className="mt-0.5 block whitespace-nowrap text-sm font-semibold tabular-nums">
+                        {formatAmount(yearAmounts.productAmount)}
+                      </strong>
+                    </div>
+                    <div className="px-3 py-2.5">
+                      <span className="block text-[10.5px] text-muted-foreground">运费提成</span>
+                      <strong className="mt-0.5 block whitespace-nowrap text-sm font-semibold tabular-nums">
+                        {formatAmount(yearAmounts.freightAmount)}
+                      </strong>
+                    </div>
                     {includeSupervisor && (
-                      <HeaderMetric label="主管分成" value={yearAmounts.supervisorAmount} />
+                      <div className="px-3 py-2.5">
+                        <span className="block text-[10.5px] text-muted-foreground">主管分成</span>
+                        <strong className="mt-0.5 block whitespace-nowrap text-sm font-semibold tabular-nums">
+                          {formatAmount(yearAmounts.supervisorAmount)}
+                        </strong>
+                      </div>
                     )}
-                    <HeaderMetric
-                      label="总提成"
-                      value={amountsTotal(yearAmounts, includeSupervisor)}
-                      strong
-                    />
-                  </span>
-                </button>
+                  </div>
 
-                {!yearCollapsed && (
-                  <div className="space-y-4 border-t px-4 py-4">
-                    {showSalesperson ? (
-                      <>
-                        <div>
-                          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-xs font-medium text-muted-foreground">
-                              年度人员汇总
-                            </span>
-                            <span className="text-[11px] text-muted-foreground">
-                              {yearAmounts.missingRateCount > 0 ? (
-                                <span className="text-amber-600">
-                                  {yearAmounts.missingRateCount} 行美元订单未计入
-                                </span>
-                              ) : (
-                                '跨月合并 · 按收益人查看'
-                              )}
-                            </span>
-                          </div>
-                          {visiblePeople.length > 0 ? (
-                            <div className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(190px,1fr))]">
-                              {visiblePeople.map((person) => {
-                                const total = amountsTotal(person.amounts, includeSupervisor)
-                                const positive = total !== 0
-                                return (
-                                  <div
-                                    key={person.salespersonName}
-                                    className={`min-w-0 rounded-md border px-3 py-2.5 ${
-                                      positive ? 'bg-background' : 'bg-muted/20'
-                                    }`}
-                                  >
-                                    <div className="flex min-w-0 items-center gap-2">
-                                      <span
-                                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-medium"
-                                        style={avatarStyle(person.salespersonName)}
-                                      >
-                                        {initialOf(person.salespersonName)}
-                                      </span>
-                                      <span
-                                        className={`truncate text-[13px] font-medium ${
-                                          positive ? '' : 'text-muted-foreground'
-                                        }`}
-                                      >
-                                        {person.salespersonName}
-                                      </span>
-                                      <span
-                                        className={`ml-auto whitespace-nowrap tabular-nums ${
-                                          positive
-                                            ? 'text-sm font-semibold'
-                                            : 'text-[11px] font-normal text-muted-foreground'
-                                        }`}
-                                      >
-                                        {positive ? formatAmount(total) : '暂无提成'}
-                                      </span>
-                                    </div>
-                                    <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 border-t border-dashed pt-2 text-[11px] text-muted-foreground">
-                                      {positive ? (
-                                        <>
-                                          <span>
-                                            产品{' '}
-                                            <b className="font-medium tabular-nums text-foreground/80">
-                                              {formatAmount(person.amounts.productAmount)}
-                                            </b>
-                                          </span>
-                                          <span>
-                                            运费{' '}
-                                            <b className="font-medium tabular-nums text-foreground/80">
-                                              {formatAmount(person.amounts.freightAmount)}
-                                            </b>
-                                          </span>
-                                          {includeSupervisor && (
-                                            <span>
-                                              主管{' '}
-                                              <b className="font-medium tabular-nums text-foreground/80">
-                                                {formatAmount(person.amounts.supervisorAmount)}
-                                              </b>
-                                            </span>
-                                          )}
-                                        </>
-                                      ) : (
-                                        <span>本年度已结清提成为 0</span>
-                                      )}
-                                      {person.amounts.missingRateCount > 0 && (
-                                        <span className="text-amber-600">
-                                          {person.amounts.missingRateCount} 行未计入
-                                        </span>
-                                      )}
-                                    </div>
-                                  </div>
-                                )
-                              })}
-                            </div>
-                          ) : (
-                            <ZeroEmpty onShowZero={() => setShowZero(true)} />
-                          )}
+                  {showSalesperson ? (
+                    <>
+                      <div>
+                        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                          <h4 className="text-xs font-medium text-muted-foreground">
+                            年度人员汇总
+                          </h4>
+                          <span className="text-[11px] text-muted-foreground">
+                            {yearAmounts.missingRateCount > 0 ? (
+                              <span className="text-amber-600">
+                                {yearAmounts.missingRateCount} 行美元订单未计入
+                              </span>
+                            ) : (
+                              `按收益人合并 ${group.months.length} 个结清月`
+                            )}
+                          </span>
                         </div>
+                        {visiblePeople.length > 0 ? (
+                          <SummaryTable
+                            rows={visiblePeople.map((person) => ({
+                              id: person.salespersonName,
+                              name: person.salespersonName,
+                              amounts: person.amounts,
+                            }))}
+                            includeSupervisor={includeSupervisor}
+                          />
+                        ) : (
+                          <ZeroEmpty
+                            message="本年度暂无有提成的收益人"
+                            onShowZero={() => setShowZero(true)}
+                          />
+                        )}
+                      </div>
 
-                        <div>
-                          <div className="mb-1 flex flex-wrap items-center justify-between gap-2 border-t pt-4">
-                            <span className="text-xs font-medium text-muted-foreground">
-                              月度明细
-                            </span>
-                            <span className="text-[11px] text-muted-foreground">
-                              默认展开最近有提成的月份
-                            </span>
-                          </div>
-                          <div className="space-y-1">
-                            {group.months.map((month) => {
-                              const monthAmounts = sumRows(month.rows)
-                              const visibleRows = month.rows.filter(keepRow)
-                              const monthExpanded = expandedPeriods.has(month.period)
-                              const hiddenCount = month.rows.length - visibleRows.length
-                              const isZero = amountsTotal(monthAmounts, includeSupervisor) === 0
-                              const isLatest = month.period === latestPeriod
+                      <div className="border-t pt-4">
+                        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                          <h4 className="text-xs font-medium text-muted-foreground">月度明细</h4>
+                          <span className="text-[11px] text-muted-foreground">
+                            最近有提成的月份已默认展开
+                          </span>
+                        </div>
+                        <div className="overflow-hidden rounded-md border">
+                          {group.months.map((month, monthIndex) => {
+                            const monthAmounts = sumRows(month.rows)
+                            const visibleRows = month.rows.filter(keepRow)
+                            const monthExpanded = expandedPeriods.has(month.period)
+                            const hiddenCount = month.rows.length - visibleRows.length
+                            const monthTotal = amountsTotal(monthAmounts, includeSupervisor)
+                            const isZero = monthTotal === 0
+                            const isLatest = month.period === latestPeriod
+                            const monthMeta =
+                              hiddenCount > 0
+                                ? visibleRows.length === 0
+                                  ? `${hiddenCount} 位零提成`
+                                  : `${visibleRows.length} 人 · ${hiddenCount} 位零提成已隐藏`
+                                : `${month.rows.length} 人`
 
-                              return (
-                                <div key={month.period} className="rounded-md">
-                                  <button
-                                    type="button"
-                                    className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-md px-2 py-2 text-left transition-colors hover:bg-muted/40"
-                                    aria-expanded={monthExpanded}
-                                    onClick={() =>
-                                      toggleKey(
-                                        setExpandedPeriods,
-                                        expandedPeriods,
-                                        month.period,
-                                      )
-                                    }
-                                  >
-                                    {monthExpanded ? (
-                                      <ChevronDown className="h-4 w-4 shrink-0" />
+                            return (
+                              <div
+                                key={month.period}
+                                className={monthIndex > 0 ? 'border-t' : undefined}
+                              >
+                                <button
+                                  type="button"
+                                  className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2.5 text-left transition-colors hover:bg-muted/40"
+                                  aria-expanded={monthExpanded}
+                                  onClick={() =>
+                                    toggleKey(
+                                      setExpandedPeriods,
+                                      expandedPeriods,
+                                      month.period,
+                                    )
+                                  }
+                                >
+                                  {monthExpanded ? (
+                                    <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+                                  ) : (
+                                    <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                                  )}
+                                  <span className="text-[13px] font-medium tabular-nums">
+                                    {month.period}
+                                  </span>
+                                  {isLatest && (
+                                    <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary ring-1 ring-inset ring-primary/20">
+                                      最新
+                                    </span>
+                                  )}
+                                  {isZero && (
+                                    <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                      无提成
+                                    </span>
+                                  )}
+                                  <span className="text-[11px] text-muted-foreground">
+                                    {monthMeta}
+                                  </span>
+                                  {monthAmounts.missingRateCount > 0 && (
+                                    <span className="text-[11px] text-amber-600">
+                                      {monthAmounts.missingRateCount} 行未计入
+                                    </span>
+                                  )}
+                                  <span className="ml-auto flex items-baseline gap-1.5">
+                                    {isZero ? (
+                                      <span className="text-[11px] text-muted-foreground">—</span>
                                     ) : (
-                                      <ChevronRight className="h-4 w-4 shrink-0" />
+                                      <>
+                                        <span className="text-[11px] text-muted-foreground">
+                                          合计
+                                        </span>
+                                        <strong className="whitespace-nowrap text-[13px] font-semibold tabular-nums">
+                                          {formatAmount(monthTotal)}
+                                        </strong>
+                                      </>
                                     )}
-                                    <span className="text-[13px] font-medium tabular-nums">
+                                  </span>
+                                </button>
+
+                                {monthExpanded && (
+                                  <div className="mb-3 ml-4 border-l pl-3 pr-3">
+                                    {visibleRows.length > 0 ? (
+                                      <SummaryTable
+                                        rows={visibleRows.map((row) => ({
+                                          id: `${row.salespersonName}-${row.period}`,
+                                          name: row.salespersonName,
+                                          amounts: row,
+                                        }))}
+                                        includeSupervisor={includeSupervisor}
+                                      />
+                                    ) : (
+                                      <ZeroEmpty
+                                        message="本月收益人均为 0 提成"
+                                        onShowZero={() => setShowZero(true)}
+                                      />
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[540px] text-sm">
+                        <thead className="bg-muted/40 text-[11px] text-muted-foreground">
+                          <tr>
+                            <th className="px-3 py-2 text-left font-medium">结清归属月</th>
+                            <th className="px-3 py-2 text-right font-medium">产品提成</th>
+                            <th className="px-3 py-2 text-right font-medium">运费提成</th>
+                            {includeSupervisor && (
+                              <th className="px-3 py-2 text-right font-medium">主管分成</th>
+                            )}
+                            <th className="px-3 py-2 text-right font-medium">总提成</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {group.months.map((month) => {
+                            const monthAmounts = sumRows(month.rows)
+                            const total = amountsTotal(monthAmounts, includeSupervisor)
+                            const zero = total === 0
+                            return (
+                              <tr key={month.period} className="border-t">
+                                <td className="px-3 py-2">
+                                  <span className="flex flex-wrap items-center gap-1.5">
+                                    <span
+                                      className={zero ? 'text-muted-foreground' : ''}
+                                    >
                                       {month.period}
                                     </span>
-                                    {isLatest && (
-                                      <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary ring-1 ring-inset ring-primary/20">
-                                        最新
-                                      </span>
-                                    )}
-                                    {isZero && (
+                                    {zero && (
                                       <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
                                         无提成
                                       </span>
                                     )}
-                                    <span
-                                      className="text-[11px] text-muted-foreground"
-                                      title={
-                                        hiddenCount > 0
-                                          ? `已隐藏 ${hiddenCount} 位零提成收益人`
-                                          : undefined
-                                      }
-                                    >
-                                      {hiddenCount > 0
-                                        ? `${visibleRows.length} / ${month.rows.length} 人`
-                                        : `${month.rows.length} 人`}
-                                    </span>
-                                    <span className="ml-auto flex flex-wrap items-baseline justify-end gap-x-4 gap-y-1">
-                                      <MonthMetric
-                                        label="产品"
-                                        value={monthAmounts.productAmount}
-                                      />
-                                      <MonthMetric
-                                        label="运费"
-                                        value={monthAmounts.freightAmount}
-                                      />
-                                      {includeSupervisor && (
-                                        <MonthMetric
-                                          label="主管"
-                                          value={monthAmounts.supervisorAmount}
-                                        />
-                                      )}
-                                      <MonthMetric
-                                        label="合计"
-                                        value={amountsTotal(monthAmounts, includeSupervisor)}
-                                        strong
-                                      />
-                                    </span>
-                                  </button>
-
-                                  {monthExpanded && (
-                                    <div className="mb-2 ml-3 border-l pl-3">
-                                      {visibleRows.length > 0 ? (
-                                        <div className="overflow-x-auto rounded-md border">
-                                          <table className="w-full min-w-[540px] text-sm">
-                                            <thead className="bg-muted/40 text-[11px] text-muted-foreground">
-                                              <tr>
-                                                <th className="px-3 py-2 text-left font-medium">
-                                                  收益人
-                                                </th>
-                                                <th className="px-3 py-2 text-right font-medium">
-                                                  产品提成
-                                                </th>
-                                                <th className="px-3 py-2 text-right font-medium">
-                                                  运费提成
-                                                </th>
-                                                {includeSupervisor && (
-                                                  <th className="px-3 py-2 text-right font-medium">
-                                                    主管分成
-                                                  </th>
-                                                )}
-                                                <th className="px-3 py-2 text-right font-medium">
-                                                  总提成
-                                                </th>
-                                              </tr>
-                                            </thead>
-                                            <tbody>
-                                              {visibleRows.map((row) => {
-                                                const total = rowTotal(row, includeSupervisor)
-                                                const zero = total === 0
-                                                return (
-                                                  <tr
-                                                    key={`${row.salespersonName}-${row.period}`}
-                                                    className="border-t"
-                                                  >
-                                                    <td className="px-3 py-2">
-                                                      <span className="flex flex-wrap items-center gap-1.5">
-                                                        <span
-                                                          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-medium"
-                                                          style={avatarStyle(
-                                                            row.salespersonName,
-                                                          )}
-                                                        >
-                                                          {initialOf(row.salespersonName)}
-                                                        </span>
-                                                        <span
-                                                          className={
-                                                            zero ? 'text-muted-foreground' : ''
-                                                          }
-                                                        >
-                                                          {row.salespersonName}
-                                                        </span>
-                                                        {zero && (
-                                                          <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                                                            无提成
-                                                          </span>
-                                                        )}
-                                                        {row.missingRateCount > 0 && (
-                                                          <span className="text-[11px] text-amber-600">
-                                                            {row.missingRateCount} 行未计入
-                                                          </span>
-                                                        )}
-                                                      </span>
-                                                    </td>
-                                                    <td
-                                                      className={`px-3 py-2 text-right tabular-nums ${
-                                                        row.productAmount === 0
-                                                          ? 'text-muted-foreground/60'
-                                                          : ''
-                                                      }`}
-                                                    >
-                                                      {displayAmount(row.productAmount)}
-                                                    </td>
-                                                    <td
-                                                      className={`px-3 py-2 text-right tabular-nums ${
-                                                        row.freightAmount === 0
-                                                          ? 'text-muted-foreground/60'
-                                                          : ''
-                                                      }`}
-                                                    >
-                                                      {displayAmount(row.freightAmount)}
-                                                    </td>
-                                                    {includeSupervisor && (
-                                                      <td
-                                                        className={`px-3 py-2 text-right tabular-nums ${
-                                                          row.supervisorAmount === 0
-                                                            ? 'text-muted-foreground/60'
-                                                            : ''
-                                                        }`}
-                                                      >
-                                                        {displayAmount(row.supervisorAmount)}
-                                                      </td>
-                                                    )}
-                                                    <td
-                                                      className={`px-3 py-2 text-right tabular-nums ${
-                                                        zero
-                                                          ? 'text-muted-foreground/60'
-                                                          : 'font-medium'
-                                                      }`}
-                                                    >
-                                                      {displayAmount(total)}
-                                                    </td>
-                                                  </tr>
-                                                )
-                                              })}
-                                            </tbody>
-                                          </table>
-                                        </div>
-                                      ) : (
-                                        <ZeroEmpty onShowZero={() => setShowZero(true)} />
-                                      )}
-                                    </div>
-                                  )}
-                                </div>
-                              )
-                            })}
-                          </div>
-                        </div>
-                      </>
-                    ) : (
-                      <div className="overflow-x-auto rounded-md border">
-                        <table className="w-full min-w-[540px] text-sm">
-                          <thead className="bg-muted/40 text-[11px] text-muted-foreground">
-                            <tr>
-                              <th className="px-3 py-2 text-left font-medium">结清归属月</th>
-                              <th className="px-3 py-2 text-right font-medium">产品提成</th>
-                              <th className="px-3 py-2 text-right font-medium">运费提成</th>
-                              <th className="px-3 py-2 text-right font-medium">总提成</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {group.months.map((month) => {
-                              const monthAmounts = sumRows(month.rows)
-                              const total = amountsTotal(monthAmounts, includeSupervisor)
-                              const zero = total === 0
-                              return (
-                                <tr key={month.period} className="border-t">
-                                  <td className="px-3 py-2">
-                                    <span className="flex flex-wrap items-center gap-1.5">
-                                      <span
-                                        className={`tabular-nums ${
-                                          zero ? 'text-muted-foreground' : ''
-                                        }`}
-                                      >
-                                        {month.period}
+                                    {monthAmounts.missingRateCount > 0 && (
+                                      <span className="text-[11px] text-amber-600">
+                                        {monthAmounts.missingRateCount} 行未计入
                                       </span>
-                                      {zero && (
-                                        <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                                          无提成
-                                        </span>
-                                      )}
-                                      {monthAmounts.missingRateCount > 0 && (
-                                        <span className="text-[11px] text-amber-600">
-                                          {monthAmounts.missingRateCount} 行未计入
-                                        </span>
-                                      )}
-                                    </span>
-                                  </td>
+                                    )}
+                                  </span>
+                                </td>
+                                <td
+                                  className={`px-3 py-2 text-right tabular-nums ${
+                                    monthAmounts.productAmount === 0
+                                      ? 'text-muted-foreground/60'
+                                      : ''
+                                  }`}
+                                >
+                                  {displayAmount(monthAmounts.productAmount)}
+                                </td>
+                                <td
+                                  className={`px-3 py-2 text-right tabular-nums ${
+                                    monthAmounts.freightAmount === 0
+                                      ? 'text-muted-foreground/60'
+                                      : ''
+                                  }`}
+                                >
+                                  {displayAmount(monthAmounts.freightAmount)}
+                                </td>
+                                {includeSupervisor && (
                                   <td
                                     className={`px-3 py-2 text-right tabular-nums ${
-                                      monthAmounts.productAmount === 0
+                                      monthAmounts.supervisorAmount === 0
                                         ? 'text-muted-foreground/60'
                                         : ''
                                     }`}
                                   >
-                                    {displayAmount(monthAmounts.productAmount)}
+                                    {displayAmount(monthAmounts.supervisorAmount)}
                                   </td>
-                                  <td
-                                    className={`px-3 py-2 text-right tabular-nums ${
-                                      monthAmounts.freightAmount === 0
-                                        ? 'text-muted-foreground/60'
-                                        : ''
-                                    }`}
-                                  >
-                                    {displayAmount(monthAmounts.freightAmount)}
-                                  </td>
-                                  <td
-                                    className={`px-3 py-2 text-right tabular-nums ${
-                                      zero
-                                        ? 'text-muted-foreground/60'
-                                        : 'font-medium'
-                                    }`}
-                                  >
-                                    {displayAmount(total)}
-                                  </td>
-                                </tr>
-                              )
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                  </div>
-                )}
+                                )}
+                                <td
+                                  className={`px-3 py-2 text-right tabular-nums ${
+                                    zero ? 'text-muted-foreground/60' : 'font-medium'
+                                  }`}
+                                >
+                                  {displayAmount(total)}
+                                </td>
+                              </tr>
+                            )
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
               </div>
             )
           })}
