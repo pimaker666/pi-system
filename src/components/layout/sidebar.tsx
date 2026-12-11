@@ -15,8 +15,8 @@ const MODE_COOKIE = 'pi_sidebar_mode'
 const COLLAPSED_GROUPS_KEY = 'pi_sidebar_collapsed_groups'
 
 const WIDTH_CLASS: Record<SidebarMode, string> = {
-  auto: 'w-16 md:w-[76px] xl:w-[248px]',
-  expanded: 'w-16 md:w-60 xl:w-[248px]',
+  auto: 'w-16 md:w-[76px] xl:w-[220px]',
+  expanded: 'w-16 md:w-[208px] xl:w-[220px]',
   collapsed: 'w-16 md:w-[76px]',
 }
 
@@ -53,8 +53,8 @@ const COLLAPSED_ITEMS_CLASS: Record<SidebarMode, string> = {
 }
 
 const SEARCH_WRAP_CLASS: Record<SidebarMode, string> = {
-  auto: 'hidden px-3 pb-2 pt-2.5 xl:block xl:px-3.5',
-  expanded: 'hidden px-3 pb-2 pt-2.5 md:block xl:px-3.5',
+  auto: 'hidden px-3 pb-2 pt-2.5 xl:block',
+  expanded: 'hidden px-3 pb-2 pt-2.5 md:block',
   collapsed: 'hidden',
 }
 
@@ -65,8 +65,8 @@ const BRAND_TEXT_CLASS: Record<SidebarMode, string> = {
 }
 
 const HEADER_CLASS: Record<SidebarMode, string> = {
-  auto: 'justify-center px-2 xl:justify-start xl:gap-2.5 xl:px-3.5',
-  expanded: 'justify-center px-2 md:justify-start md:gap-2.5 md:px-3.5',
+  auto: 'justify-center px-2 xl:justify-start xl:gap-2.5 xl:px-3',
+  expanded: 'justify-center px-2 md:justify-start md:gap-2.5 md:px-3',
   collapsed: 'justify-center px-2',
 }
 
@@ -83,8 +83,8 @@ const BADGE_POSITION_CLASS: Record<SidebarMode, string> = {
 }
 
 const NAV_CLASS: Record<SidebarMode, string> = {
-  auto: 'space-y-3 px-2 py-2 md:py-2.5 xl:px-2.5',
-  expanded: 'space-y-3 px-2 py-2 md:px-2.5',
+  auto: 'space-y-3 px-2 py-2 md:py-2.5 xl:px-2',
+  expanded: 'space-y-3 px-2 py-2 md:px-2',
   collapsed: 'space-y-2 px-2 py-2 md:py-2.5',
 }
 
@@ -96,8 +96,8 @@ const GROUP_SECTION_CLASS: Record<SidebarMode, string> = {
 }
 
 const FOOTER_CLASS: Record<SidebarMode, string> = {
-  auto: 'flex flex-col items-center gap-2 p-2.5 xl:flex-row xl:justify-between xl:px-3.5 xl:py-3',
-  expanded: 'flex flex-col items-center gap-2 p-2.5 md:flex-row md:justify-between md:px-3.5 md:py-3',
+  auto: 'flex flex-col items-center gap-2 p-2.5 xl:flex-row xl:justify-between xl:px-3 xl:py-3',
+  expanded: 'flex flex-col items-center gap-2 p-2.5 md:flex-row md:justify-between md:px-3 md:py-3',
   collapsed: 'flex flex-col items-center gap-2 p-2.5',
 }
 
