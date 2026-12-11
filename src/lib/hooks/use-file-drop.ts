@@ -14,12 +14,15 @@ export function validateImageFile(file: File, allowedTypes?: readonly string[]):
 }
 
 interface UseFileDropOptions {
-  onFile: (file: File) => void
+  /** 单文件场景：只取拖入的第一个文件。与 onFiles 同时提供时优先 onFiles。 */
+  onFile?: (file: File) => void
+  /** 多文件场景：一次拖入的所有文件。 */
+  onFiles?: (files: File[]) => void
   disabled?: boolean
 }
 
 /** 返回 dragging 高亮标记与一组拖放事件 props，挂到任意容器上即可接收拖入的文件。 */
-export function useFileDrop({ onFile, disabled = false }: UseFileDropOptions) {
+export function useFileDrop({ onFile, onFiles, disabled = false }: UseFileDropOptions) {
   const [dragging, setDragging] = useState(false)
   const depthRef = useRef(0)
 
@@ -47,8 +50,10 @@ export function useFileDrop({ onFile, disabled = false }: UseFileDropOptions) {
     depthRef.current = 0
     setDragging(false)
     if (disabled) return
-    const file = event.dataTransfer.files?.[0]
-    if (file) onFile(file)
+    const files = Array.from(event.dataTransfer.files ?? [])
+    if (files.length === 0) return
+    if (onFiles) onFiles(files)
+    else if (onFile) onFile(files[0])
   }
 
   return {

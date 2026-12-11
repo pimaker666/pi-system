@@ -66,6 +66,8 @@ import {
 } from '@/lib/actions/logistics'
 import { detectCarrier } from '@/lib/logistics/status'
 import { extractTrackingNumbers } from '@/lib/logistics/label'
+import { useFileDrop, validateImageFile } from '@/lib/hooks/use-file-drop'
+import { cn } from '@/lib/utils'
 import type { ShipmentOrderOption, ShipmentTrackView } from '@/types'
 
 type TabKey = 'all' | 'transit' | 'delivered' | 'attention'
@@ -135,6 +137,12 @@ export function ShipmentBoard({
   const [recognizing, setRecognizing] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const imageInputRef = useRef<HTMLInputElement>(null)
+  const { dragging: imageDragging, dropProps: imageDropProps } = useFileDrop({
+    onFiles: (files) => {
+      if (!recognizing) void handleImageFiles(files)
+    },
+    disabled: recognizing,
+  })
 
   useEffect(() => {
     const refresh = () => {
@@ -229,10 +237,32 @@ export function ShipmentBoard({
       toast.error('请选择图片文件')
       return
     }
-    if (images.length > 10) {
+
+    const files: File[] = []
+    let invalidCount = 0
+    let firstInvalid = ''
+    for (const file of images) {
+      const reason = validateImageFile(file)
+      if (reason) {
+        invalidCount += 1
+        if (!firstInvalid) firstInvalid = `${file.name || '图片'}：${reason}`
+        continue
+      }
+      files.push(file)
+    }
+    if (invalidCount > 0) {
+      toast.error(
+        invalidCount === 1
+          ? firstInvalid
+          : `${firstInvalid}（另有 ${invalidCount - 1} 张已跳过）`,
+      )
+    }
+    if (files.length === 0) return
+
+    if (files.length > 10) {
       toast.info('一次最多识别 10 张，已处理前 10 张')
     }
-    const files = images.slice(0, 10)
+    const accepted = files.slice(0, 10)
 
     setRecognizing(true)
     try {
@@ -250,7 +280,7 @@ export function ShipmentBoard({
       const reader = new BrowserMultiFormatReader(hints)
 
       const numbers: string[] = []
-      for (const file of files) {
+      for (const file of accepted) {
         const url = URL.createObjectURL(file)
         try {
           const result = await reader.decodeFromImageUrl(url)
@@ -263,7 +293,7 @@ export function ShipmentBoard({
       }
 
       if (numbers.length === 0) {
-        toast.error(`看完 ${files.length} 张图片，没识别到单号，请手动粘贴`)
+        toast.error(`看完 ${accepted.length} 张图片，没识别到单号，请手动粘贴`)
         return
       }
       const added = mergeRecognizedNumbers(numbers)
@@ -271,7 +301,7 @@ export function ShipmentBoard({
         toast.info('识别到的单号已经在输入框里了')
         return
       }
-      toast.success(`从 ${files.length} 张图片里识别到 ${added} 个单号，请核对后录入`)
+      toast.success(`从 ${accepted.length} 张图片里识别到 ${added} 个单号，请核对后录入`)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '图片识别失败')
     } finally {
@@ -517,18 +547,26 @@ export function ShipmentBoard({
           <DialogHeader>
             <DialogTitle>添加运单</DialogTitle>
             <DialogDescription>
-              可以直接粘贴图片（⌘V / Ctrl+V，支持多张）或上传面单照片自动识别单号；也可以手动粘贴单号，一行一个。录入后会自动抓取货代轨迹。
+              可以直接粘贴或拖拽图片（⌘V / Ctrl+V，支持多张）自动识别单号；也可以手动粘贴单号，一行一个。录入后会自动抓取货代轨迹。
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3" onPaste={handlePaste}>
-            <div className="flex flex-col items-center gap-1 rounded-md border border-dashed px-4 py-3 text-center text-sm text-muted-foreground">
-              <Upload className="h-4 w-4" />
+            <div
+              {...imageDropProps}
+              className={cn(
+                'flex flex-col items-center gap-1 rounded-md border border-dashed px-4 py-3 text-center text-sm text-muted-foreground transition-colors',
+                imageDragging && 'border-primary bg-primary/5 text-foreground',
+              )}
+            >
+              <Upload className={cn('h-4 w-4', imageDragging && 'text-primary')} />
               <div>
-                {recognizing ? (
+                {imageDragging ? (
+                  '松开鼠标即可识别图片'
+                ) : recognizing ? (
                   '正在识别图片…'
                 ) : (
                   <>
-                    粘贴图片（⌘V / Ctrl+V）或
+                    粘贴图片（⌘V / Ctrl+V）、拖拽图片到此处，或
                     <button
                       type="button"
                       className="mx-1 font-medium text-foreground underline underline-offset-2"
@@ -540,11 +578,13 @@ export function ShipmentBoard({
                   </>
                 )}
               </div>
-              <div className="text-xs">从面单条码识别运单号，结果会填到下面供你核对</div>
+              <div className="text-xs">
+                支持拖放或选择 JPG/PNG/WebP 图片，最大 20MB；从面单条码识别运单号
+              </div>
               <input
                 ref={imageInputRef}
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp"
                 multiple
                 className="hidden"
                 onChange={(event) => {
