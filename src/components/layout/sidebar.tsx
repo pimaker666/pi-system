@@ -15,8 +15,8 @@ const MODE_COOKIE = 'pi_sidebar_mode'
 const COLLAPSED_GROUPS_KEY = 'pi_sidebar_collapsed_groups'
 
 const WIDTH_CLASS: Record<SidebarMode, string> = {
-  auto: 'w-16 md:w-[76px] xl:w-[220px]',
-  expanded: 'w-16 md:w-[208px] xl:w-[220px]',
+  auto: 'w-16 md:w-[76px] xl:w-[180px]',
+  expanded: 'w-16 md:w-[180px]',
   collapsed: 'w-16 md:w-[76px]',
 }
 
