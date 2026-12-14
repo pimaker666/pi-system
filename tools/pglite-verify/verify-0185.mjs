@@ -52,9 +52,14 @@ for (const file of files) await apply(file)
 console.log(`APPLY PASS ${files.length} migrations`)
 
 const migration = '0185_shipment_track_freight_cost.sql'
-if (files.at(-1) !== migration) throw new Error(`FAIL ${migration} is not the latest migration`)
-await apply(migration)
-console.log('PASS 0185 is idempotent')
+if (!files.includes(migration)) throw new Error(`FAIL ${migration} is missing from replay`)
+// 0185 已不是最新迁移时不再单独重放，否则会把 0186 之后重定义的成本/结清函数回退。
+if (files.at(-1) === migration) {
+  await apply(migration)
+  console.log('PASS 0185 is idempotent')
+} else {
+  console.log('PASS 0185 applied in order (later migrations own final function definitions)')
+}
 
 async function scalar(sql) {
   const result = await db.query(sql)
