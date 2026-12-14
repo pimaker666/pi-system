@@ -6,6 +6,7 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { toast } from 'sonner'
 import Image from 'next/image'
+import { z } from 'zod'
 import { productSchema, type ProductInput, CURRENCIES } from '@/schemas/product'
 import { createProduct, updateProduct } from '@/lib/actions/products'
 import { useImageUpload } from '@/lib/hooks/use-image-upload'
@@ -27,6 +28,17 @@ import type { Product, ProductGroup } from '@/types'
 
 const NO_GROUP = '__none__'
 
+// 新增产品必选分组；编辑旧产品仍保留 productSchema，兼容历史未分组数据。
+const createProductFormSchema = productSchema.superRefine((values, ctx) => {
+  if (!values.group_id) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['group_id'],
+      message: '请选择产品分组',
+    })
+  }
+})
+
 export function ProductForm({
   product,
   groups = [],
@@ -46,7 +58,7 @@ export function ProductForm({
     watch,
     formState: { errors },
   } = useForm<ProductInput>({
-    resolver: zodResolver(productSchema),
+    resolver: zodResolver(product ? productSchema : createProductFormSchema),
     defaultValues: {
       name: product?.name ?? '',
       description: product?.description ?? '',
@@ -163,16 +175,19 @@ export function ProductForm({
       </div>
 
       <div className="space-y-2">
-        <Label>分组</Label>
+        <Label>
+          分组
+          {!product && <span className="ml-0.5 text-destructive">*</span>}
+        </Label>
         <Select
-          value={groupId ? groupId : NO_GROUP}
-          onValueChange={(v) => setValue('group_id', v === NO_GROUP ? '' : v)}
+          value={groupId || (product ? NO_GROUP : '')}
+          onValueChange={(v) => setValue('group_id', v === NO_GROUP ? '' : v, { shouldValidate: true })}
         >
-          <SelectTrigger>
-            <SelectValue placeholder="选择分组" />
+          <SelectTrigger aria-invalid={Boolean(errors.group_id)}>
+            <SelectValue placeholder="请选择分组" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={NO_GROUP}>未分组</SelectItem>
+            {product && <SelectItem value={NO_GROUP}>未分组</SelectItem>}
             {groups.map((g) => (
               <SelectItem key={g.id} value={g.id}>
                 {g.name}
@@ -180,6 +195,14 @@ export function ProductForm({
             ))}
           </SelectContent>
         </Select>
+        {errors.group_id && (
+          <p className="text-sm text-destructive">{errors.group_id.message}</p>
+        )}
+        {!product && groups.length === 0 && (
+          <p className="text-sm text-muted-foreground">
+            暂无产品分组，请先到「产品分组」中创建。
+          </p>
+        )}
       </div>
 
       <div className="grid grid-cols-2 gap-4">

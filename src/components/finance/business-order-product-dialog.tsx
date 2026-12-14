@@ -47,7 +47,6 @@ interface BusinessOrderProductDialogProps {
   onCreated: (product: Product) => void
 }
 
-const NO_GROUP = '__none__'
 const MAX_IMAGE_SIZE = 20 * 1024 * 1024
 const PRODUCT_IMAGE_PREFIX = '/storage/v1/object/public/product-images/'
 
@@ -185,6 +184,11 @@ export function BusinessOrderProductDialog({
     event.preventDefault()
     event.stopPropagation()
 
+    if (!groupId) {
+      toast.error('请选择产品分组')
+      return
+    }
+
     startTransition(async () => {
       try {
         const result = await createOrderScopedProduct({
@@ -196,7 +200,7 @@ export function BusinessOrderProductDialog({
           unit_price: unitPrice === '' ? 0 : Number(unitPrice),
           currency,
           image_url: imageUrl,
-          group_id: groupId || null,
+          group_id: groupId,
         })
 
         if (!result.ok || !result.product) {
@@ -290,16 +294,15 @@ export function BusinessOrderProductDialog({
               />
             </div>
             <div className="space-y-2">
-              <Label>分组</Label>
-              <Select
-                value={groupId || NO_GROUP}
-                onValueChange={(value) => setGroupId(value === NO_GROUP ? '' : value)}
-              >
+              <Label>
+                分组
+                <span className="ml-0.5 text-destructive">*</span>
+              </Label>
+              <Select value={groupId} onValueChange={setGroupId}>
                 <SelectTrigger>
-                  <SelectValue placeholder="选择分组" />
+                  <SelectValue placeholder="请选择分组" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={NO_GROUP}>未分组</SelectItem>
                   {productGroups.map((group) => (
                     <SelectItem key={group.id} value={group.id}>
                       {group.name}
@@ -307,6 +310,11 @@ export function BusinessOrderProductDialog({
                   ))}
                 </SelectContent>
               </Select>
+              {productGroups.length === 0 && (
+                <p className="text-xs text-muted-foreground">
+                  暂无产品分组，请先到「产品分组」中创建。
+                </p>
+              )}
             </div>
             <div className="space-y-2">
               <Label htmlFor="order_product_price">单价（{currency}）</Label>

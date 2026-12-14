@@ -3,7 +3,12 @@
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { hasCurrentPermission, requireApproved, requireFinanceAccess, requireProfile } from '@/lib/auth'
-import { productFinancialSchema, orderScopedProductSchema, productSchema } from '@/schemas/product'
+import {
+  createProductSchema,
+  productFinancialSchema,
+  orderScopedProductSchema,
+  productSchema,
+} from '@/schemas/product'
 import type { OrderScopedProductInput, ProductFinancialInput } from '@/schemas/product'
 import type { PendingApproval, Product } from '@/types'
 
@@ -67,7 +72,7 @@ export async function createOrderScopedProduct(
     weight_g: parsed.data.weight_g ?? null,
     image_url: parsed.data.image_url || null,
     category: parsed.data.category || null,
-    group_id: parsed.data.group_id || null,
+    group_id: parsed.data.group_id,
     is_active: false,
     created_by: profile.id,
   }
@@ -131,9 +136,9 @@ export async function updateProductFinancials(
   return { ok: true }
 }
 
-function parseProduct(formData: FormData) {
+function readProductFormData(formData: FormData) {
   // SKU 不来自表单：新建时服务端自动编排，编辑时保留原值。
-  return productSchema.safeParse({
+  return {
     name: formData.get('name'),
     description: formData.get('description') || '',
     specification: formData.get('specification') || '',
@@ -145,14 +150,23 @@ function parseProduct(formData: FormData) {
     category: formData.get('category') || '',
     group_id: formData.get('group_id') || '',
     is_active: formData.get('is_active') === 'on' || formData.get('is_active') === 'true',
-  })
+  }
+}
+
+function parseProduct(formData: FormData) {
+  return productSchema.safeParse(readProductFormData(formData))
 }
 
 export async function createProduct(formData: FormData): Promise<ActionResult> {
   const profile = await requireProfile()
-  const parsed = parseProduct(formData)
+  const parsed = createProductSchema.safeParse(readProductFormData(formData))
   if (!parsed.success) {
-    return { ok: false, fieldErrors: parsed.error.flatten().fieldErrors }
+    const fieldErrors = parsed.error.flatten().fieldErrors
+    return {
+      ok: false,
+      error: fieldErrors.group_id?.[0] ?? Object.values(fieldErrors).flat()[0],
+      fieldErrors,
+    }
   }
 
   const supabase = await createClient()
@@ -163,7 +177,7 @@ export async function createProduct(formData: FormData): Promise<ActionResult> {
     weight_g: parsed.data.weight_g ?? null,
     image_url: parsed.data.image_url || null,
     category: parsed.data.category || null,
-    group_id: parsed.data.group_id || null,
+    group_id: parsed.data.group_id,
     created_by: profile.id,
   }
 

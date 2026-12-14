@@ -55,8 +55,19 @@ export const productSchema = z.object({
   is_active: z.boolean().default(true),
 })
 
+const requiredProductGroupIdSchema = z
+  .string({ required_error: '请选择产品分组', invalid_type_error: '请选择产品分组' })
+  .trim()
+  .min(1, '请选择产品分组')
+  .uuid('请选择产品分组')
+
+// 新增产品必须选择产品分组；编辑旧产品仍沿用 productSchema，避免历史未分组产品无法保存。
+export const createProductSchema = productSchema.extend({
+  group_id: requiredProductGroupIdSchema,
+})
+
 // 订单页新建的普通产品一律不上架，因此上架开关不在输入范围内。
-export const orderScopedProductSchema = productSchema.omit({ is_active: true })
+export const orderScopedProductSchema = createProductSchema.omit({ is_active: true })
 
 export const productFinancialSchema = z.object({
   product_id: z.string().uuid('产品 ID 无效'),
@@ -74,6 +85,7 @@ export const productGroupSchema = z.object({
 })
 
 export type ProductInput = z.infer<typeof productSchema>
+export type CreateProductInput = z.infer<typeof createProductSchema>
 export type OrderScopedProductInput = z.infer<typeof orderScopedProductSchema>
 export type ProductFinancialInput = z.infer<typeof productFinancialSchema>
 export type ProductGroupInput = z.infer<typeof productGroupSchema>
