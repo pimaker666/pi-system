@@ -129,7 +129,7 @@ export function SettledExchangeRateBar({ plan, canManage }: SettledExchangeRateB
       </div>
       <p className="mt-2 text-xs leading-5 text-muted-foreground">
         美元订单的产品实收按此汇率折算人民币，人民币订单固定为 1；保存后立即重算当前筛选的产品毛利率。
-        覆盖已有汇率会同步影响业务业绩、财务总览的人民币折算（利润核算仍用提成结算时锁定的汇率）。
+        覆盖已有汇率会同步影响业务业绩的人民币折算（利润核算仍用提成结算时锁定的汇率）。
         {plan.lockedMissingRateOrderCount > 0 && (
           <> 另有 {plan.lockedMissingRateOrderCount} 笔已特别关闭的美元订单缺汇率，字段被冻结，无法在此补录。</>
         )}
@@ -160,7 +160,7 @@ export function SettledExchangeRateBar({ plan, canManage }: SettledExchangeRateB
                   </p>
                 )}
                 <p className="text-xs text-muted-foreground">
-                  订单汇率同时用于订单人民币总额，保存后业务业绩与财务总览的折算金额会一起变化。
+                  订单汇率同时用于订单人民币总额，保存后业务业绩的折算金额会一起变化。
                 </p>
               </div>
             </AlertDialogDescription>

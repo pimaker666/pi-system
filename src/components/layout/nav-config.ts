@@ -49,12 +49,6 @@ export const NAV: NavItem[] = [
     icon: ClipboardCheck,
     attentionBadge: 'approval',
   },
-  {
-    href: '/finance',
-    label: '财务总览',
-    icon: BarChart3,
-    requiredFinancePage: 'overview',
-  },
   { href: '/pi/create', label: '开具 PI', icon: FilePlus2 },
   {
     href: '/pi/history',
@@ -182,7 +176,7 @@ export const NAV: NavItem[] = [
 ]
 
 export const NAV_GROUPS = [
-  { label: null, hrefs: ['/dashboard', '/approvals', '/finance'] },
+  { label: null, hrefs: ['/dashboard', '/approvals'] },
   { label: 'PI 与工具', hrefs: ['/pi/create', '/pi/history', '/weight-calc', '/quote'] },
   {
     label: '订单与收款',

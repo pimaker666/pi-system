@@ -69,7 +69,6 @@ export const getFinancePageAccess = cache(async (): Promise<FinancePageAccess> =
   if (error) throw new Error(`读取财务页面权限失败：${error.message}`)
   const granted = (data ?? {}) as Record<string, boolean>
   return {
-    overview: granted[FINANCE_PAGE_KEYS.overview] === true,
     journal: granted[FINANCE_PAGE_KEYS.journal] === true,
     costs: granted[FINANCE_PAGE_KEYS.costs] === true,
     settledOrders: granted[FINANCE_PAGE_KEYS.settledOrders] === true,

@@ -38,7 +38,6 @@ function PrefetchOnIntentLink({
 const financeNavGroups = [
   {
     items: [
-      { href: '/finance', label: '财务总览', financePage: 'overview' },
       { href: '/finance/journal', label: '日记账', financePage: 'journal' },
       { href: '/finance/journal/overview', label: '收支总览', financePage: 'journal' },
       { href: '/finance/daily-orders', label: '每日订单' },
@@ -106,10 +105,7 @@ export function FinanceNav({
   const items = groups.flatMap((group) => group.items)
 
   const activeHref = items.reduce<string>((best, item) => {
-    const matches =
-      item.href === '/finance'
-        ? pathname === item.href
-        : pathname === item.href || pathname.startsWith(`${item.href}/`)
+    const matches = pathname === item.href || pathname.startsWith(`${item.href}/`)
     if (matches && item.href.length > best.length) return item.href
     return best
   }, '')

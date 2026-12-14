@@ -25,7 +25,6 @@ export const permissionGroups: { title: string; description: string; items: Perm
     title: '财务与资料',
     description: '财务数据、产品、客户与 PI 的日常维护权限。',
     items: [
-      { path: 'finance.page.overview', label: '财务总览', description: '查看财务汇总与最近订单' },
       { path: 'finance.page.journal', label: '财务日记账', description: '查看日记账、收支总览并导出流水' },
       { path: 'finance.page.costs', label: '订单成本', description: '查看订单成本并登记结算' },
       { path: 'finance.page.settled_orders', label: '成本已结算', description: '查看成本已结算订单列表' },

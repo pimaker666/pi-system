@@ -4,7 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import type { FinanceOrder, FinanceTransaction, Profile } from '@/types'
 
 export default async function FinanceTransactionsPage() {
-  await requireFinancePage('overview')
+  await requireFinancePage('journal')
   const supabase = await createClient()
 
   // 流水与可选订单都按时间倒序展示，宽裕上限只用于兜底，正常业务量不会触顶。

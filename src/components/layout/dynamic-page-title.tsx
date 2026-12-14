@@ -20,7 +20,7 @@ function pageTitleForPath(pathname: string): string {
     NAV.find((item) => !item.match && item.href === pathname) ??
     // 2. 自定义 match（PI 历史、产品库、权限管理等排除型规则）
     NAV.find((item) => !!item.match && item.match!(pathname)) ??
-    // 3. 前缀兜底（如 /finance 之下的未知子页归入「财务总览」）
+    // 3. 前缀兜底（如 /finance/daily-orders 下的未知子页归入「每日订单」）
     NAV.find((item) => !item.match && pathname.startsWith(`${item.href}/`))
   const page = nav?.label ?? EXTRA_TITLES[pathname] ?? null
   return page ? `${page} - ${APP_TITLE}` : APP_TITLE
