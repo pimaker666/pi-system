@@ -658,8 +658,8 @@ export function ShipmentBoard({
                 : '没有匹配的运单'}
             </p>
           ) : (
-            <Table>
-              <TableHeader>
+            <Table containerClassName="overflow-visible">
+              <TableHeader className="[&_th]:sticky [&_th]:top-0 [&_th]:z-20 [&_th]:bg-slate-100/95 [&_th]:font-semibold [&_th]:text-slate-700 [&_th]:shadow-[inset_0_-1px_0_hsl(var(--border))] [&_th]:backdrop-blur">
                 <TableRow>
                   <TableHead className="w-[24%]">运单号</TableHead>
                   <TableHead>客户 / 订单</TableHead>
