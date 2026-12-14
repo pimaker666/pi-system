@@ -1,7 +1,7 @@
 import type { BusinessOrderProfitRow } from '@/lib/business-order-profit-query'
 
 export type ProfitExpenseCategory = string
-export type ProfitExpenseScope = 'direct' | 'shared'
+export type ProfitExpenseScope = 'direct' | 'shared' | 'company'
 export type ProfitAllocationBasis = 'revenue' | 'order_count' | 'profit' | 'manual'
 
 export interface ProfitExpenseCategoryOption {
@@ -77,6 +77,7 @@ export function round2(value: number) {
 export interface ProfitExpenseTotals {
   total: number
   unallocated: number
+  company: number
   byCategory: Record<string, number>
 }
 
@@ -84,18 +85,24 @@ export function totalsFromExpenseEntries(entries: ProfitExpenseEntry[]): ProfitE
   const totals: ProfitExpenseTotals = {
     total: 0,
     unallocated: 0,
+    company: 0,
     byCategory: {},
   }
   for (const entry of entries) {
     totals.total += entry.amount_cny
     totals.byCategory[entry.category] =
       (totals.byCategory[entry.category] ?? 0) + entry.amount_cny
+    if (entry.scope === 'company') {
+      totals.company += entry.amount_cny
+      continue
+    }
     totals.unallocated += entry.allocations
       .filter((allocation) => !allocation.shop_id)
       .reduce((sum, allocation) => sum + allocation.amount_cny, 0)
   }
   totals.total = round2(totals.total)
   totals.unallocated = round2(totals.unallocated)
+  totals.company = round2(totals.company)
   for (const code of Object.keys(totals.byCategory)) {
     totals.byCategory[code] = round2(totals.byCategory[code])
   }

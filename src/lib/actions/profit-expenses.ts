@@ -39,7 +39,7 @@ const saveSchema = z.object({
   category: z.string().trim().regex(/^[a-z0-9_]{1,64}$/, '费用科目无效'),
   title: z.string().trim().min(1, '项目名称不能为空').max(200, '项目名称最多 200 个字符'),
   amountCny: z.coerce.number().positive('费用金额必须大于 0').max(999999999999),
-  scope: z.enum(['direct', 'shared']),
+  scope: z.enum(['direct', 'shared', 'company']),
   directShopId: z.string().uuid().nullable().optional(),
   allocationBasis: z.enum(['revenue', 'order_count', 'profit', 'manual']).nullable().optional(),
   note: z.string().trim().max(500, '备注最多 500 个字符').nullable().optional(),
@@ -251,6 +251,16 @@ export async function getProfitExpenseEntriesForPeriods(
 async function buildServerAllocations(
   input: SaveProfitExpenseInput,
 ): Promise<ProfitExpenseAllocation[]> {
+  if (input.scope === 'company') {
+    return [
+      {
+        shop_id: null,
+        shop_name: '公司',
+        ratio: 1,
+        amount_cny: input.amountCny,
+      },
+    ]
+  }
   if (input.scope === 'direct') {
     const allocation = input.allocations[0]
     return [
@@ -314,6 +324,10 @@ export async function saveProfitExpense(input: SaveProfitExpenseInput) {
     }
     if (data.allocations[0].shop_id !== data.directShopId) {
       return { ok: false as const, error: '直接费用分摊店铺与所选店铺不一致' }
+    }
+  } else if (data.scope === 'company') {
+    if (data.allocations.length !== 1 || data.allocations[0].shop_id !== null) {
+      return { ok: false as const, error: '公司费用不能归属或分摊到店铺' }
     }
   } else if (!data.allocationBasis) {
     return { ok: false as const, error: '共同费用必须选择有效分摊方式' }

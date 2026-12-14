@@ -303,7 +303,7 @@ export default async function FinanceProfitPage({
             <h1 className="text-2xl font-semibold tracking-tight">利润核算</h1>
             <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
               仅纳入产品成本与提成均已结清的订单；金额按结清汇率统一折算为人民币，归属月份取两者最后确认的月份。
-              支持按全年或任意月份区间汇总，默认展示本年全年；其他运费、人工工资和其他费用仍按月录入，可直归店铺或分摊到多个店铺，形成摊后净利。
+              支持按全年或任意月份区间汇总，默认展示本年全年；其他运费、人工工资和其他费用仍按月录入，可直归店铺、分摊到多个店铺或归属公司，形成摊后净利。
             </p>
           </div>
         </div>
@@ -410,7 +410,7 @@ export default async function FinanceProfitPage({
                 <p>④ 产品成本：Σ(结清单价 × 数量)；运费成本、运费提成率取订单成本页填写值。</p>
                 <p>⑤ 产品提成：商品行实收 × 提成率；运费提成：(运费实收 − 运费成本) × 运费提成率。</p>
                 <p>⑥ 手续费：优先取订单录入的手续费，未填时取利润页手工维护值，均按汇率折算。</p>
-                <p>⑦ 其他费用：按月录入的其他运费、人工工资和其他费用，按直归店铺或分摊明细扣减到店铺；订单明细仍保留分摊前利润。</p>
+                <p>⑦ 其他费用：按月录入的其他运费、人工工资和其他费用，可直归店铺、分摊到多个店铺或归属公司；公司费用不摊入店铺，全额从总利润扣减；订单明细仍保留分摊前利润。</p>
               </div>
             </details>
           </div>
@@ -439,8 +439,11 @@ export default async function FinanceProfitPage({
                 <div className="text-xs font-medium text-muted-foreground">费用影响</div>
                 <p className="mt-1 leading-6">
                   {range.label}其他费用 {money(expenseTotal)}，占实收 {percentText(sharePercent(expenseTotal, received))}；扣除后净利率 {percentText(profitRate)}。
+                  {expenseTotals.company > 0.005 && (
+                    <> 其中公司承担 {money(expenseTotals.company)}。</>
+                  )}
                   {expenseTotals.unallocated > 0.005 && (
-                    <> 其中 {money(expenseTotals.unallocated)} 未分摊到店铺。</>
+                    <> 另有 {money(expenseTotals.unallocated)} 未分摊到店铺。</>
                   )}
                 </p>
               </div>

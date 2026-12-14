@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { Check, ChevronDown, Lock, Pencil, Plus, Tags, Trash2, Unlock, X } from 'lucide-react'
+import { Building2, Check, ChevronDown, Lock, Pencil, Plus, Tags, Trash2, Unlock, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -306,6 +306,9 @@ export function ProfitExpenses({
   }
 
   function buildAllocations(): ProfitExpenseAllocation[] | null {
+    if (form.scope === 'company') {
+      return [{ shop_id: null, shop_name: '公司', ratio: 1, amount_cny: amountNumber }]
+    }
     if (form.scope === 'direct') {
       const shop = overview.shops.find((item) => item.id === form.directShopId)
       if (!shop) {
@@ -550,6 +553,11 @@ export function ProfitExpenses({
         <div className="rounded-lg border bg-muted/20 px-3 py-2">
           <div className="text-xs text-muted-foreground">费用合计</div>
           <div className="mt-0.5 text-lg font-semibold tabular-nums">{money(totals.total)}</div>
+          {totals.company > 0 && (
+            <div className="mt-0.5 text-[11px] text-muted-foreground">
+              其中公司费用 {money(totals.company)}
+            </div>
+          )}
         </div>
         {summaryCategories.map((category) => (
           <div key={category.code} className="rounded-lg border bg-muted/20 px-3 py-2">
@@ -610,7 +618,15 @@ export function ProfitExpenses({
                   {money(entry.amount_cny)}
                 </TableCell>
                 <TableCell className="min-w-[220px] text-sm">
-                  {entry.scope === 'direct' ? (
+                  {entry.scope === 'company' ? (
+                    <>
+                      <span className="inline-flex items-center gap-1.5">
+                        <Building2 className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                        公司承担
+                      </span>
+                      <div className="mt-0.5 text-xs text-muted-foreground">不计入店铺</div>
+                    </>
+                  ) : entry.scope === 'direct' ? (
                     <span>{allocated[0]?.shop_name ?? '—'}</span>
                   ) : (
                     <details className="group">
@@ -697,7 +713,7 @@ export function ProfitExpenses({
           <DialogHeader>
             <DialogTitle>{editing ? '编辑费用' : '新增费用'}</DialogTitle>
             <DialogDescription>
-              费用只参与店铺摊后净利，不会改写订单明细中的利润。归属月份：{period}。
+              费用按归属方式计入店铺摊后净利或公司总支出，不会改写订单明细中的利润。归属月份：{period}。
               人工工资请填写未包含在订单提成中的部分，避免重复扣减。
             </DialogDescription>
           </DialogHeader>
@@ -766,9 +782,19 @@ export function ProfitExpenses({
                 >
                   多店分摊
                 </button>
+                <button
+                  type="button"
+                  className={`rounded-md px-3 py-1.5 text-sm transition-colors ${
+                    form.scope === 'company' ? 'bg-background font-medium shadow-sm' : 'text-muted-foreground'
+                  }`}
+                  onClick={() => setForm({ ...form, scope: 'company' })}
+                >
+                  归属公司
+                </button>
               </div>
               <p className="text-xs text-muted-foreground">
-                直接归店：全额计入一个店铺；多店分摊：按实收、订单净利、订单数或手工金额拆到多个店铺。
+                直接归店：全额计入一个店铺；多店分摊：按实收、订单净利、订单数或手工金额拆到多个店铺；
+                归属公司：全额作为公司支出，从总利润中扣减，不摊入店铺。
               </p>
             </div>
 
@@ -792,7 +818,7 @@ export function ProfitExpenses({
                   </SelectContent>
                 </Select>
               </div>
-            ) : (
+            ) : form.scope === 'shared' ? (
               <div className="space-y-3">
                 <div className="space-y-1.5">
                   <Label>分摊方式</Label>
@@ -900,6 +926,17 @@ export function ProfitExpenses({
                     )}
                   </div>
                 </div>
+              </div>
+            ) : (
+              <div className="rounded-lg border border-dashed bg-muted/20 px-3 py-3 text-sm text-muted-foreground">
+                <div className="flex items-center gap-2 font-medium text-foreground">
+                  <Building2 className="h-4 w-4" aria-hidden="true" />
+                  公司统一支出
+                </div>
+                <p className="mt-1 leading-6">
+                  该费用不归属任何店铺，将全额计入 {period} 公司支出，直接扣减总利润和月度净利；
+                  店铺摊后净利不受影响。
+                </p>
               </div>
             )}
 

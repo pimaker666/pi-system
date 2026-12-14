@@ -139,3 +139,20 @@ test('汇总费用时区分已分摊与未分摊', () => {
   assert.equal(totals.byCategory.other, 900)
   assert.deepEqual(Object.fromEntries(expenseByShop(entries)), { a: 400, b: 300 })
 })
+
+test('公司费用计入总额与科目，但不算未分摊、也不落到店铺', () => {
+  const entries = [
+    entry(400, [{ shop_id: 'a', amount_cny: 400, ratio: 1 }]),
+    {
+      ...entry(500, [{ shop_id: null, amount_cny: 500, ratio: 1 }]),
+      scope: 'company' as const,
+      allocation_basis: null,
+    },
+  ]
+  const totals = totalsFromExpenseEntries(entries)
+  assert.equal(totals.total, 900)
+  assert.equal(totals.company, 500)
+  assert.equal(totals.unallocated, 0)
+  assert.equal(totals.byCategory.other, 900)
+  assert.deepEqual(Object.fromEntries(expenseByShop(entries)), { a: 400 })
+})
