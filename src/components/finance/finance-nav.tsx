@@ -56,7 +56,7 @@ const financeNavGroups = [
     items: [
       { href: '/finance/commission', label: '提成计算', hideForOperations: true },
       { href: '/finance/my-commission', label: '我的提成', salesOnly: true, includeOperations: true },
-      { href: '/finance/commission/settled', label: '已结清订单', financePage: 'commissionSettled' },
+      { href: '/finance/commission/settled', label: '提成已结清', financePage: 'commissionSettled' },
     ],
   },
   {

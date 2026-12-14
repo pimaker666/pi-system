@@ -63,7 +63,7 @@ export default async function SettledCommissionPage({
     return (
       <div className="space-y-6">
         <div>
-          <h1 className="text-2xl font-semibold">已结清订单</h1>
+          <h1 className="text-2xl font-semibold">提成已结清</h1>
           <p className="text-sm text-muted-foreground">
             运营提成确认结清后归档于此；上方按运营人 + 结清月份汇总提成合计，美元按结清时锁定的汇率折算。
           </p>
@@ -103,7 +103,7 @@ export default async function SettledCommissionPage({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold">已结清订单</h1>
+        <h1 className="text-2xl font-semibold">提成已结清</h1>
         <p className="text-sm text-muted-foreground">已确认结清的提成产品行归档于此；部分结清的订单只显示已结清行，未结清行仍保留在提成计算。点击订单号可进入详情，财务和管理员仍可作废。</p>
         {tab}
       </div>

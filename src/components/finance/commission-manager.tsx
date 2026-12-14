@@ -2580,7 +2580,7 @@ export function CommissionManager({
           <AlertDialogHeader>
             <AlertDialogTitle>财务直接结清？</AlertDialogTitle>
             <AlertDialogDescription>
-              将直接结清 {directSettleTargets?.length ?? 0} 个产品行，无需业务再次确认；结清后金额锁定，如需修改须先在已结清订单中取消结清。
+              将直接结清 {directSettleTargets?.length ?? 0} 个产品行，无需业务再次确认；结清后金额锁定，如需修改须先在提成已结清中取消结清。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

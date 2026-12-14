@@ -30,7 +30,7 @@ export const permissionGroups: { title: string; description: string; items: Perm
       { path: 'finance.page.costs', label: '订单成本', description: '查看订单成本并登记结算' },
       { path: 'finance.page.settled_orders', label: '已结算订单', description: '查看已结算订单列表' },
       { path: 'finance.page.profit', label: '利润核算', description: '查看订单利润与手续费' },
-      { path: 'finance.page.commission_settled', label: '已结清订单', description: '查看已结清提成订单' },
+      { path: 'finance.page.commission_settled', label: '提成已结清', description: '查看提成已结清订单' },
       { path: 'finance.financial_number', label: '查看财务编号', description: '显示订单财务编号' },
       { path: 'finance.cost', label: '查看成本', description: '显示成本相关金额' },
       { path: 'finance.profit', label: '查看利润', description: '显示利润核算数据' },
