@@ -53,15 +53,17 @@ const COLUMNS = [
   '运费提成',
   '结清状态',
   '结清月份',
+  '运费结清状态',
+  '运费结清月份',
 ] as const
 
 const WIDTHS = [
   18, 12, 12, 20, 14, 12, 10, 24, 14, 10, 32, 18, 10, 12, 14, 8, 10, 14, 10, 10, 10, 10, 14, 14,
-  14, 14, 14, 10, 14, 12, 10,
+  14, 14, 14, 10, 14, 12, 10, 12, 12,
 ]
 
 /** 订单级字段：同一订单多产品行时纵向合并，只写首行。 */
-const ORDER_LEVEL_COLUMNS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 16, 25, 26, 27, 28, 29]
+const ORDER_LEVEL_COLUMNS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 16, 25, 26, 27, 28, 29, 32, 33]
 
 function styleHeader(row: ExcelJS.Row) {
   row.height = 26
@@ -166,6 +168,8 @@ async function buildXlsx(filters: BusinessOrderCommissionFilters, scope: 'pendin
       isFirst ? row.freight_commission_amount : '',
       clearanceLabel(row.clearance_status),
       row.clearance_period ?? '',
+      isFirst ? clearanceLabel(row.freight_clearance_status ?? null) : '',
+      isFirst ? row.freight_clearance_period ?? '' : '',
     ])
     styleBody(excelRow)
     for (const column of [14, 15, 18, 23, 24, 25, 26, 27, 29]) {

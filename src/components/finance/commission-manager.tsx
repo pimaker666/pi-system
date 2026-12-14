@@ -42,8 +42,11 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import {
   cancelBusinessOrderCommissionClearance,
+  cancelBusinessOrderFreightClearance,
   confirmBusinessOrderCommissionClearance,
+  confirmBusinessOrderFreightClearance,
   rejectBusinessOrderCommissionClearance,
+  rejectBusinessOrderFreightClearance,
   saveBusinessOrderCommission,
   saveBusinessOrderCommissionExchangeRate,
   saveBusinessOrderFreightCommissionRate,
@@ -52,6 +55,8 @@ import {
   saveCustomerCommissionTags,
   saveCustomerCustomOrderCommissionRates,
   submitBusinessOrderCommissionClearance,
+  submitBusinessOrderFreightClearance,
+  withdrawBusinessOrderFreightClearance,
 } from '@/lib/actions/commission'
 import {
   BUSINESS_ORDER_COMMISSION_COLUMNS,
@@ -180,9 +185,11 @@ function summarizeCommissionTotals(
     totals.productReceived += row.product_received_amount * rate
     totals.productCommission += row.product_commission_amount * rate
     if (!row.is_order_lead_row) continue
+    const freightClearanceActive =
+      row.freight_clearance_status === 'pending' || row.freight_clearance_status === 'confirmed'
     const freightReceived = round4(row.freight_received_amount * rate)
     const freightRate = row.freight_cost > 0
-      ? readOnly
+      ? freightClearanceActive || readOnly
         ? row.freight_commission_rate
         : defaultFreightCommissionRate
       : 0
@@ -190,7 +197,10 @@ function summarizeCommissionTotals(
     totals.freightReceived += freightReceived
     totals.freightCost += row.freight_cost
     totals.freightProfit += profit
-    totals.freightCommission += round4((profit * freightRate) / 100)
+    // 已提交/已结清运费按快照金额，避免页面默认提点覆盖锁定值。
+    totals.freightCommission += freightClearanceActive
+      ? row.freight_commission_amount
+      : round4((profit * freightRate) / 100)
   }
   return totals
 }
@@ -445,7 +455,13 @@ function FreightEditor({
   const rateToCny = settlementExchangeRate(row, exchangeRate)
   const freightReceived = rateToCny == null ? null : round4(row.freight_received_amount * rateToCny)
   const profit = freightReceived == null ? null : round4(freightReceived - cost)
-  const commission = profit == null ? null : round4((profit * freightRate) / 100)
+  const freightClearanceActive =
+    row.freight_clearance_status === 'pending' || row.freight_clearance_status === 'confirmed'
+  const commission = freightClearanceActive
+    ? round4(row.freight_commission_amount)
+    : profit == null
+      ? null
+      : round4((profit * freightRate) / 100)
 
   function save() {
     if (!Number.isFinite(cost) || cost < 0) {
@@ -1201,6 +1217,8 @@ export interface CommissionManagerProps {
   actor: Profile
   readOnly?: boolean
   canCancelClearances?: boolean
+  /** 运费待结清订单数（已收齐且已发货、提成 > 0、尚未结清），用于顶部筛选。 */
+  freightPendingCount?: number
   /** 导出范围：本页默认待结清，已结清页与「我的提成」传 settled。 */
   exportScope?: 'pending' | 'settled'
   options: {
@@ -1225,6 +1243,7 @@ export function CommissionManager({
   actor,
   readOnly = false,
   canCancelClearances = false,
+  freightPendingCount = 0,
   exportScope = 'pending',
   options,
 }: CommissionManagerProps) {
@@ -1249,6 +1268,11 @@ export function CommissionManager({
   const [rejectingRow, setRejectingRow] = useState<BusinessOrderCommissionRow | null>(null)
   const [rejectReason, setRejectReason] = useState('')
   const [directSettleTargets, setDirectSettleTargets] = useState<BusinessOrderCommissionRow[] | null>(null)
+  const [freightSettleTarget, setFreightSettleTarget] = useState<BusinessOrderCommissionRow | null>(null)
+  const [freightPeriod, setFreightPeriod] = useState(chinaCurrentMonth)
+  const [freightActionPending, startFreightTransition] = useTransition()
+  const [freightRejectTarget, setFreightRejectTarget] = useState<BusinessOrderCommissionRow | null>(null)
+  const [freightRejectReason, setFreightRejectReason] = useState('')
   const [exchangeRate, setExchangeRate] = useState('')
   const [exchangeRatePending, startExchangeRateTransition] = useTransition()
   const [visibleColumns, setVisibleColumns] = useState<Set<OptionalCommissionColumn>>(new Set())
@@ -1272,7 +1296,13 @@ export function CommissionManager({
   const lockedUsdOrderIds = useMemo(
     () => new Set(
       rows
-        .filter((row) => row.currency === 'USD' && ['pending', 'confirmed'].includes(row.clearance_status ?? ''))
+        .filter((row) =>
+          row.currency === 'USD' &&
+          (
+            ['pending', 'confirmed'].includes(row.clearance_status ?? '') ||
+            ['pending', 'confirmed'].includes(row.freight_clearance_status ?? '')
+          ),
+        )
         .map((row) => row.order_id),
     ),
     [rows],
@@ -1281,15 +1311,17 @@ export function CommissionManager({
     () => usdOrderIds.filter((orderId) => !lockedUsdOrderIds.has(orderId)),
     [lockedUsdOrderIds, usdOrderIds],
   )
+  // 运费提点只受运费结清锁定，与产品结清无关。
   const freightCommissionOrderIds = useMemo(
     () => [
       ...new Set(
         rows
           .filter(
             (row) =>
+              row.is_order_lead_row &&
               row.commission_calculable &&
-              row.clearance_status !== 'pending' &&
-              row.clearance_status !== 'confirmed',
+              row.freight_clearance_status !== 'pending' &&
+              row.freight_clearance_status !== 'confirmed',
           )
           .map((row) => row.order_id),
       ),
@@ -1568,6 +1600,89 @@ export function CommissionManager({
     })
   }
 
+  function submitFreightClearance(direct: boolean) {
+    if (!freightSettleTarget) return
+    const orderId = freightSettleTarget.order_id
+    startFreightTransition(async () => {
+      const result = await submitBusinessOrderFreightClearance({
+        business_order_ids: [orderId],
+        period: freightPeriod,
+        direct,
+      })
+      if (!result.ok) {
+        const firstFieldError = Object.values(result.fieldErrors ?? {}).flat()[0]
+        toast.error(firstFieldError ?? result.error ?? '提交运费结清失败')
+        return
+      }
+      toast.success(direct ? '已由财务直接结清运费提成' : `运费提成已提交至 ${freightPeriod}，等待业务确认`)
+      setFreightSettleTarget(null)
+      router.refresh()
+    })
+  }
+
+  function confirmFreightRow(row: BusinessOrderCommissionRow) {
+    startFreightTransition(async () => {
+      const result = await confirmBusinessOrderFreightClearance({ business_order_ids: [row.order_id] })
+      if (!result.ok) {
+        const firstFieldError = Object.values(result.fieldErrors ?? {}).flat()[0]
+        toast.error(firstFieldError ?? result.error ?? '确认运费结清失败')
+        return
+      }
+      toast.success('已确认运费提成结清')
+      router.refresh()
+    })
+  }
+
+  function withdrawFreightRow(row: BusinessOrderCommissionRow) {
+    startFreightTransition(async () => {
+      const result = await withdrawBusinessOrderFreightClearance({ business_order_ids: [row.order_id] })
+      if (!result.ok) {
+        const firstFieldError = Object.values(result.fieldErrors ?? {}).flat()[0]
+        toast.error(firstFieldError ?? result.error ?? '撤回运费结清失败')
+        return
+      }
+      toast.success('已撤回运费结清，可重新维护运费')
+      router.refresh()
+    })
+  }
+
+  function cancelFreightRow(row: BusinessOrderCommissionRow) {
+    startFreightTransition(async () => {
+      const result = await cancelBusinessOrderFreightClearance({ business_order_ids: [row.order_id] })
+      if (!result.ok) {
+        const firstFieldError = Object.values(result.fieldErrors ?? {}).flat()[0]
+        toast.error(firstFieldError ?? result.error ?? '取消运费结清失败')
+        return
+      }
+      toast.success('已取消运费结清')
+      router.refresh()
+    })
+  }
+
+  function submitFreightRejection() {
+    if (!freightRejectTarget) return
+    const reason = freightRejectReason.trim()
+    if (!reason) {
+      toast.error('请填写驳回原因')
+      return
+    }
+    startFreightTransition(async () => {
+      const result = await rejectBusinessOrderFreightClearance({
+        business_order_ids: [freightRejectTarget.order_id],
+        reason,
+      })
+      if (!result.ok) {
+        const firstFieldError = Object.values(result.fieldErrors ?? {}).flat()[0]
+        toast.error(firstFieldError ?? result.error ?? '驳回运费结清失败')
+        return
+      }
+      toast.success('已驳回运费提成结清')
+      setFreightRejectTarget(null)
+      setFreightRejectReason('')
+      router.refresh()
+    })
+  }
+
   function saveExchangeRate() {
     if (currentExchangeRate == null) {
       toast.error('请填写大于 0 的美元兑人民币汇率')
@@ -1695,6 +1810,38 @@ export function CommissionManager({
           </Button>
         </div>
       </div>
+
+      {!readOnly && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href={`${pathname}?${businessOrderCommissionFilterQuery({ ...filters, freightOnly: false, page: 1 })}`}
+            className={cn(
+              'inline-flex h-8 items-center rounded-full border px-3 text-sm',
+              filters.freightOnly ? 'hover:bg-muted' : 'bg-primary text-primary-foreground',
+            )}
+          >
+            全部待结清
+          </Link>
+          <Link
+            href={`${pathname}?${businessOrderCommissionFilterQuery({ ...filters, freightOnly: true, page: 1 })}`}
+            className={cn(
+              'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm',
+              filters.freightOnly ? 'bg-primary text-primary-foreground' : 'hover:bg-muted',
+            )}
+            title="只看有运费提成且尚未结清的订单"
+          >
+            运费待结清
+            <span
+              className={cn(
+                'rounded-full px-1.5 text-xs tabular-nums',
+                filters.freightOnly ? 'bg-primary-foreground/20' : 'bg-muted',
+              )}
+            >
+              {freightPendingCount}
+            </span>
+          </Link>
+        </div>
+      )}
 
       {!readOnly && <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
         <label htmlFor="commission-exchange-rate" className="text-sm font-medium">
@@ -1939,9 +2086,14 @@ export function CommissionManager({
                 // 已提交或已结清的产品行金额已对外承诺，撤销结清前只读。
                 const clearanceLocked =
                   row.clearance_status === 'pending' || row.clearance_status === 'confirmed'
-                const groupClearanceLocked = group.some(
-                  (entry) => entry.clearance_status === 'pending' || entry.clearance_status === 'confirmed',
-                )
+                // 运费结清独立于产品结清：只锁定当前订单的运费字段。
+                const freightClearanceLocked =
+                  row.freight_clearance_status === 'pending' || row.freight_clearance_status === 'confirmed'
+                const freightSettleable =
+                  row.is_order_lead_row &&
+                  !freightClearanceLocked &&
+                  row.commission_calculable &&
+                  row.freight_commission_amount > 0
                 const displayOrderNumber = row.external_order_number || row.order_number
                 return (
                   <TableRow
@@ -2089,7 +2241,7 @@ export function CommissionManager({
                           readOnly ||
                           isSalespersonView ||
                           !row.commission_calculable ||
-                          groupClearanceLocked ||
+                          freightClearanceLocked ||
                           row.freight_cost_source === 'shipment'
                         }
                         exchangeRate={currentExchangeRate}
@@ -2114,6 +2266,42 @@ export function CommissionManager({
                             )}
                             {canDirectSettle && (
                               <Button type="button" variant="outline" size="sm" className="h-7 text-xs" disabled={confirmPending} onClick={() => setDirectSettleTargets([row])}>直接结清</Button>
+                            )}
+                          </div>
+                        )}
+                        {row.is_order_lead_row &&
+                          (row.freight_clearance_status != null ||
+                            row.freight_cost > 0 ||
+                            row.freight_commission_amount > 0) && (
+                          <div className="space-y-1 border-t pt-1.5">
+                            <div className="text-[11px] text-muted-foreground">运费</div>
+                            <Badge variant={clearanceVariant(row.freight_clearance_status)}>
+                              {clearanceLabel(row.freight_clearance_status)}
+                            </Badge>
+                            {row.freight_clearance_period && (
+                              <div className="text-xs text-muted-foreground">{row.freight_clearance_period}</div>
+                            )}
+                            {!readOnly && row.freight_clearance_status === 'pending' && (canConfirmClearance || canDirectSettle) && (
+                              <div className="flex items-center gap-1 pt-1">
+                                {canConfirmClearance && (
+                                  <>
+                                    <Button type="button" variant="outline" size="sm" className="h-7 text-xs" disabled={freightActionPending} onClick={() => confirmFreightRow(row)}>确认运费</Button>
+                                    <Button type="button" variant="outline" size="sm" className="h-7 text-xs text-destructive hover:bg-destructive hover:text-destructive-foreground" disabled={freightActionPending} onClick={() => { setFreightRejectTarget(row); setFreightRejectReason('') }}>驳回</Button>
+                                  </>
+                                )}
+                                {canDirectSettle && (
+                                  <Button type="button" variant="outline" size="sm" className="h-7 text-xs" disabled={freightActionPending} onClick={() => confirmFreightRow(row)}>直接结清运费</Button>
+                                )}
+                              </div>
+                            )}
+                            {!readOnly && row.freight_clearance_status === 'pending' && canDirectSettle && (
+                              <Button type="button" variant="ghost" size="sm" className="h-6 px-1 text-[11px] text-muted-foreground" disabled={freightActionPending} onClick={() => withdrawFreightRow(row)}>撤回提交</Button>
+                            )}
+                            {!readOnly && !freightClearanceLocked && freightSettleable && canDirectSettle && (
+                              <Button type="button" variant="outline" size="sm" className="mt-1 h-7 text-xs" disabled={freightActionPending} onClick={() => { setFreightPeriod(chinaCurrentMonth()); setFreightSettleTarget(row) }}>结清运费</Button>
+                            )}
+                            {row.freight_clearance_status === 'confirmed' && (canDirectSettle || canCancelClearances) && (
+                              <Button type="button" variant="ghost" size="sm" className="h-6 px-1 text-[11px] text-muted-foreground" disabled={freightActionPending} onClick={() => cancelFreightRow(row)}>取消运费结清</Button>
                             )}
                           </div>
                         )}
@@ -2327,6 +2515,99 @@ export function CommissionManager({
               取消
             </Button>
             <Button type="button" disabled={rejectPending} onClick={submitRowRejection}>
+              确认驳回
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={freightSettleTarget != null}
+        onOpenChange={(open) => !open && setFreightSettleTarget(null)}
+      >
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>结清运费提成</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              订单 {freightSettleTarget?.external_order_number || freightSettleTarget?.order_number} 将按当前运费实收、成本与提点快照结清，请选择归属年月。
+            </p>
+            <p className="text-xs text-muted-foreground">
+              提交给业务确认：业务可确认或驳回；财务直接结清：立即生效并锁定运费字段。运费结清与产品结清互不影响。
+            </p>
+            <div>
+              <label htmlFor="freight-clearance-period" className="block text-sm font-medium">
+                结清年月
+              </label>
+              <Input
+                id="freight-clearance-period"
+                type="month"
+                value={freightPeriod}
+                onChange={(event) => setFreightPeriod(event.target.value)}
+                className="mt-1"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setFreightSettleTarget(null)}>
+              取消
+            </Button>
+            <Button type="button" variant="outline" disabled={freightActionPending} onClick={() => submitFreightClearance(false)}>
+              提交给业务确认
+            </Button>
+            {canDirectSettle && (
+              <Button type="button" disabled={freightActionPending} onClick={() => submitFreightClearance(true)}>
+                财务直接结清
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={freightRejectTarget != null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setFreightRejectTarget(null)
+            setFreightRejectReason('')
+          }
+        }}
+      >
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>驳回运费提成结清</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              订单 {freightRejectTarget?.external_order_number || freightRejectTarget?.order_number} 的运费提成结清将被驳回，请填写原因。
+            </p>
+            <div>
+              <label htmlFor="freight-reject-reason" className="block text-sm font-medium">
+                驳回原因
+              </label>
+              <Textarea
+                id="freight-reject-reason"
+                value={freightRejectReason}
+                placeholder="请填写驳回原因"
+                maxLength={500}
+                onChange={(event) => setFreightRejectReason(event.target.value)}
+                className="mt-1"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setFreightRejectTarget(null)
+                setFreightRejectReason('')
+              }}
+            >
+              取消
+            </Button>
+            <Button type="button" disabled={freightActionPending} onClick={submitFreightRejection}>
               确认驳回
             </Button>
           </DialogFooter>

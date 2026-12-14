@@ -58,6 +58,8 @@ function row(overrides: Partial<BusinessOrderCommissionRow> = {}): BusinessOrder
     order_row_span: 1,
     clearance_status: 'confirmed',
     clearance_period: '2026-10',
+    freight_clearance_status: null,
+    freight_clearance_period: null,
     ...overrides,
   }
 }
@@ -168,6 +170,8 @@ test('运费提成只计订单首行，主管不参与运费提成', () => {
         freight_received_amount: 100,
         freight_cost: 0,
         freight_commission_rate: 10,
+        freight_clearance_status: 'confirmed',
+        freight_clearance_period: '2026-11',
       }),
       row({
         item_id: 'i2',
@@ -182,13 +186,15 @@ test('运费提成只计订单首行，主管不参与运费提成', () => {
         freight_received_amount: 100,
         freight_cost: 0,
         freight_commission_rate: 10,
+        freight_clearance_status: 'confirmed',
+        freight_clearance_period: '2026-11',
       }),
     ],
     { includeSupervisorShares: true },
   )
 
-  const salesperson = totals.find((total) => total.salespersonName === '陈泽彬')
-  const supervisor = totals.find((total) => total.salespersonName === '陈宇恒')
+  const salesperson = totals.find((total) => total.salespersonName === '陈泽彬' && total.period === '2026-11')
+  const supervisor = totals.find((total) => total.salespersonName === '陈宇恒' && total.period === '2026-10')
   assert.equal(salesperson?.freightAmount, 10)
   assert.equal(supervisor?.freightAmount, 0)
   assert.equal(supervisor?.supervisorAmount, 20)

@@ -736,6 +736,10 @@ export interface BusinessOrderCommissionRow {
   clearance_status: BusinessOrderCommissionClearanceStatus | null
   /** 提成结清归属年月（YYYY-MM）；未提交时为 null。 */
   clearance_period: string | null
+  /** 订单级运费提成结清状态；未提交时为 null。产品与运费结清相互独立。 */
+  freight_clearance_status: BusinessOrderCommissionClearanceStatus | null
+  /** 运费提成结清归属年月（YYYY-MM）；未提交时为 null。 */
+  freight_clearance_period: string | null
 }
 
 export type CommissionClearanceStatus = 'pending' | 'confirmed' | 'rejected'

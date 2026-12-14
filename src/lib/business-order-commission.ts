@@ -13,6 +13,8 @@ export interface BusinessOrderCommissionFilters {
   shops: string[]
   salespeople: string[]
   shopGroups: string[]
+  /** 只看有运费提成且尚未结清的订单。 */
+  freightOnly?: boolean
   page: number
 }
 
@@ -49,6 +51,7 @@ export function parseBusinessOrderCommissionFilters(
     shops: array(raw, 'shops'),
     salespeople: array(raw, 'salespeople'),
     shopGroups: array(raw, 'shopGroups'),
+    freightOnly: scalar(raw, 'freightOnly') === '1',
     page: Math.max(1, Number(scalar(raw, 'page') || 1) || 1),
   }
 }
@@ -66,6 +69,7 @@ export function businessOrderCommissionFilterQuery(filters: BusinessOrderCommiss
   filters.shops.forEach((id) => params.append('shops', id))
   filters.salespeople.forEach((id) => params.append('salespeople', id))
   filters.shopGroups.forEach((id) => params.append('shopGroups', id))
+  if (filters.freightOnly) params.set('freightOnly', '1')
   if (filters.page && filters.page > 1) params.set('page', String(filters.page))
   return params.toString()
 }
@@ -129,7 +133,7 @@ export interface CommissionSummaryTotal {
  * 把整批明细塞进 RSC 载荷只为了前端再算一遍总览，外网打开会明显变慢。
  * 产品提成按业务员实得快照列示；includeSupervisorShares 时再按主管单独归集分成，
  * 主管不参与运费提成。美元行按结清时锁定的汇率折算，缺汇率的行只计入 missingRateCount；
- * 运费提成只取订单首行，避免同一订单多行重复计算运费利润。
+ * 运费提成只取订单首行，且按运费结清自己的归属月归档，不再跟随产品结清月份。
  */
 export function summarizeCommissionByPeriod(
   rows: BusinessOrderCommissionRow[],
@@ -151,24 +155,38 @@ export function summarizeCommissionByPeriod(
   }
 
   for (const row of rows) {
-    if (!row.clearance_period) continue
+    const productPeriod = row.clearance_status === 'confirmed' ? row.clearance_period : null
+    const freightPeriod =
+      row.is_order_lead_row && row.freight_clearance_status === 'confirmed'
+        ? row.freight_clearance_period
+        : null
+    if (!productPeriod && !freightPeriod) continue
+
     const rate = row.currency === 'USD' ? row.settlement_exchange_rate_to_cny : 1
-    if (rate == null) {
-      ensureTotal(row.salesperson_name, row.clearance_period).missingRateCount += 1
-      continue
+    if (productPeriod) {
+      if (rate == null) {
+        ensureTotal(row.salesperson_name, productPeriod).missingRateCount += 1
+      } else {
+        const salespersonTotal = ensureTotal(row.salesperson_name, productPeriod)
+        salespersonTotal.productAmount += row.salesperson_commission_amount * rate
+        if (options?.includeSupervisorShares && row.supervisor_id && row.supervisor_amount > 0) {
+          const supervisorName = row.supervisor_name?.trim() || '主管'
+          ensureTotal(supervisorName, productPeriod).supervisorAmount +=
+            row.supervisor_amount * rate
+        }
+      }
     }
 
-    const salespersonTotal = ensureTotal(row.salesperson_name, row.clearance_period)
-    salespersonTotal.productAmount += row.salesperson_commission_amount * rate
-    if (row.is_order_lead_row) {
-      const freightProfit = row.freight_received_amount * rate - row.freight_cost
-      salespersonTotal.freightAmount +=
-        Math.round(((freightProfit * row.freight_commission_rate) / 100) * 10000) / 10000
-    }
-
-    if (options?.includeSupervisorShares && row.supervisor_id && row.supervisor_amount > 0) {
-      const supervisorName = row.supervisor_name?.trim() || '主管'
-      ensureTotal(supervisorName, row.clearance_period).supervisorAmount += row.supervisor_amount * rate
+    if (freightPeriod) {
+      // 运费结清快照已经是人民币金额；历史行没有快照时按当前实收/成本/提点重算。
+      const snapshot = row.freight_commission_amount
+      const legacyFreight = row.freight_received_amount * (rate ?? 0) - row.freight_cost
+      const freightCommission =
+        snapshot > 0 || (row.freight_cost === 0 && row.freight_received_amount === 0)
+          ? snapshot
+          : Math.round(((legacyFreight * row.freight_commission_rate) / 100) * 10000) / 10000
+      ensureTotal(row.salesperson_name, freightPeriod).freightAmount +=
+        freightCommission
     }
   }
   return [...totals.values()].sort(

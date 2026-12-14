@@ -113,6 +113,28 @@ const businessOrderCommissionClearanceConfirmSchema = z.object({
     .min(1, '至少选择一条订单明细行'),
 })
 
+/** 运费提成结清：订单级，与产品行结清相互独立。 */
+const businessOrderFreightClearanceSubmitSchema = z.object({
+  business_order_ids: z
+    .array(z.string().uuid('订单 ID 无效'))
+    .min(1, '至少选择一个订单'),
+  period: z.string().regex(/^\d{4}-\d{2}$/, '请选择有效年月'),
+  direct: z.boolean().optional(),
+})
+
+const businessOrderFreightClearanceOrderSchema = z.object({
+  business_order_ids: z
+    .array(z.string().uuid('订单 ID 无效'))
+    .min(1, '至少选择一个订单'),
+})
+
+const businessOrderFreightClearanceRejectSchema = z.object({
+  business_order_ids: z
+    .array(z.string().uuid('订单 ID 无效'))
+    .min(1, '至少选择一个订单'),
+  reason: z.string().trim().min(1, '请填写驳回原因').max(500, '驳回原因不能超过 500 字'),
+})
+
 /** 业务员驳回结清。 */
 const businessOrderCommissionClearanceRejectSchema = z.object({
   business_order_item_ids: z
@@ -227,6 +249,40 @@ async function findLockedOrderIds(
     }
   }
   return { locked, error: null }
+}
+
+/** 运费结清只锁定运费字段；产品结清不再影响运费成本/提点维护。 */
+async function findLockedFreightOrderIds(
+  supabase: CommissionSupabase,
+  orderIds: string[],
+): Promise<{ locked: Set<string>; error: string | null }> {
+  const locked = new Set<string>()
+  for (const chunk of chunkIds(orderIds)) {
+    const { data, error } = await supabase
+      .from('finance_business_order_commission_freight_clearances')
+      .select('business_order_id')
+      .in('business_order_id', chunk)
+      .in('status', [...ACTIVE_CLEARANCE_STATUSES])
+    if (error) return { locked, error: `运费提成结清状态读取失败：${error.message}` }
+    for (const row of (data ?? []) as { business_order_id: string }[]) {
+      locked.add(row.business_order_id)
+    }
+  }
+  return { locked, error: null }
+}
+
+/** 汇率同时服务产品与运费，任一结清处于待确认/已结清都锁定。 */
+async function findLockedAnyOrderIds(
+  supabase: CommissionSupabase,
+  orderIds: string[],
+): Promise<{ locked: Set<string>; error: string | null }> {
+  const [product, freight] = await Promise.all([
+    findLockedOrderIds(supabase, orderIds),
+    findLockedFreightOrderIds(supabase, orderIds),
+  ])
+  if (product.error) return product
+  if (freight.error) return freight
+  return { locked: new Set([...product.locked, ...freight.locked]), error: null }
 }
 
 export async function saveBusinessOrderItemCommission(input: {
@@ -348,7 +404,7 @@ export async function saveBusinessOrderCommission(input: {
   // 物流成本一旦由运单合计接管，提成页只读；避免人工值被下一次物流同步覆盖。
   const { data: existingFreight } = await supabase
     .from('finance_business_order_commissions')
-    .select('freight_cost_source')
+    .select('freight_cost, freight_cost_source, settlement_exchange_rate_to_cny')
     .eq('business_order_id', parsed.data.business_order_id)
     .maybeSingle()
   if (existingFreight?.freight_cost_source === 'shipment') {
@@ -358,10 +414,28 @@ export async function saveBusinessOrderCommission(input: {
     }
   }
 
-  const lock = await findLockedOrderIds(supabase, [parsed.data.business_order_id])
-  if (lock.error) return { ok: false, error: lock.error }
-  if (lock.locked.size > 0) {
-    return { ok: false, error: '该订单已有产品行提交结清，如需修改运费或汇率请先撤销结清' }
+  // 运费结清只锁运费字段；产品结清不影响补录运费成本，但美元汇率仍被任一结清锁定。
+  const freightLock = await findLockedFreightOrderIds(supabase, [parsed.data.business_order_id])
+  if (freightLock.error) return { ok: false, error: freightLock.error }
+  if (freightLock.locked.size > 0) {
+    return {
+      ok: false,
+      error: '该订单运费提成已提交结清，如需修改运费成本或提点请先撤销运费结清',
+    }
+  }
+  const previousRate = existingFreight?.settlement_exchange_rate_to_cny == null
+    ? null
+    : Number(existingFreight.settlement_exchange_rate_to_cny)
+  const nextRate = parsed.data.settlement_exchange_rate_to_cny
+  if (nextRate !== previousRate) {
+    const productLock = await findLockedOrderIds(supabase, [parsed.data.business_order_id])
+    if (productLock.error) return { ok: false, error: productLock.error }
+    if (productLock.locked.size > 0) {
+      return {
+        ok: false,
+        error: '该订单已有产品行提交结清，如需修改结算汇率请先撤销产品结清',
+      }
+    }
   }
 
   const { data: settings, error: settingsError } = await supabase
@@ -436,12 +510,12 @@ export async function saveBusinessOrderCommissionExchangeRate(input: {
   }
   const skippedCount = parsed.data.business_order_ids.length - eligibleOrderIds.length
 
-  const lock = await findLockedOrderIds(supabase, parsed.data.business_order_ids)
+  const lock = await findLockedAnyOrderIds(supabase, parsed.data.business_order_ids)
   if (lock.error) return { ok: false, error: lock.error }
   if (lock.locked.size > 0) {
     return {
       ok: false,
-      error: `${lock.locked.size} 个订单已有产品行提交结清，请先撤销结清后再改汇率`,
+      error: `${lock.locked.size} 个订单的产品或运费提成已提交结清，请先撤销结清后再改汇率`,
     }
   }
 
@@ -492,12 +566,13 @@ export async function saveBusinessOrderFreightCommissionRate(input: {
   }
 
   const supabase = await createClient()
-  const lock = await findLockedOrderIds(supabase, parsed.data.business_order_ids)
+  // 运费提点只受运费结清锁定；产品结清不再阻止维护运费提点。
+  const lock = await findLockedFreightOrderIds(supabase, parsed.data.business_order_ids)
   if (lock.error) return { ok: false, error: lock.error }
   if (lock.locked.size > 0) {
     return {
       ok: false,
-      error: `所选订单中有 ${lock.locked.size} 个已提交结清，请先撤销结清或取消勾选`,
+      error: `所选订单中有 ${lock.locked.size} 个已提交运费结清，请先撤销运费结清或取消勾选`,
     }
   }
 
@@ -884,16 +959,11 @@ export async function submitBusinessOrderCommissionClearance(input: {
   )
   const itemCommissionMap = new Map<string, number>()
   const itemSupervisorMap = new Map<string, number>()
-  const itemFreightRateMap = new Map<string, number>()
   const itemSupervisorMeta = new Map<
     string,
     { supervisorId: string | null; mode: 'split' | 'extra' | null; rate: number | null }
   >()
   for (const row of commissionRows) {
-    if (row.is_order_lead_row) {
-      const leadItemId = row.item_ids[0]
-      if (leadItemId) itemFreightRateMap.set(leadItemId, row.freight_commission_rate)
-    }
     const weights = row.item_ids.map(() => 1)
     const commissions = allocateProportional(row.product_commission_amount, weights)
     const supervisorAmounts = row.supervisor_mode
@@ -915,7 +985,6 @@ export async function submitBusinessOrderCommissionClearance(input: {
   const rows = itemIds.map((id) => {
     const commissionAmount = itemCommissionMap.get(id) ?? null
     const supervisor = itemSupervisorMeta.get(id)
-    const freightRate = itemFreightRateMap.get(id)
     const supervisorAmount = itemSupervisorMap.get(id) ?? 0
     const salespersonAmount =
       commissionAmount == null
@@ -934,7 +1003,8 @@ export async function submitBusinessOrderCommissionClearance(input: {
       rejected_reason: null,
       rejected_read_at: null,
       commission_amount_snapshot: commissionAmount,
-      freight_commission_rate_snapshot: freightRate ?? null,
+      // 运费提成改为订单级独立结清，产品行不再写运费提点快照。
+      freight_commission_rate_snapshot: null,
       supervisor_id: supervisor?.supervisorId ?? null,
       supervisor_mode: supervisor?.mode ?? null,
       supervisor_rate: supervisor?.rate ?? null,
@@ -1123,12 +1193,362 @@ export async function cancelBusinessOrderCommissionClearance(input: {
 export async function markBusinessOrderCommissionRejectionsRead(): Promise<ActionResult> {
   await requireFinanceAccess()
   const supabase = await createClient()
+  const now = new Date().toISOString()
+  // 产品行与运费两类驳回都要标记已读，否则顶部提示清不掉。
   const { error } = await supabase
     .from('finance_business_order_item_commission_clearances')
-    .update({ rejected_read_at: new Date().toISOString() })
+    .update({ rejected_read_at: now })
     .eq('status', 'rejected')
     .is('rejected_read_at', null)
   if (error) return { ok: false, error: clearanceDbError(error.message) }
+
+  const { error: freightError } = await supabase
+    .from('finance_business_order_commission_freight_clearances')
+    .update({ rejected_read_at: now })
+    .eq('status', 'rejected')
+    .is('rejected_read_at', null)
+  if (freightError) return { ok: false, error: clearanceDbError(freightError.message) }
+
+  revalidateClearance()
+  return { ok: true }
+}
+
+/** 运费结清按订单整体维护，只有业务员本人或财务/管理员可处理。 */
+async function assertFreightClearanceActorPermission(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orderIds: string[],
+  profile: { id: string; role: string },
+): Promise<ActionResult | null> {
+  if (profile.role === 'admin' || profile.role === 'finance') return null
+
+  const orders: { id: string; salesperson_id: string }[] = []
+  for (const chunk of chunkIds(orderIds)) {
+    const { data, error } = await supabase
+      .from('business_orders')
+      .select('id, salesperson_id')
+      .in('id', chunk)
+    if (error) return { ok: false, error: error.message }
+    orders.push(...(data ?? []))
+  }
+  const salespeople = new Map(orders.map((order) => [order.id, order.salesperson_id]))
+  for (const orderId of orderIds) {
+    if (salespeople.get(orderId) !== profile.id) {
+      return { ok: false, error: '只能处理自己订单的运费提成结清' }
+    }
+  }
+  return null
+}
+
+/**
+ * 提交订单级运费提成结清。
+ *
+ * 运费提成与产品提成分开结清：这里只快照运费实收/成本/提点/提成与结算汇率。
+ * 运费实收低于默认阈值、且人工没有补录成本时提成为 0，直接返回提示而不是建待办。
+ */
+export async function submitBusinessOrderFreightClearance(input: {
+  business_order_ids: string[]
+  period: string
+  direct?: boolean
+}): Promise<ActionResult> {
+  const profile = await requireFinanceAccess()
+  const parsed = businessOrderFreightClearanceSubmitSchema.safeParse(input)
+  if (!parsed.success) {
+    return { ok: false, fieldErrors: parsed.error.flatten().fieldErrors }
+  }
+
+  const supabase = await createClient()
+  const orderIds = [...new Set(parsed.data.business_order_ids)]
+  const direct = parsed.data.direct === true
+
+  const orders = []
+  for (const chunk of chunkIds(orderIds)) {
+    const { data, error } = await supabase
+      .from('business_orders')
+      .select(
+        'id, currency, status, voided_at, salesperson_id, customer_id, shop_id, shop_group_id, shop_name_snapshot, shop_group_name_snapshot, business_order_items(*), business_order_shipments(*, business_order_shipment_items(*)), business_order_returns(*, business_order_return_items(*)), business_order_payment_allocations(order_item_id, allocation_target, amount, voided_at, transfer:business_customer_transfers(voided_at))',
+      )
+      .in('id', chunk)
+    if (error) return { ok: false, error: error.message }
+    orders.push(...(data ?? []))
+  }
+  if (orders.length !== orderIds.length) {
+    return { ok: false, error: '部分订单不存在' }
+  }
+  for (const order of orders) {
+    if (order.voided_at || !['approved', 'completed'].includes(order.status)) {
+      return { ok: false, error: '只有已审核且未作废的订单才能提交运费结清' }
+    }
+    if (!order.customer_id) {
+      return { ok: false, error: '请先为订单关联客户，再提交运费结清' }
+    }
+  }
+
+  const usdOrderIds = orders.filter((order) => order.currency === 'USD').map((order) => order.id)
+  const exchangeRates = new Map<string, number | null>()
+  if (usdOrderIds.length > 0) {
+    const commissions: { business_order_id: string; settlement_exchange_rate_to_cny: number | null }[] = []
+    for (const chunk of chunkIds(usdOrderIds)) {
+      const { data, error } = await supabase
+        .from('finance_business_order_commissions')
+        .select('business_order_id, settlement_exchange_rate_to_cny')
+        .in('business_order_id', chunk)
+      if (error) return { ok: false, error: error.message }
+      commissions.push(...(data ?? []))
+    }
+    for (const row of commissions) {
+      exchangeRates.set(row.business_order_id, row.settlement_exchange_rate_to_cny)
+    }
+    const missing = usdOrderIds.some((orderId) => {
+      const rate = Number(exchangeRates.get(orderId))
+      return !Number.isFinite(rate) || rate <= 0
+    })
+    if (missing) {
+      return { ok: false, error: '美元订单请先保存美元兑人民币汇率，再提交运费结清' }
+    }
+  }
+
+  // 已确认的运费结清不能被旧页面请求覆盖；待确认的允许按新快照重提。
+  for (const chunk of chunkIds(orderIds)) {
+    const { data, error } = await supabase
+      .from('finance_business_order_commission_freight_clearances')
+      .select('business_order_id')
+      .in('business_order_id', chunk)
+      .eq('status', 'confirmed')
+    if (error) return { ok: false, error: error.message }
+    if ((data?.length ?? 0) > 0) {
+      return { ok: false, error: '部分订单运费已结清，请刷新页面后再提交' }
+    }
+  }
+
+  const commissionRows = await buildCommissionRowsForOrders(
+    supabase,
+    orders as unknown as BusinessDailyLedgerOrder[],
+  )
+  const leadByOrder = new Map<string, (typeof commissionRows)[number]>()
+  for (const row of commissionRows) {
+    if (row.is_order_lead_row && !leadByOrder.has(row.order_id)) {
+      leadByOrder.set(row.order_id, row)
+    }
+  }
+
+  const periodDate = clearancePeriodToDate(parsed.data.period)
+  const now = new Date().toISOString()
+  const rows: Array<Record<string, unknown>> = []
+  for (const order of orders) {
+    const lead = leadByOrder.get(order.id)
+    const commissionAmount = lead ? Math.round(lead.freight_commission_amount * 10000) / 10000 : 0
+    if (!lead || commissionAmount <= 0) continue
+    rows.push({
+      business_order_id: order.id,
+      period: periodDate,
+      status: (direct ? 'confirmed' : 'pending') as 'confirmed' | 'pending',
+      freight_received_amount: lead.freight_received_amount,
+      freight_cost: lead.freight_cost,
+      freight_commission_rate: lead.freight_commission_rate,
+      freight_commission_amount: commissionAmount,
+      settlement_exchange_rate_to_cny:
+        order.currency === 'USD'
+          ? lead.settlement_exchange_rate_to_cny ?? exchangeRates.get(order.id) ?? null
+          : null,
+      submitted_by: profile.id,
+      submitted_at: now,
+      confirmed_by: direct ? profile.id : null,
+      confirmed_at: direct ? now : null,
+      rejected_reason: null,
+      rejected_read_at: null,
+    })
+  }
+
+  if (rows.length === 0) {
+    return {
+      ok: false,
+      error: '所选订单没有可结清的运费提成（运费无利润或未补录运费成本）',
+    }
+  }
+
+  const { error } = await supabase
+    .from('finance_business_order_commission_freight_clearances')
+    .upsert(rows, { onConflict: 'business_order_id' })
+  if (error) return { ok: false, error: clearanceDbError(error.message) }
+
+  revalidateClearance()
+  return { ok: true }
+}
+
+export async function confirmBusinessOrderFreightClearance(input: {
+  business_order_ids: string[]
+}): Promise<ActionResult> {
+  const profile = await requireApproved()
+  const parsed = businessOrderFreightClearanceOrderSchema.safeParse(input)
+  if (!parsed.success) {
+    return { ok: false, fieldErrors: parsed.error.flatten().fieldErrors }
+  }
+
+  const supabase = await createClient()
+  const orderIds = [...new Set(parsed.data.business_order_ids)]
+  const chunked = chunkIds(orderIds)
+
+  let pendingRowCount = 0
+  for (const chunk of chunked) {
+    const { data, error } = await supabase
+      .from('finance_business_order_commission_freight_clearances')
+      .select('business_order_id')
+      .in('business_order_id', chunk)
+      .eq('status', 'pending')
+    if (error) return { ok: false, error: error.message }
+    pendingRowCount += data?.length ?? 0
+  }
+  if (pendingRowCount !== orderIds.length) {
+    return { ok: false, error: '部分运费结清记录不存在或已处理' }
+  }
+
+  const permissionError = await assertFreightClearanceActorPermission(supabase, orderIds, profile)
+  if (permissionError) return permissionError
+
+  for (const chunk of chunked) {
+    const { error } = await supabase
+      .from('finance_business_order_commission_freight_clearances')
+      .update({
+        status: 'confirmed',
+        confirmed_by: profile.id,
+        confirmed_at: new Date().toISOString(),
+        rejected_reason: null,
+        rejected_read_at: null,
+      })
+      .in('business_order_id', chunk)
+      .eq('status', 'pending')
+    if (error) return { ok: false, error: clearanceDbError(error.message) }
+  }
+
+  revalidateClearance()
+  return { ok: true }
+}
+
+export async function withdrawBusinessOrderFreightClearance(input: {
+  business_order_ids: string[]
+}): Promise<ActionResult> {
+  await requireFinanceAccess()
+  const parsed = businessOrderFreightClearanceOrderSchema.safeParse(input)
+  if (!parsed.success) {
+    return { ok: false, fieldErrors: parsed.error.flatten().fieldErrors }
+  }
+
+  const supabase = await createClient()
+  const orderIds = [...new Set(parsed.data.business_order_ids)]
+  const chunked = chunkIds(orderIds)
+
+  let pendingRowCount = 0
+  for (const chunk of chunked) {
+    const { data, error } = await supabase
+      .from('finance_business_order_commission_freight_clearances')
+      .select('business_order_id')
+      .in('business_order_id', chunk)
+      .eq('status', 'pending')
+    if (error) return { ok: false, error: error.message }
+    pendingRowCount += data?.length ?? 0
+  }
+  if (pendingRowCount !== orderIds.length) {
+    return { ok: false, error: '部分待确认运费结清记录不存在或已处理' }
+  }
+
+  for (const chunk of chunked) {
+    const { error } = await supabase
+      .from('finance_business_order_commission_freight_clearances')
+      .delete()
+      .in('business_order_id', chunk)
+      .eq('status', 'pending')
+    if (error) return { ok: false, error: clearanceDbError(error.message) }
+  }
+
+  revalidateClearance()
+  return { ok: true }
+}
+
+export async function cancelBusinessOrderFreightClearance(input: {
+  business_order_ids: string[]
+}): Promise<ActionResult> {
+  await requireFinanceAccess()
+  const parsed = businessOrderFreightClearanceOrderSchema.safeParse(input)
+  if (!parsed.success) {
+    return { ok: false, fieldErrors: parsed.error.flatten().fieldErrors }
+  }
+
+  const supabase = await createClient()
+  const orderIds = [...new Set(parsed.data.business_order_ids)]
+  const chunked = chunkIds(orderIds)
+
+  let confirmedRowCount = 0
+  for (const chunk of chunked) {
+    const { data, error } = await supabase
+      .from('finance_business_order_commission_freight_clearances')
+      .select('business_order_id')
+      .in('business_order_id', chunk)
+      .eq('status', 'confirmed')
+    if (error) return { ok: false, error: error.message }
+    confirmedRowCount += data?.length ?? 0
+  }
+  if (confirmedRowCount !== orderIds.length) {
+    return { ok: false, error: '部分已结清运费记录不存在或状态已变更' }
+  }
+
+  for (const chunk of chunked) {
+    const { error } = await supabase
+      .from('finance_business_order_commission_freight_clearances')
+      .delete()
+      .in('business_order_id', chunk)
+      .eq('status', 'confirmed')
+    if (error) return { ok: false, error: clearanceDbError(error.message) }
+  }
+
+  revalidateClearance()
+  return { ok: true }
+}
+
+export async function rejectBusinessOrderFreightClearance(input: {
+  business_order_ids: string[]
+  reason: string
+}): Promise<ActionResult> {
+  const profile = await requireApproved()
+  const parsed = businessOrderFreightClearanceRejectSchema.safeParse(input)
+  if (!parsed.success) {
+    return { ok: false, fieldErrors: parsed.error.flatten().fieldErrors }
+  }
+
+  const supabase = await createClient()
+  const orderIds = [...new Set(parsed.data.business_order_ids)]
+  const chunked = chunkIds(orderIds)
+
+  let pendingRowCount = 0
+  for (const chunk of chunked) {
+    const { data, error } = await supabase
+      .from('finance_business_order_commission_freight_clearances')
+      .select('business_order_id')
+      .in('business_order_id', chunk)
+      .eq('status', 'pending')
+    if (error) return { ok: false, error: error.message }
+    pendingRowCount += data?.length ?? 0
+  }
+  if (pendingRowCount !== orderIds.length) {
+    return { ok: false, error: '部分运费结清记录不存在或已处理' }
+  }
+
+  const permissionError = await assertFreightClearanceActorPermission(supabase, orderIds, profile)
+  if (permissionError) return permissionError
+
+  for (const chunk of chunked) {
+    const { error } = await supabase
+      .from('finance_business_order_commission_freight_clearances')
+      .update({
+        status: 'rejected',
+        rejected_reason: parsed.data.reason,
+        rejected_read_at: null,
+        confirmed_by: null,
+        confirmed_at: null,
+      })
+      .in('business_order_id', chunk)
+      .eq('status', 'pending')
+    if (error) return { ok: false, error: clearanceDbError(error.message) }
+  }
 
   revalidateClearance()
   return { ok: true }

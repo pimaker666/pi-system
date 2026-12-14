@@ -345,6 +345,59 @@ async function fetchOrderCommissionsFor(supabase: SupabaseClient, orderIds: stri
   return rows
 }
 
+interface FreightClearanceRow {
+  business_order_id: string
+  status: import('@/types').CommissionClearanceStatus
+  period: string
+  freight_received_amount: number
+  freight_cost: number
+  freight_commission_rate: number
+  freight_commission_amount: number
+  settlement_exchange_rate_to_cny: number | null
+}
+
+/** 只取当前筛选命中订单的运费结清记录。 */
+async function fetchFreightClearancesFor(
+  supabase: SupabaseClient,
+  orderIds: string[],
+): Promise<FreightClearanceRow[]> {
+  const rows: FreightClearanceRow[] = []
+  for (const chunk of chunkIds(orderIds)) {
+    const { data, error } = await supabase
+      .from('finance_business_order_commission_freight_clearances')
+      .select(
+        'business_order_id, status, period, freight_received_amount, freight_cost, freight_commission_rate, freight_commission_amount, settlement_exchange_rate_to_cny',
+      )
+      .in('business_order_id', chunk)
+    if (error) throw new Error(`运费提成结清记录读取失败：${error.message}`)
+    for (const row of (data ?? []) as Array<{
+      business_order_id: string
+      status: import('@/types').CommissionClearanceStatus
+      period: string
+      freight_received_amount: number | string
+      freight_cost: number | string
+      freight_commission_rate: number | string
+      freight_commission_amount: number | string
+      settlement_exchange_rate_to_cny: number | string | null
+    }>) {
+      rows.push({
+        business_order_id: row.business_order_id,
+        status: row.status,
+        period: row.period.slice(0, 7),
+        freight_received_amount: Number(row.freight_received_amount),
+        freight_cost: Number(row.freight_cost),
+        freight_commission_rate: Number(row.freight_commission_rate),
+        freight_commission_amount: Number(row.freight_commission_amount),
+        settlement_exchange_rate_to_cny:
+          row.settlement_exchange_rate_to_cny == null
+            ? null
+            : Number(row.settlement_exchange_rate_to_cny),
+      })
+    }
+  }
+  return rows
+}
+
 interface ClearanceRow {
   business_order_item_id: string
   status: import('@/types').CommissionClearanceStatus
@@ -528,6 +581,7 @@ interface CommissionBuildContext {
   itemAmountMap: Map<string, number>
   itemBatchMap: Map<string, string>
   orderFreightMap: Map<string, OrderCommissionRow>
+  freightClearanceMap: Map<string, FreightClearanceRow>
   tagMap: Map<string, CustomerCommissionTag>
   clearanceMap: Map<string, ClearanceRow>
   financialLabelMap: Map<string, ProductFinancialLabelRow>
@@ -595,7 +649,7 @@ async function loadCommissionContext(
     ),
   ]
 
-  const [businessRules, orderContext, categoryRates, customerTags, customOrderRates, defaultFreightCommissionRate, itemCommissions, orderCommissions, clearances, financialLabels, customOrderCounts, customerTagColors, supervisorRates, shopGroupModes, shopModes, salespersonSettings] =
+  const [businessRules, orderContext, categoryRates, customerTags, customOrderRates, defaultFreightCommissionRate, itemCommissions, orderCommissions, clearances, freightClearances, financialLabels, customOrderCounts, customerTagColors, supervisorRates, shopGroupModes, shopModes, salespersonSettings] =
     await Promise.all([
       fetchCommissionRules(supabase, 'business'),
       fetchCommissionOrderContext(supabase, orderIds),
@@ -606,6 +660,7 @@ async function loadCommissionContext(
       fetchItemCommissionsFor(supabase, itemIds),
       fetchOrderCommissionsFor(supabase, orderIds),
       fetchCommissionClearancesFor(supabase, itemIds),
+      fetchFreightClearancesFor(supabase, orderIds),
       fetchProductFinancialLabelsFor(supabase, productIds),
       fetchCustomOrderCounts(supabase, customerIds),
       fetchCustomerTagColors(supabase, orderIds),
@@ -634,6 +689,7 @@ async function loadCommissionContext(
         .map((row) => [row.business_order_item_id, row.commission_batch_id as string]),
     ),
     orderFreightMap: new Map(orderCommissions.map((row) => [row.business_order_id, row])),
+    freightClearanceMap: new Map(freightClearances.map((row) => [row.business_order_id, row])),
     tagMap: new Map(customerTags.map((tag) => [tag.tag_color.toLowerCase(), tag])),
     clearanceMap: new Map(clearances.map((row) => [row.business_order_item_id, row])),
     financialLabelMap: new Map(financialLabels.map((row) => [row.product_id, row])),
@@ -755,6 +811,7 @@ function buildCommissionRows(
     itemAmountMap,
     itemBatchMap,
     orderFreightMap,
+    freightClearanceMap,
     tagMap,
     clearanceMap,
     financialLabelMap,
@@ -774,13 +831,16 @@ function buildCommissionRows(
       order.salesperson_display_name_snapshot ?? order.salesperson_name_snapshot,
     )
     const freight = orderFreightMap.get(order.id)
+    const freightClearance = freightClearanceMap.get(order.id)
+    const freightClearanceActive =
+      freightClearance != null &&
+      (freightClearance.status === 'pending' || freightClearance.status === 'confirmed')
     const { shippingTotal } = businessOrderAllocationBreakdown(order)
     const declaredFreightReceived = order.total_shipping_received_amount == null
       ? 0
       : Number(order.total_shipping_received_amount)
-    const freightReceived = round4(declaredFreightReceived + shippingTotal)
-    const freightCost = freight ? freight.freight_cost : 0
-    const freightProfit = round4(freightReceived - freightCost)
+    const liveFreightReceived = round4(declaredFreightReceived + shippingTotal)
+    const liveFreightCost = freight ? freight.freight_cost : 0
 
     const commissionCalculable = order.customer_id !== null
     const tagColor = commissionCalculable
@@ -850,16 +910,55 @@ function buildCommissionRows(
       const itemNoCommissionMode = itemCommissionMode === 'none'
       const itemFixedMode = itemCommissionMode === 'fixed'
       const itemFixedRate = itemFixedMode ? itemSalespersonSetting?.fixed_rate ?? 0 : null
-      // 运费提点：新结清行优先用提交时的快照；历史空值按旧口径实时重算。
-      const previewFreightRate =
-        freightCost > 0 && !itemNoCommissionMode
-          ? freight?.freight_commission_rate ?? defaultFreightCommissionRate
-          : 0
-      const freightSnapshot = activeClearanceRows.find(
-        (entry) => entry.freight_commission_rate_snapshot != null,
+      // 运费结清按订单独立归档；产品结清不再顺带锁定运费。
+      // 历史兼容：旧产品结清会为首行写运费提点快照（无成本时写 0）。只有正数快照
+      // 才代表运费确实随产品一起结清；快照为 0 视为未结清，避免旧待确认行锁住运费。
+      const legacyFreightSnapshot = activeClearanceRows.find(
+        (entry) => (entry.freight_commission_rate_snapshot ?? 0) > 0,
       )
-      const freightRate = freightSnapshot?.freight_commission_rate_snapshot ?? previewFreightRate
-      const freightCommission = round4((freightProfit * freightRate) / 100)
+      const freightStatus = freightClearanceActive
+        ? freightClearance!.status
+        : index === 0 && legacyFreightSnapshot
+          ? activeClearance?.status ?? null
+          : null
+      const freightPeriod = freightClearanceActive
+        ? freightClearance!.period
+        : index === 0 && legacyFreightSnapshot
+          ? activeClearance?.period ?? null
+          : null
+      const freightRateToCny =
+        order.currency === 'USD'
+          ? freightClearanceActive
+            ? freightClearance!.settlement_exchange_rate_to_cny
+            : freight?.settlement_exchange_rate_to_cny ?? null
+          : 1
+      let freightReceived = liveFreightReceived
+      let freightCost = liveFreightCost
+      let freightRate = liveFreightCost > 0 && !itemNoCommissionMode
+        ? freight?.freight_commission_rate ?? defaultFreightCommissionRate
+        : 0
+      let freightCommission = 0
+      if (freightClearanceActive) {
+        // 已提交/已结清：展示锁定快照，后续成本或实收变化不改写金额。
+        freightReceived = freightClearance!.freight_received_amount
+        freightCost = freightClearance!.freight_cost
+        freightRate = freightClearance!.freight_commission_rate
+        freightCommission = freightClearance!.freight_commission_amount
+      } else {
+        if (legacyFreightSnapshot) {
+          freightRate = legacyFreightSnapshot.freight_commission_rate_snapshot ?? 0
+        }
+        if (itemNoCommissionMode) freightRate = 0
+        const profitCny = freightRateToCny == null
+          ? null
+          : round4(freightReceived * freightRateToCny - freightCost)
+        freightCommission = profitCny == null
+          ? 0
+          : Math.max(0, round4((profitCny * freightRate) / 100))
+      }
+      const freightProfit = freightRateToCny == null
+        ? round4(freightReceived - freightCost)
+        : round4(freightReceived * freightRateToCny - freightCost)
       const overrideRates = item.item_ids
         .map((id) => itemRateMap.get(id))
         .filter((value): value is number => value !== undefined)
@@ -992,11 +1091,16 @@ function buildCommissionRows(
         freight_profit: freightProfit,
         freight_commission_rate: freightRate,
         freight_commission_amount: freightCommission,
-        settlement_exchange_rate_to_cny: freight?.settlement_exchange_rate_to_cny ?? null,
+        settlement_exchange_rate_to_cny:
+          order.currency === 'USD'
+            ? freightRateToCny ?? freight?.settlement_exchange_rate_to_cny ?? null
+            : freight?.settlement_exchange_rate_to_cny ?? null,
         is_order_lead_row: index === 0,
         order_row_span: orderRowSpan,
         clearance_status: clearance?.status ?? null,
         clearance_period: clearance?.period ?? null,
+        freight_clearance_status: freightStatus,
+        freight_clearance_period: freightPeriod,
       })
     })
   }
@@ -1121,6 +1225,8 @@ export async function fetchBusinessOrderCommissions(
   /** 仅在 includeSummary 时返回：全量已结清行的服务端汇总，不再把明细行整体下发给浏览器。 */
   summary?: CommissionSummaryTotal[]
   totalCount: number
+  /** 当前筛选范围内仍有运费提成待结清的订单数（不受 freightOnly 影响）。 */
+  freightPendingCount: number
   /** 业务线提成规则（按 priority 升序），供规则设置界面回填。 */
   commissionRules: CommissionRule[]
   categoryRates: CommissionCategoryRate[]
@@ -1138,8 +1244,48 @@ export async function fetchBusinessOrderCommissions(
   const allItemIds = allOrders.flatMap((order) =>
     (order.business_order_items ?? []).map((item) => item.id),
   )
-  const allClearances = await fetchCommissionClearancesFor(supabase, allItemIds)
+  const allOrderIds = allOrders.map((order) => order.id)
+  const [allClearances, allFreightClearances, allOrderCommissions, defaultFreightRate] =
+    await Promise.all([
+      fetchCommissionClearancesFor(supabase, allItemIds),
+      fetchFreightClearancesFor(supabase, allOrderIds),
+      fetchOrderCommissionsFor(supabase, allOrderIds),
+      fetchDefaultFreightCommissionRate(supabase),
+    ])
   const clearanceMap = new Map(allClearances.map((row) => [row.business_order_item_id, row]))
+  const freightClearanceMapAll = new Map(
+    allFreightClearances.map((row) => [row.business_order_id, row]),
+  )
+  const orderCommissionMapAll = new Map(
+    allOrderCommissions.map((row) => [row.business_order_id, row]),
+  )
+  const hasFreightCommission = new Set<string>()
+  for (const order of allOrders) {
+    // 无客户或已作废订单不进入提成口径，也不该出现在「运费待结清」筛选里。
+    if (order.voided_at || !order.customer_id) continue
+    const freight = orderCommissionMapAll.get(order.id)
+    const cost = freight?.freight_cost ?? 0
+    if (cost <= 0) continue
+    const rate = freight?.freight_commission_rate ?? defaultFreightRate
+    const { shippingTotal } = businessOrderAllocationBreakdown(order)
+    const received = round4(
+      Number(order.total_shipping_received_amount ?? 0) + shippingTotal,
+    )
+    const exchangeRate = order.currency === 'USD'
+      ? freight?.settlement_exchange_rate_to_cny ?? null
+      : 1
+    if (exchangeRate == null) continue
+    const profit = round4(received * exchangeRate - cost)
+    if (profit > 0 && round4((profit * rate) / 100) > 0) {
+      hasFreightCommission.add(order.id)
+    }
+  }
+  const freightPendingOrderIds = new Set(
+    [...hasFreightCommission].filter(
+      (orderId) => freightClearanceMapAll.get(orderId)?.status !== 'confirmed',
+    ),
+  )
+  const freightPendingCount = freightPendingOrderIds.size
 
   const eligibleOrders = allOrders
     .map((order) => ({
@@ -1147,28 +1293,37 @@ export async function fetchBusinessOrderCommissions(
       items: filterMergedItemsByCategoryCompletion(order),
     }))
     .filter((entry) => !entry.order.voided_at && entry.items.length > 0)
-  // 结清日期按结清归属月过滤，在分页和汇总之前执行，保证明细、总计与导出口径一致。
+  const freightFilteredOrders =
+    scope === 'pending' && filters.freightOnly
+      ? eligibleOrders.filter(({ order }) => freightPendingOrderIds.has(order.id))
+      : eligibleOrders
+  // 结清日期按结清归属月过滤；产品与运费各自归属月，任一命中即保留。
   const clearanceScopedOrders =
     scope === 'settled' && (filters.clearanceDateFrom || filters.clearanceDateTo)
-      ? eligibleOrders.filter(({ items }) =>
+      ? freightFilteredOrders.filter(({ order, items }) =>
           matchesClearancePeriodRange(
-            items.flatMap((item) =>
-              item.item_ids.map((id) => clearanceMap.get(id)?.period),
-            ),
+            [
+              ...items.flatMap((item) =>
+                item.item_ids.map((id) => clearanceMap.get(id)?.period),
+              ),
+              freightClearanceMapAll.get(order.id)?.period,
+            ],
             filters.clearanceDateFrom,
             filters.clearanceDateTo,
           ),
         )
-      : eligibleOrders
-  // 已结清页按产品行归档：订单里只要有一行合并行全部明细确认结清即进入本页，
-  // 但只展示已确认结清的合并行；部分结清订单的未结清行仍留在提成计算页。
-  const scopedOrders = clearanceScopedOrders.filter(({ items }) => {
+      : freightFilteredOrders
+  // 已结清页按产品行或运费任一结清归档；部分结清的订单仍只展示已结清部分。
+  const scopedOrders = clearanceScopedOrders.filter(({ order, items }) => {
     const settledRows = items.filter(
       (item) =>
         item.item_ids.length > 0 &&
         item.item_ids.every((id) => clearanceMap.get(id)?.status === 'confirmed'),
     )
-    return scope === 'settled' ? settledRows.length > 0 : settledRows.length < items.length
+    const freightConfirmed = freightClearanceMapAll.get(order.id)?.status === 'confirmed'
+    return scope === 'settled'
+      ? settledRows.length > 0 || freightConfirmed
+      : settledRows.length < items.length || freightPendingOrderIds.has(order.id)
   })
   const offset = (page - 1) * pageSize
   const pagedOrders = scopedOrders.slice(offset, offset + pageSize)
@@ -1182,7 +1337,11 @@ export async function fetchBusinessOrderCommissions(
   // 已结清范围只下发已确认结清的行，未结清行不会出现在归档明细与导出中。
   const visibleRows =
     scope === 'settled'
-      ? builtRows.filter((row) => row.clearance_status === 'confirmed')
+      ? builtRows.filter(
+          (row) =>
+            row.clearance_status === 'confirmed' ||
+            (row.is_order_lead_row && row.freight_clearance_status === 'confirmed'),
+        )
       : builtRows
   // 汇总需要全量已结清行；明细则按订单分页，避免把同一订单拆到两页导致页内运费合计遗漏。
   const pageOrderIds = includeSummary
@@ -1198,6 +1357,7 @@ export async function fetchBusinessOrderCommissions(
       ? summarizeCommissionByPeriod(visibleRows, { includeSupervisorShares })
       : undefined,
     totalCount: scopedOrders.length,
+    freightPendingCount,
     commissionRules: ctx.businessRules,
     categoryRates: ctx.categoryRates,
     customerTags: ctx.customerTags,
@@ -1236,20 +1396,35 @@ export async function fetchConfirmedCommissionBySalesperson(
   month: string,
 ): Promise<Map<string, number>> {
   const period = `${month}-01`
-  const { data: clearances, error: clearanceError } = await supabase
-    .from('finance_business_order_item_commission_clearances')
-    .select(
-      'business_order_item_id, supervisor_id, supervisor_mode, supervisor_amount',
-    )
-    .eq('status', 'confirmed')
-    .eq('period', period)
-  if (clearanceError) {
-    throw new Error(`提成结清记录读取失败：${clearanceError.message}`)
+  const [itemClearanceResult, freightClearanceResult] = await Promise.all([
+    supabase
+      .from('finance_business_order_item_commission_clearances')
+      .select('business_order_item_id, supervisor_id, supervisor_mode, supervisor_amount')
+      .eq('status', 'confirmed')
+      .eq('period', period),
+    supabase
+      .from('finance_business_order_commission_freight_clearances')
+      .select('business_order_id')
+      .eq('status', 'confirmed')
+      .eq('period', period),
+  ])
+  if (itemClearanceResult.error) {
+    throw new Error(`提成结清记录读取失败：${itemClearanceResult.error.message}`)
   }
-  const itemIds = [...new Set((clearances ?? []).map((row) => row.business_order_item_id as string))]
-  if (itemIds.length === 0) return new Map()
+  if (freightClearanceResult.error) {
+    throw new Error(`运费提成结清记录读取失败：${freightClearanceResult.error.message}`)
+  }
+  const itemIds = [
+    ...new Set(
+      (itemClearanceResult.data ?? []).map((row) => row.business_order_item_id as string),
+    ),
+  ]
+  const freightOrderIds = new Set(
+    (freightClearanceResult.data ?? []).map((row) => row.business_order_id as string),
+  )
+  if (itemIds.length === 0 && freightOrderIds.size === 0) return new Map()
 
-  const orderIds = new Set<string>()
+  const orderIds = new Set<string>(freightOrderIds)
   for (const chunk of chunkIds(itemIds)) {
     const { data, error } = await supabase
       .from('business_order_items')
@@ -1284,24 +1459,34 @@ export async function fetchConfirmedCommissionBySalesperson(
   )
   const totals = new Map<string, number>()
   for (const row of rows) {
-    if (row.clearance_status !== 'confirmed' || row.clearance_period !== month) continue
     const rate = row.currency === 'USD' ? row.settlement_exchange_rate_to_cny : 1
-    if (rate == null) continue
+    const productSettled =
+      row.clearance_status === 'confirmed' && row.clearance_period === month
+    const freightSettled =
+      row.is_order_lead_row &&
+      row.freight_clearance_status === 'confirmed' &&
+      row.freight_clearance_period === month
+    if (!productSettled && !freightSettled) continue
     const salespersonId = salespersonByOrderId.get(row.order_id)
     if (salespersonId) {
-      // split 用业务员实得快照扣掉主管分成；extra 业务员保持全额提成。
-      const baseAmount =
-        row.supervisor_mode === 'split'
-          ? row.salesperson_commission_amount
-          : row.product_commission_amount
-      let amount = baseAmount * rate
-      if (row.is_order_lead_row) {
-        amount += round4((row.freight_received_amount * rate - row.freight_cost) * row.freight_commission_rate / 100)
+      if (productSettled && rate != null) {
+        // split 用业务员实得快照扣掉主管分成；extra 业务员保持全额提成。
+        const baseAmount =
+          row.supervisor_mode === 'split'
+            ? row.salesperson_commission_amount
+            : row.product_commission_amount
+        totals.set(salespersonId, (totals.get(salespersonId) ?? 0) + baseAmount * rate)
       }
-      totals.set(salespersonId, (totals.get(salespersonId) ?? 0) + amount)
+      if (freightSettled) {
+        // 运费结清快照本身就是人民币金额，不再乘汇率。
+        totals.set(
+          salespersonId,
+          (totals.get(salespersonId) ?? 0) + row.freight_commission_amount,
+        )
+      }
     }
-    // 主管分成跟随订单币种折算人民币；两种模式主管都增加。
-    if (row.supervisor_id && row.supervisor_amount > 0) {
+    // 主管分成跟随产品结清归属月；运费提成不参与主管分成。
+    if (productSettled && rate != null && row.supervisor_id && row.supervisor_amount > 0) {
       totals.set(
         row.supervisor_id,
         (totals.get(row.supervisor_id) ?? 0) + row.supervisor_amount * rate,
@@ -1419,7 +1604,17 @@ export async function fetchCommissionAttentionCount(
     1,
     1000,
   )
-  const count = rows.filter((row) => row.clearance_status === 'pending').length
+  const productPending = rows.filter((row) => row.clearance_status === 'pending').length
+  const freightPending = new Set(
+    rows
+      .filter(
+        (row) =>
+          row.is_order_lead_row &&
+          row.freight_clearance_status === 'pending',
+      )
+      .map((row) => row.order_id),
+  ).size
+  const count = productPending + freightPending
   attentionCache.set(profileId, { count, expiresAt: Date.now() + ATTENTION_TTL_MS })
   return count
 }

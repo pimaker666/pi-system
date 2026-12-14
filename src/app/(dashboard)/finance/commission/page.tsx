@@ -168,6 +168,7 @@ export default async function FinanceCommissionPage({
         customOrderRates={commissions.customOrderRates}
         commissionRules={commissions.commissionRules}
         defaultFreightCommissionRate={commissions.defaultFreightCommissionRate}
+        freightPendingCount={commissions.freightPendingCount}
         canManageCategoryRates={canManageCategoryRates}
         canManageExchangeRate={canManageExchangeRate}
         isAdmin={isAdmin}
