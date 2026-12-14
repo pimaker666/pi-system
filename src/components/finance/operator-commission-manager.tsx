@@ -686,7 +686,11 @@ export function OperatorCommissionManager({
 }: OperatorCommissionManagerProps) {
   const router = useRouter()
   const pathname = usePathname()
-  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const keyOf = (row: OperatorCommissionRow) => `${row.order_id}\u0000${row.operator_id}`
+  // 跨页勾选：保存行对象而不只是 key，翻页后仍能统计已选合计并提交结清。
+  const [selectedRowsByKey, setSelectedRowsByKey] = useState<Map<string, OperatorCommissionRow>>(
+    () => new Map(),
+  )
   const [pending, startTransition] = useTransition()
   const [exchangeRate, setExchangeRate] = useState('')
   const [exchangeRatePending, startExchangeRateTransition] = useTransition()
@@ -715,11 +719,34 @@ export function OperatorCommissionManager({
       { amount: 0, missingRateCount: 0 },
     )
 
-  const keyOf = (row: OperatorCommissionRow) => `${row.order_id}\u0000${row.operator_id}`
+  const selected = useMemo(() => new Set(selectedRowsByKey.keys()), [selectedRowsByKey])
+  const rowsByKey = useMemo(() => new Map(rows.map((row) => [keyOf(row), row])), [rows])
   const selectedRows = useMemo(
-    () => rows.filter((row) => selected.has(keyOf(row))),
-    [rows, selected],
+    // 当前页的行用最新 props 覆盖缓存，翻页离开的行继续用勾选时的快照。
+    () => [...selectedRowsByKey.entries()].map(([key, row]) => rowsByKey.get(key) ?? row),
+    [selectedRowsByKey, rowsByKey],
   )
+  // 筛选条件（不含页码）变化时，清空跨页勾选，避免把筛选外的旧行带进提交。
+  const filterKey = [
+    filters.q,
+    filters.month,
+    filters.dateFrom,
+    filters.dateTo,
+    filters.shippingDateFrom,
+    filters.shippingDateTo,
+    filters.clearanceDateFrom,
+    filters.clearanceDateTo,
+    filters.freightOnly ? '1' : '0',
+    filters.shops.join(','),
+    filters.salespeople.join(','),
+    filters.shopGroups.join(','),
+  ].join('|')
+  const lastFilterKey = useRef(filterKey)
+  useEffect(() => {
+    if (lastFilterKey.current === filterKey) return
+    lastFilterKey.current = filterKey
+    setSelectedRowsByKey(new Map())
+  }, [filterKey])
   const selectedItems = selectedRows.map((row) => ({
     business_order_id: row.order_id,
     operator_id: row.operator_id,
@@ -797,20 +824,21 @@ export function OperatorCommissionManager({
   function toggleRow(row: OperatorCommissionRow) {
     if (!rowHasRate(row)) return
     const key = keyOf(row)
-    setSelected((current) => {
-      const next = new Set(current)
+    setSelectedRowsByKey((current) => {
+      const next = new Map(current)
       if (next.has(key)) next.delete(key)
-      else next.add(key)
+      else next.set(key, row)
       return next
     })
   }
 
   function toggleSelectAll(checked: boolean) {
-    setSelected((current) => {
-      const next = new Set(current)
+    setSelectedRowsByKey((current) => {
+      const next = new Map(current)
+      // 全选只增删本页行，其他页已勾选的记录保留。
       for (const row of selectableRows) {
         const key = keyOf(row)
-        if (checked) next.add(key)
+        if (checked) next.set(key, row)
         else next.delete(key)
       }
       return next
@@ -921,7 +949,7 @@ export function OperatorCommissionManager({
       }
       toast.success(clear ? '已清除订单指定，恢复店铺规则' : '订单运营已指定')
       setAssignmentTarget(null)
-      setSelected(new Set())
+      setSelectedRowsByKey(new Map())
       router.refresh()
     })
   }
@@ -956,8 +984,18 @@ export function OperatorCommissionManager({
     })
   }
 
+  /** 服务端单次最多处理 500 条；跨页勾选累计后需要分批提交。 */
+  const MAX_CLEARANCE_ITEMS = 500
+  function withinBatchLimit() {
+    if (selectedItems.length <= MAX_CLEARANCE_ITEMS) return true
+    toast.error(
+      `单次最多处理 ${MAX_CLEARANCE_ITEMS} 条，当前已选 ${selectedItems.length} 条，请分批提交`,
+    )
+    return false
+  }
+
   function submitClearance(direct: boolean) {
-    if (selectedItems.length === 0) return
+    if (selectedItems.length === 0 || !withinBatchLimit()) return
     if (selectedRows.some((row) => !rowHasRate(row))) {
       toast.error('所选记录中有美元订单缺汇率，请先保存美元兑人民币汇率')
       return
@@ -974,13 +1012,13 @@ export function OperatorCommissionManager({
       }
       toast.success(direct ? '已直接结清运营提成' : '已提交运营提成结清，等待运营确认')
       setSubmitDialogOpen(false)
-      setSelected(new Set())
+      setSelectedRowsByKey(new Map())
       router.refresh()
     })
   }
 
   function withdrawSelected() {
-    if (selectedItems.length === 0) return
+    if (selectedItems.length === 0 || !withinBatchLimit()) return
     startTransition(async () => {
       const result = await resetOperatorCommissionClearance({ items: selectedItems })
       if (!result.ok) {
@@ -989,13 +1027,13 @@ export function OperatorCommissionManager({
       }
       toast.success('已撤回所选运营提成结清')
       setWithdrawDialogOpen(false)
-      setSelected(new Set())
+      setSelectedRowsByKey(new Map())
       router.refresh()
     })
   }
 
   function cancelSelected() {
-    if (selectedItems.length === 0) return
+    if (selectedItems.length === 0 || !withinBatchLimit()) return
     startTransition(async () => {
       const result = await cancelOperatorCommissionClearance({ items: selectedItems })
       if (!result.ok) {
@@ -1004,13 +1042,13 @@ export function OperatorCommissionManager({
       }
       toast.success('已取消所选运营提成结清')
       setCancelClearanceDialogOpen(false)
-      setSelected(new Set())
+      setSelectedRowsByKey(new Map())
       router.refresh()
     })
   }
 
   function confirmSelected() {
-    if (selectedItems.length === 0) return
+    if (selectedItems.length === 0 || !withinBatchLimit()) return
     startTransition(async () => {
       const result = await confirmOperatorCommissionClearance({ items: selectedItems })
       if (!result.ok) {
@@ -1018,13 +1056,13 @@ export function OperatorCommissionManager({
         return
       }
       toast.success('运营提成已确认结清')
-      setSelected(new Set())
+      setSelectedRowsByKey(new Map())
       router.refresh()
     })
   }
 
   function rejectSelected() {
-    if (selectedItems.length === 0) return
+    if (selectedItems.length === 0 || !withinBatchLimit()) return
     startTransition(async () => {
       const result = await rejectOperatorCommissionClearance({
         items: selectedItems,
@@ -1037,7 +1075,7 @@ export function OperatorCommissionManager({
       toast.success('已驳回所选运营提成')
       setRejectDialogOpen(false)
       setRejectReason('')
-      setSelected(new Set())
+      setSelectedRowsByKey(new Map())
       router.refresh()
     })
   }
