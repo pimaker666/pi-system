@@ -6,11 +6,26 @@ import type { Product, ProductGroup } from '@/types'
 
 export default async function EditProductPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>
+  searchParams: Promise<{
+    q?: string | string[]
+    group?: string | string[]
+    financialNumber?: string | string[]
+  }>
 }) {
   await requireProfile()
   const { id } = await params
+  const filters = await searchParams
+  const listParams = new URLSearchParams()
+  for (const key of ['q', 'group', 'financialNumber'] as const) {
+    const raw = filters[key]
+    const value = Array.isArray(raw) ? raw[0] : raw
+    if (value) listParams.set(key, value)
+  }
+  const listQuery = listParams.toString()
+  const returnHref = listQuery ? `/products?${listQuery}` : '/products'
   const supabase = await createClient()
 
   const [{ data }, { data: groupData }] = await Promise.all([
@@ -24,7 +39,7 @@ export default async function EditProductPage({
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold">编辑产品</h1>
-      <ProductForm product={data as Product} groups={groups} />
+      <ProductForm product={data as Product} groups={groups} returnHref={returnHref} />
     </div>
   )
 }

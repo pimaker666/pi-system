@@ -42,9 +42,11 @@ const createProductFormSchema = productSchema.superRefine((values, ctx) => {
 export function ProductForm({
   product,
   groups = [],
+  returnHref = '/products',
 }: {
   product?: Product
   groups?: ProductGroup[]
+  returnHref?: string
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -121,7 +123,7 @@ export function ProductForm({
         : await createProduct(fd)
       if (result.ok) {
         toast.success(product ? '产品已更新' : '产品已创建')
-        router.push('/products')
+        router.push(returnHref)
         router.refresh()
       } else {
         toast.error(result.error ?? '保存失败')
@@ -265,7 +267,7 @@ export function ProductForm({
         <Button type="submit" disabled={pending || uploading}>
           {pending ? '保存中…' : '保存'}
         </Button>
-        <Button type="button" variant="outline" onClick={() => router.back()}>
+        <Button type="button" variant="outline" onClick={() => router.push(returnHref)}>
           取消
         </Button>
       </div>

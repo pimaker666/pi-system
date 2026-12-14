@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useMemo, useEffect, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { Archive, Pencil, Trash2, FolderInput, DollarSign, Save, Settings2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -284,6 +284,8 @@ export function ProductTable({
   canManageFinancials: boolean
 }) {
   const router = useRouter()
+  const searchParams = useSearchParams()
+  const filterQuery = searchParams.toString()
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [pending, startTransition] = useTransition()
 
@@ -601,7 +603,13 @@ export function ProductTable({
                   {canManage && (
                     <TableCell className="text-right">
                       <Button asChild variant="ghost" size="icon" className="h-8 w-8">
-                        <Link href={`/products/${p.id}/edit`}>
+                        <Link
+                          href={
+                            filterQuery
+                              ? `/products/${p.id}/edit?${filterQuery}`
+                              : `/products/${p.id}/edit`
+                          }
+                        >
                           <Pencil className="h-4 w-4" />
                         </Link>
                       </Button>
