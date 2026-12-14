@@ -608,21 +608,11 @@ export async function fetchOperatorCommissionAttentionCount(
   return count ?? 0
 }
 
-/** 运营提成结清确认明细（近期 500 条），供财务核对推送、确认与驳回结果。 */
+/** 运营提成结清确认明细（近期记录），供财务核对推送、确认与驳回结果。 */
 export async function fetchOperatorCommissionClearanceDetails(
   supabase: SupabaseClient,
 ): Promise<OperatorCommissionClearanceDetail[]> {
-  const { data, error } = await supabase
-    .from('finance_business_order_operator_commission_clearances')
-    .select(
-      'business_order_id, operator_id, period, status, submitted_at, confirmed_at, rejected_reason, operator:profiles!operator_id(chinese_name, full_name, email), submitter:profiles!submitted_by(chinese_name, full_name, email), confirmer:profiles!confirmed_by(chinese_name, full_name, email)',
-    )
-    .order('submitted_at', { ascending: false })
-    // 明细只做近期追溯，加宽裕上限避免历史记录无限增长后拖慢整页。
-    .limit(500)
-  if (error) throw new Error(`运营提成结清明细读取失败：${error.message}`)
-
-  const clearances = (data ?? []) as unknown as Array<{
+  type ClearanceRow = {
     business_order_id: string
     operator_id: string
     period: string
@@ -633,7 +623,32 @@ export async function fetchOperatorCommissionClearanceDetails(
     operator: Pick<OperatorProfileRow, 'chinese_name' | 'full_name' | 'email'> | null
     submitter: Pick<OperatorProfileRow, 'chinese_name' | 'full_name' | 'email'> | null
     confirmer: Pick<OperatorProfileRow, 'chinese_name' | 'full_name' | 'email'> | null
-  }>
+  }
+
+  // PostgREST 单次返回行数可能有上限（网关 max-rows），一次取固定条数会在
+  // 批量提交后悄悄截断；这里按实际返回行数翻页，直到取完或达到上限。
+  const PAGE_SIZE = 500
+  const MAX_ROWS = 2000
+  const clearances: ClearanceRow[] = []
+  let offset = 0
+  while (true) {
+    const { data, error } = await supabase
+      .from('finance_business_order_operator_commission_clearances')
+      .select(
+        'business_order_id, operator_id, period, status, submitted_at, confirmed_at, rejected_reason, operator:profiles!operator_id(chinese_name, full_name, email), submitter:profiles!submitted_by(chinese_name, full_name, email), confirmer:profiles!confirmed_by(chinese_name, full_name, email)',
+      )
+      .order('submitted_at', { ascending: false })
+      // 同一批提交的 submitted_at 相同，补主键排序保证翻页稳定不重不漏。
+      .order('business_order_id', { ascending: true })
+      .order('operator_id', { ascending: true })
+      .range(offset, offset + PAGE_SIZE - 1)
+    if (error) throw new Error(`运营提成结清明细读取失败：${error.message}`)
+    const page = (data ?? []) as unknown as ClearanceRow[]
+    clearances.push(...page)
+    if (page.length === 0) break
+    offset += page.length
+    if (clearances.length >= MAX_ROWS) break
+  }
   if (clearances.length === 0) return []
 
   const orderMeta = new Map<

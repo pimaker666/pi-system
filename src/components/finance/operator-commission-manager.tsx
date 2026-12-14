@@ -1319,7 +1319,7 @@ export function OperatorCommissionManager({
         </section>
       )}
 
-      {!readOnly && (canManageClearance || canManageRules || canEditCommission) && (
+      {!readOnly && (canManageClearance || canManageRules || canEditCommission || canConfirmSelf) && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-3 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
           {canManageClearance && (
             <>
