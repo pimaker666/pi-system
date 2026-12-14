@@ -10,7 +10,10 @@ import {
   mergeBusinessDailyItems,
   type BusinessDailyLedgerOrder,
 } from '@/lib/business-daily-orders'
-import { buildCommissionRowsForOrders } from '@/lib/business-order-commissions-server'
+import {
+  buildCommissionRowsForOrders,
+  COMMISSION_ORDER_SELECT,
+} from '@/lib/business-order-commissions-server'
 import { allocateProportional } from '@/lib/commission-allocation'
 import type { ActionResult } from './products'
 
@@ -881,9 +884,7 @@ export async function submitBusinessOrderCommissionClearance(input: {
   for (const chunk of chunkIds(orderIds)) {
     const { data, error } = await supabase
       .from('business_orders')
-      .select(
-        'id, currency, status, voided_at, salesperson_id, customer_id, shop_id, shop_group_id, shop_name_snapshot, shop_group_name_snapshot, business_order_items(*), business_order_shipments(*, business_order_shipment_items(*)), business_order_returns(*, business_order_return_items(*)), business_order_payment_allocations(order_item_id, allocation_target, amount, voided_at, transfer:business_customer_transfers(voided_at))',
-      )
+      .select(COMMISSION_ORDER_SELECT)
       .in('id', chunk)
     if (error) return { ok: false, error: error.message }
     orders.push(...(data ?? []))
@@ -1264,9 +1265,7 @@ export async function submitBusinessOrderFreightClearance(input: {
   for (const chunk of chunkIds(orderIds)) {
     const { data, error } = await supabase
       .from('business_orders')
-      .select(
-        'id, currency, status, voided_at, salesperson_id, customer_id, shop_id, shop_group_id, shop_name_snapshot, shop_group_name_snapshot, business_order_items(*), business_order_shipments(*, business_order_shipment_items(*)), business_order_returns(*, business_order_return_items(*)), business_order_payment_allocations(order_item_id, allocation_target, amount, voided_at, transfer:business_customer_transfers(voided_at))',
-      )
+      .select(COMMISSION_ORDER_SELECT)
       .in('id', chunk)
     if (error) return { ok: false, error: error.message }
     orders.push(...(data ?? []))

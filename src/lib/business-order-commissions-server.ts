@@ -44,7 +44,9 @@ const COMMISSION_ORDER_PAGE_SIZE = 1000
 const COMMISSION_ORDER_MAX = 20000
 
 // 提成只需发货/退货的净发货量，按白名单取字段，避免把截图路径等大字段整行拉回。
-const COMMISSION_ORDER_SELECT = `*, business_order_items(*), salesperson:profiles!salesperson_id(id, chinese_name, full_name, email), customer:customers!customer_id(tag_color), business_order_shipments(id, voided_at, shipped_at, business_order_shipment_items(order_item_id, quantity)), business_order_returns(id, voided_at, business_order_return_items(order_item_id, quantity)), business_order_payment_allocations(order_item_id, allocation_target, amount, voided_at, transfer:business_customer_transfers(voided_at))`
+// 导出给提交结清等动作复用，保证页面与提交读取同一套订单字段（如表头运费实收
+// total_shipping_received_amount），避免手写字段漏选导致两端算出的运费提成不一致。
+export const COMMISSION_ORDER_SELECT = `*, business_order_items(*), salesperson:profiles!salesperson_id(id, chinese_name, full_name, email), customer:customers!customer_id(tag_color), business_order_shipments(id, voided_at, shipped_at, business_order_shipment_items(order_item_id, quantity)), business_order_returns(id, voided_at, business_order_return_items(order_item_id, quantity)), business_order_payment_allocations(order_item_id, allocation_target, amount, voided_at, transfer:business_customer_transfers(voided_at))`
 
 interface ItemCommissionRow {
   business_order_item_id: string
