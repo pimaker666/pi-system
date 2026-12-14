@@ -145,6 +145,17 @@ function clearanceVariant(status: BusinessOrderCommissionClearanceStatus | null)
   return 'secondary'
 }
 
+/** 运费可结清判定：订单首行、有正提成且未被提交/结清锁定。 */
+function isFreightRowSettleable(row: BusinessOrderCommissionRow) {
+  return (
+    row.is_order_lead_row &&
+    row.freight_clearance_status !== 'pending' &&
+    row.freight_clearance_status !== 'confirmed' &&
+    row.commission_calculable &&
+    row.freight_commission_amount > 0
+  )
+}
+
 interface CommissionTotals {
   rowCount: number
   quantity: number
@@ -1279,7 +1290,12 @@ export function CommissionManager({
   const [rejectingRow, setRejectingRow] = useState<BusinessOrderCommissionRow | null>(null)
   const [rejectReason, setRejectReason] = useState('')
   const [directSettleTargets, setDirectSettleTargets] = useState<BusinessOrderCommissionRow[] | null>(null)
-  const [freightSettleTarget, setFreightSettleTarget] = useState<BusinessOrderCommissionRow | null>(null)
+  const [freightSettleTargets, setFreightSettleTargets] = useState<BusinessOrderCommissionRow[] | null>(null)
+  // 运费待结清页面的订单级勾选：按订单聚合，翻页后仍保留已选订单快照。
+  const [selectedFreightOrderIds, setSelectedFreightOrderIds] = useState<Set<string>>(new Set())
+  const [freightRowSnapshots, setFreightRowSnapshots] = useState<Map<string, BusinessOrderCommissionRow>>(
+    new Map(),
+  )
   const [freightPeriod, setFreightPeriod] = useState(chinaCurrentMonth)
   const [freightActionPending, startFreightTransition] = useTransition()
   const [freightRejectTarget, setFreightRejectTarget] = useState<BusinessOrderCommissionRow | null>(null)
@@ -1402,6 +1418,32 @@ export function CommissionManager({
     cancelClearanceSelectableRows.every((row) =>
       row.item_ids.every((id) => selectedCancelledClearanceItemIds.has(id)),
     )
+  // 运费待结清页：财务/管理员按订单勾选，支持全选后批量结清运费提成。
+  const freightSelectionMode = !readOnly && canDirectSettle && filters.freightOnly
+  const freightSettleableRows = useMemo(() => rows.filter(isFreightRowSettleable), [rows])
+  const selectedFreightRows = useMemo(
+    () =>
+      [...freightRowSnapshots.values()].filter((row) => selectedFreightOrderIds.has(row.order_id)),
+    [freightRowSnapshots, selectedFreightOrderIds],
+  )
+  const selectedFreightCount = selectedFreightRows.length
+  const allFreightSelected =
+    freightSettleableRows.length > 0 &&
+    freightSettleableRows.every((row) => selectedFreightOrderIds.has(row.order_id))
+  const bulkCheckboxRows = freightSelectionMode
+    ? freightSettleableRows
+    : readOnly
+      ? cancelClearanceSelectableRows
+      : isSalespersonView
+        ? confirmationSelectableRows
+        : selectableRows
+  const bulkAllSelected = freightSelectionMode
+    ? allFreightSelected
+    : readOnly
+      ? allCancelledClearancesSelected
+      : isSalespersonView
+        ? allConfirmationSelected
+        : allSelected
   const activeSelection = readOnly
     ? selectedCancelledClearanceItemIds
     : isSalespersonView
@@ -1482,6 +1524,40 @@ export function CommissionManager({
 
   function toggleSelectAllCancelledClearances(checked: boolean) {
     applySelection(setSelectedCancelledClearanceItemIds, cancelClearanceSelectableRows, checked)
+  }
+
+  function toggleFreightRow(row: BusinessOrderCommissionRow, checked: boolean) {
+    setSelectedFreightOrderIds((previous) => {
+      const next = new Set(previous)
+      if (checked) next.add(row.order_id)
+      else next.delete(row.order_id)
+      return next
+    })
+    setFreightRowSnapshots((previous) => {
+      const next = new Map(previous)
+      if (checked) next.set(row.order_id, row)
+      else next.delete(row.order_id)
+      return next
+    })
+  }
+
+  function toggleSelectAllFreight(checked: boolean) {
+    setSelectedFreightOrderIds((previous) => {
+      const next = new Set(previous)
+      for (const row of freightSettleableRows) {
+        if (checked) next.add(row.order_id)
+        else next.delete(row.order_id)
+      }
+      return next
+    })
+    setFreightRowSnapshots((previous) => {
+      const next = new Map(previous)
+      for (const row of freightSettleableRows) {
+        if (checked) next.set(row.order_id, row)
+        else next.delete(row.order_id)
+      }
+      return next
+    })
   }
 
   function confirmCancelClearances() {
@@ -1619,38 +1695,38 @@ export function CommissionManager({
   }
 
   function submitFreightClearance(direct: boolean) {
-    if (!freightSettleTarget) return
-    const target = freightSettleTarget
-    const orderId = target.order_id
+    const targets = freightSettleTargets
+    if (!targets || targets.length === 0) return
+    const orderIds = [...new Set(targets.map((target) => target.order_id))]
     startFreightTransition(async () => {
       // 预览用的成本可能还停在输入框里；先落库，保证结清快照与界面一致。
-      const draft = freightCostDrafts.current.get(orderId)
-      if (draft !== undefined) {
+      for (const target of targets) {
+        const draft = freightCostDrafts.current.get(target.order_id)
+        if (draft === undefined) continue
         const cost = draft.trim() === '' ? 0 : Number(draft)
         if (!Number.isFinite(cost) || cost < 0) {
-          toast.error('运费成本必须是非负数字')
+          toast.error(`订单 ${target.external_order_number || target.order_number} 的运费成本必须是非负数字`)
           return
         }
-        if (cost !== Number(target.freight_cost)) {
-          const rateToCny = settlementExchangeRate(target, currentExchangeRate)
-          if (target.currency === 'USD' && rateToCny == null) {
-            toast.error('请先填写美元兑人民币汇率')
-            return
-          }
-          const saved = await saveBusinessOrderCommission({
-            business_order_id: orderId,
-            freight_cost: cost,
-            settlement_exchange_rate_to_cny: target.currency === 'USD' ? rateToCny : null,
-          })
-          if (!saved.ok) {
-            const firstFieldError = Object.values(saved.fieldErrors ?? {}).flat()[0]
-            toast.error(firstFieldError ?? saved.error ?? '运费成本保存失败')
-            return
-          }
+        if (cost === Number(target.freight_cost)) continue
+        const rateToCny = settlementExchangeRate(target, currentExchangeRate)
+        if (target.currency === 'USD' && rateToCny == null) {
+          toast.error('请先填写美元兑人民币汇率')
+          return
+        }
+        const saved = await saveBusinessOrderCommission({
+          business_order_id: target.order_id,
+          freight_cost: cost,
+          settlement_exchange_rate_to_cny: target.currency === 'USD' ? rateToCny : null,
+        })
+        if (!saved.ok) {
+          const firstFieldError = Object.values(saved.fieldErrors ?? {}).flat()[0]
+          toast.error(firstFieldError ?? saved.error ?? '运费成本保存失败')
+          return
         }
       }
       const result = await submitBusinessOrderFreightClearance({
-        business_order_ids: [orderId],
+        business_order_ids: orderIds,
         period: freightPeriod,
         direct,
       })
@@ -1659,9 +1735,16 @@ export function CommissionManager({
         toast.error(firstFieldError ?? result.error ?? '提交运费结清失败')
         return
       }
-      freightCostDrafts.current.delete(orderId)
-      toast.success(direct ? '已由财务直接结清运费提成' : `运费提成已提交至 ${freightPeriod}，等待业务确认`)
-      setFreightSettleTarget(null)
+      for (const orderId of orderIds) freightCostDrafts.current.delete(orderId)
+      const scope = orderIds.length > 1 ? `${orderIds.length} 个订单的` : ''
+      toast.success(
+        direct
+          ? `已由财务直接结清${scope}运费提成`
+          : `已提交${scope}运费提成至 ${freightPeriod}，等待业务确认`,
+      )
+      setFreightSettleTargets(null)
+      setSelectedFreightOrderIds(new Set())
+      setFreightRowSnapshots(new Map())
       router.refresh()
     })
   }
@@ -1921,7 +2004,7 @@ export function CommissionManager({
 
       <CustomerTagsLegend customerTags={customerTags} />
 
-      {!readOnly && canManageCategoryRates && (
+      {!readOnly && canManageCategoryRates && !freightSelectionMode && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
           <span className="text-sm text-muted-foreground">已选 {selectedCount} 个产品行</span>
           <Button
@@ -1935,6 +2018,23 @@ export function CommissionManager({
           <span className="text-xs text-muted-foreground">
             仅“已收齐且已发货”的产品行可提交；提交时可选择交给业务确认，或由财务直接结清。
             {selectedUnboundCount > 0 && ` 其中 ${selectedUnboundCount} 个整批分摊行未关联客户，需先补绑客户才能结清。`}
+          </span>
+        </div>
+      )}
+
+      {freightSelectionMode && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
+          <span className="text-sm text-muted-foreground">已选 {selectedFreightCount} 个订单</span>
+          <Button
+            type="button"
+            disabled={selectedFreightCount === 0 || freightActionPending}
+            onClick={() => setFreightSettleTargets(selectedFreightRows)}
+          >
+            <CheckCircle2 className="mr-1.5 h-4 w-4" />
+            批量结清运费
+          </Button>
+          <span className="text-xs text-muted-foreground">
+            仅勾选运费有提成且未结清的订单；提交前会自动保存输入框里未落库的运费成本，美元订单需先保存汇率。
           </span>
         </div>
       )}
@@ -2077,22 +2177,17 @@ export function CommissionManager({
             <TableRow className="bg-background">
               {(!readOnly || canCancelClearances) && (
                 <TableHead className="sticky top-0 z-20 w-9 bg-background shadow-sm">
-                  {(readOnly
-                    ? cancelClearanceSelectableRows
-                    : isSalespersonView
-                      ? confirmationSelectableRows
-                      : selectableRows).length > 0 && (
+                  {bulkCheckboxRows.length > 0 && (
                     <input
                       type="checkbox"
                       aria-label="全选本页"
-                      title="全选本页，翻页后再全选会累计已选行"
-                      checked={readOnly
-                        ? allCancelledClearancesSelected
-                        : isSalespersonView
-                          ? allConfirmationSelected
-                          : allSelected}
+                      title={freightSelectionMode
+                        ? '全选本页可结清运费的订单，翻页后再全选会累计已选订单'
+                        : '全选本页，翻页后再全选会累计已选行'}
+                      checked={bulkAllSelected}
                       onChange={(event) => {
-                        if (readOnly) toggleSelectAllCancelledClearances(event.target.checked)
+                        if (freightSelectionMode) toggleSelectAllFreight(event.target.checked)
+                        else if (readOnly) toggleSelectAllCancelledClearances(event.target.checked)
                         else if (isSalespersonView) toggleSelectAllConfirmation(event.target.checked)
                         else toggleSelectAll(event.target.checked)
                       }}
@@ -2150,38 +2245,55 @@ export function CommissionManager({
                       <TableCell rowSpan={rowSpan} className={mergedCellClassName}>
                         <input
                           type="checkbox"
-                          aria-label={`选择产品行 ${row.product_name}`}
-                          checked={readOnly
-                            ? row.item_ids.every((id) => selectedCancelledClearanceItemIds.has(id))
-                            : isSalespersonView
-                              ? row.item_ids.every((id) => selectedConfirmationItemIds.has(id))
-                              : row.item_ids.every((id) => selectedItemIds.has(id))}
-                          disabled={readOnly
-                            ? row.clearance_status !== 'confirmed'
-                            : isSalespersonView
-                              ? row.clearance_status !== 'pending'
-                              : !isClearanceSelectable(row) && !isBatchAllocatable(row)}
-                          title={readOnly
-                            ? row.clearance_status === 'confirmed'
-                              ? '取消该产品行提成结清'
-                              : '仅已结清的产品行可取消结清'
-                            : isSalespersonView
-                              ? row.clearance_status === 'pending'
-                                ? '批量确认该产品行提成结清'
-                                : '仅待确认的产品行可批量确认'
-                              : isClearanceSelectable(row)
-                                ? '提交该产品行提成结清'
-                                : isBatchAllocatable(row)
-                                  ? row.commission_batch_id
-                                    ? '已参与整批分摊；结清前需先为订单关联客户'
-                                    : '可勾选参与整批分摊；提交结清前需先为订单关联客户'
+                          aria-label={freightSelectionMode
+                            ? `选择订单 ${displayOrderNumber} 结清运费`
+                            : `选择产品行 ${row.product_name}`}
+                          checked={freightSelectionMode
+                            ? selectedFreightOrderIds.has(row.order_id)
+                            : readOnly
+                              ? row.item_ids.every((id) => selectedCancelledClearanceItemIds.has(id))
+                              : isSalespersonView
+                                ? row.item_ids.every((id) => selectedConfirmationItemIds.has(id))
+                                : row.item_ids.every((id) => selectedItemIds.has(id))}
+                          disabled={freightSelectionMode
+                            ? !isFreightRowSettleable(row)
+                            : readOnly
+                              ? row.clearance_status !== 'confirmed'
+                              : isSalespersonView
+                                ? row.clearance_status !== 'pending'
+                                : !isClearanceSelectable(row) && !isBatchAllocatable(row)}
+                          title={freightSelectionMode
+                            ? isFreightRowSettleable(row)
+                              ? '勾选该订单运费提成，批量结清'
+                              : row.freight_clearance_status === 'pending'
+                                ? '运费提成已提交待确认，如需修改请先撤回'
+                                : row.freight_clearance_status === 'confirmed'
+                                  ? '运费提成已结清'
                                   : !row.commission_calculable
                                     ? '请先为订单关联客户'
-                                    : !hasCalculatedCommission(row)
-                                      ? '请先保存美元兑人民币汇率，计算产品提成后再提交结清'
-                                      : '已结清的产品行不可重复选择'}
+                                    : '运费没有可结清的提成（未补录成本或无利润）'
+                            : readOnly
+                              ? row.clearance_status === 'confirmed'
+                                ? '取消该产品行提成结清'
+                                : '仅已结清的产品行可取消结清'
+                              : isSalespersonView
+                                ? row.clearance_status === 'pending'
+                                  ? '批量确认该产品行提成结清'
+                                  : '仅待确认的产品行可批量确认'
+                                : isClearanceSelectable(row)
+                                  ? '提交该产品行提成结清'
+                                  : isBatchAllocatable(row)
+                                    ? row.commission_batch_id
+                                      ? '已参与整批分摊；结清前需先为订单关联客户'
+                                      : '可勾选参与整批分摊；提交结清前需先为订单关联客户'
+                                    : !row.commission_calculable
+                                      ? '请先为订单关联客户'
+                                      : !hasCalculatedCommission(row)
+                                        ? '请先保存美元兑人民币汇率，计算产品提成后再提交结清'
+                                        : '已结清的产品行不可重复选择'}
                           onChange={(event) => {
-                            if (readOnly) toggleCancelledClearanceRow(row, event.target.checked)
+                            if (freightSelectionMode) toggleFreightRow(row, event.target.checked)
+                            else if (readOnly) toggleCancelledClearanceRow(row, event.target.checked)
                             else if (isSalespersonView) toggleConfirmationRow(row, event.target.checked)
                             else toggleRow(row, event.target.checked)
                           }}
@@ -2345,7 +2457,7 @@ export function CommissionManager({
                               <Button type="button" variant="ghost" size="sm" className="h-6 px-1 text-[11px] text-muted-foreground" disabled={freightActionPending} onClick={() => withdrawFreightRow(row)}>撤回提交</Button>
                             )}
                             {!readOnly && !freightClearanceLocked && freightSettleable && canDirectSettle && (
-                              <Button type="button" variant="outline" size="sm" className="mt-1 h-7 text-xs" disabled={freightActionPending} onClick={() => { setFreightPeriod(chinaCurrentMonth()); setFreightSettleTarget(row) }}>结清运费</Button>
+                              <Button type="button" variant="outline" size="sm" className="mt-1 h-7 text-xs" disabled={freightActionPending} onClick={() => { setFreightPeriod(chinaCurrentMonth()); setFreightSettleTargets([row]) }}>结清运费</Button>
                             )}
                             {row.freight_clearance_status === 'confirmed' && (canDirectSettle || canCancelClearances) && (
                               <Button type="button" variant="ghost" size="sm" className="h-6 px-1 text-[11px] text-muted-foreground" disabled={freightActionPending} onClick={() => cancelFreightRow(row)}>取消运费结清</Button>
@@ -2569,16 +2681,22 @@ export function CommissionManager({
       </Dialog>
 
       <Dialog
-        open={freightSettleTarget != null}
-        onOpenChange={(open) => !open && setFreightSettleTarget(null)}
+        open={(freightSettleTargets?.length ?? 0) > 0}
+        onOpenChange={(open) => !open && setFreightSettleTargets(null)}
       >
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>结清运费提成</DialogTitle>
+            <DialogTitle>
+              {freightSettleTargets && freightSettleTargets.length > 1
+                ? `批量结清 ${freightSettleTargets.length} 个订单的运费提成`
+                : '结清运费提成'}
+            </DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">
-              订单 {freightSettleTarget?.external_order_number || freightSettleTarget?.order_number} 将按当前运费实收、成本与提点快照结清，请选择归属年月。
+              {freightSettleTargets && freightSettleTargets.length > 1
+                ? `已选 ${freightSettleTargets.length} 个订单，将分别按各自当前运费实收、成本与提点快照结清，请选择归属年月。`
+                : `订单 ${freightSettleTargets?.[0]?.external_order_number || freightSettleTargets?.[0]?.order_number} 将按当前运费实收、成本与提点快照结清，请选择归属年月。`}
             </p>
             <p className="text-xs text-muted-foreground">
               提交给业务确认：业务可确认或驳回；财务直接结清：立即生效并锁定运费字段。运费结清与产品结清互不影响。
@@ -2597,7 +2715,7 @@ export function CommissionManager({
             </div>
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setFreightSettleTarget(null)}>
+            <Button type="button" variant="outline" onClick={() => setFreightSettleTargets(null)}>
               取消
             </Button>
             <Button type="button" variant="outline" disabled={freightActionPending} onClick={() => submitFreightClearance(false)}>
