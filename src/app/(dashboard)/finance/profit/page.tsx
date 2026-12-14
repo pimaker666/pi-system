@@ -58,6 +58,22 @@ function money(value: number) {
   return `¥${CNY.format(value)}`
 }
 
+// 汇总板块统一整数展示：不保留小数，四舍五入（负数按绝对值四舍五入后还原符号）。
+const WHOLE = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 })
+
+function roundHalfAway(value: number) {
+  if (!Number.isFinite(value)) return 0
+  return Math.sign(value) * Math.round(Math.abs(value))
+}
+
+function wholeMoney(value: number) {
+  return `¥${WHOLE.format(roundHalfAway(value))}`
+}
+
+function wholePercent(value: number) {
+  return `${roundHalfAway(value)}%`
+}
+
 function sharePercent(part: number, total: number) {
   if (!Number.isFinite(total) || total <= 0) return 0
   return Math.max(0, (part / total) * 100)
@@ -73,7 +89,16 @@ function ratePercent(part: number, total: number) {
   return (part / total) * 100
 }
 
-type GroupRow = { key: string; label: string; count: number; received: number; profit: number }
+type GroupRow = {
+  key: string
+  label: string
+  count: number
+  received: number
+  profit: number
+  productReceived: number
+  productCost: number
+  productCommission: number
+}
 
 const DIMENSIONS: {
   label: string
@@ -97,10 +122,22 @@ function summarize(rows: BusinessOrderProfitRow[], dimension: (typeof DIMENSIONS
   for (const row of rows) {
     const label = dimension.value(row)
     const key = dimension.key(row)
-    const group = groups.get(key) ?? { key, label, count: 0, received: 0, profit: 0 }
+    const group = groups.get(key) ?? {
+      key,
+      label,
+      count: 0,
+      received: 0,
+      profit: 0,
+      productReceived: 0,
+      productCost: 0,
+      productCommission: 0,
+    }
     group.count += 1
     group.received += row.received_amount
     group.profit += row.profit_amount
+    group.productReceived += row.product_received_amount
+    group.productCost += row.product_cost
+    group.productCommission += row.product_commission_amount
     groups.set(key, group)
   }
   return [...groups.values()].sort((a, b) => b.profit - a.profit)
@@ -133,6 +170,8 @@ function GroupSummaryCard({
             <TableHead className="text-right">订单数</TableHead>
             <TableHead className="text-right">实收</TableHead>
             <TableHead className="text-right">订单利润</TableHead>
+            <TableHead className="text-right">产品利润率</TableHead>
+            <TableHead className="text-right">订单利润率</TableHead>
             {expenseByKey && <TableHead className="text-right">其他费用</TableHead>}
             {expenseByKey && <TableHead className="text-right">摊后净利</TableHead>}
           </TableRow>
@@ -141,6 +180,17 @@ function GroupSummaryCard({
           {summary.rows.map((row, index) => {
             const expense = expenseByKey?.get(row.key) ?? 0
             const netProfit = row.profit - expense
+            const productProfitRate =
+              row.productReceived > 0
+                ? Math.max(
+                    0,
+                    ((row.productReceived - row.productCost - row.productCommission) /
+                      row.productReceived) *
+                      100,
+                  )
+                : 0
+            const orderProfitRate =
+              row.received > 0 ? Math.max(0, (row.profit / row.received) * 100) : 0
             return (
               <TableRow key={row.key}>
                 <TableCell>
@@ -159,11 +209,17 @@ function GroupSummaryCard({
                   </span>
                 </TableCell>
                 <TableCell className="text-right tabular-nums">{row.count}</TableCell>
-                <TableCell className="text-right tabular-nums">{money(row.received)}</TableCell>
-                <TableCell className="text-right tabular-nums">{money(row.profit)}</TableCell>
+                <TableCell className="text-right tabular-nums">{wholeMoney(row.received)}</TableCell>
+                <TableCell className="text-right tabular-nums">{wholeMoney(row.profit)}</TableCell>
+                <TableCell className="text-right tabular-nums text-muted-foreground">
+                  {wholePercent(productProfitRate)}
+                </TableCell>
+                <TableCell className="text-right tabular-nums text-muted-foreground">
+                  {wholePercent(orderProfitRate)}
+                </TableCell>
                 {expenseByKey && (
                   <TableCell className="text-right tabular-nums text-rose-600">
-                    {expense > 0 ? money(expense) : '—'}
+                    {expense > 0 ? wholeMoney(expense) : '—'}
                   </TableCell>
                 )}
                 {expenseByKey && (
@@ -172,7 +228,7 @@ function GroupSummaryCard({
                       netProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'
                     }`}
                   >
-                    {money(netProfit)}
+                    {wholeMoney(netProfit)}
                   </TableCell>
                 )}
               </TableRow>
@@ -181,7 +237,7 @@ function GroupSummaryCard({
           {summary.rows.length === 0 && (
             <TableRow>
               <TableCell
-                colSpan={expenseByKey ? 6 : 4}
+                colSpan={expenseByKey ? 8 : 6}
                 className="py-6 text-center text-muted-foreground"
               >
                 暂无数据
