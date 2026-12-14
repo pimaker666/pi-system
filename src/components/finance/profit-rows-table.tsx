@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/table'
 import type { BusinessOrderProfitRow } from '@/lib/actions/business-order-profit'
 import {
+  productProfitRatePercent,
   profitRatePercent,
   sortProfitRows,
   type ProfitSortDirection,
@@ -124,7 +125,7 @@ export function ProfitRowsTable({
           )}
         </div>
       </div>
-      <Table className="min-w-[1280px]" containerClassName="max-h-[560px]">
+      <Table className="min-w-[1400px]" containerClassName="max-h-[560px]">
         <TableHeader>
           <TableRow>
             <TableHead className="sticky top-0 z-20 bg-background shadow-sm">归属月</TableHead>
@@ -149,6 +150,12 @@ export function ProfitRowsTable({
             <SortableHead label="手续费" sortKey="fee_amount" sort={sort} onSort={toggleSort} />
             <SortableHead label="利润" sortKey="profit_amount" sort={sort} onSort={toggleSort} />
             <SortableHead label="利润率" sortKey="profit_rate" sort={sort} onSort={toggleSort} />
+            <SortableHead
+              label="产品利润率"
+              sortKey="product_profit_rate"
+              sort={sort}
+              onSort={toggleSort}
+            />
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -170,11 +177,14 @@ export function ProfitRowsTable({
               <TableCell className="text-right tabular-nums text-muted-foreground">
                 {percentText(profitRatePercent(row))}
               </TableCell>
+              <TableCell className="text-right tabular-nums text-muted-foreground">
+                {percentText(productProfitRatePercent(row))}
+              </TableCell>
             </TableRow>
           ))}
           {rows.length === 0 && (
             <TableRow>
-              <TableCell colSpan={12} className="py-12 text-center text-muted-foreground">
+              <TableCell colSpan={13} className="py-12 text-center text-muted-foreground">
                 所选范围暂无双结清订单
               </TableCell>
             </TableRow>

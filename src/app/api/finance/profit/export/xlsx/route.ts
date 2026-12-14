@@ -32,9 +32,10 @@ const COLUMNS = [
   '手续费',
   '利润',
   '利润率',
+  '产品利润率',
 ] as const
 
-const WIDTHS = [10, 24, 20, 14, 14, 14, 14, 14, 14, 12, 14, 10]
+const WIDTHS = [10, 24, 20, 14, 14, 14, 14, 14, 14, 12, 14, 10, 12]
 
 function styleHeader(row: ExcelJS.Row) {
   row.height = 26
@@ -103,6 +104,7 @@ export async function GET(request: Request) {
     styleHeader(sheet.addRow([...COLUMNS]))
 
     let totalReceived = 0
+    let totalProductReceived = 0
     let totalProductCost = 0
     let totalFreightCost = 0
     let totalProductCommission = 0
@@ -112,7 +114,13 @@ export async function GET(request: Request) {
 
     for (const row of sortedRows) {
       const profitRate = row.received_amount > 0 ? row.profit_amount / row.received_amount : 0
+      const productProfitRate =
+        row.product_received_amount > 0
+          ? (row.product_received_amount - row.product_cost - row.product_commission_amount) /
+            row.product_received_amount
+          : 0
       totalReceived += row.received_amount
+      totalProductReceived += row.product_received_amount
       totalProductCost += row.product_cost
       totalFreightCost += row.freight_cost
       totalProductCommission += row.product_commission_amount
@@ -133,12 +141,14 @@ export async function GET(request: Request) {
         row.fee_amount,
         row.profit_amount,
         profitRate,
+        productProfitRate,
       ])
       styleBody(excelRow)
       for (let column = 5; column <= 11; column += 1) {
         excelRow.getCell(column).numFmt = MONEY_FORMAT
       }
       excelRow.getCell(12).numFmt = PERCENT_FORMAT
+      excelRow.getCell(13).numFmt = PERCENT_FORMAT
     }
 
     if (sortedRows.length > 0) {
@@ -155,6 +165,9 @@ export async function GET(request: Request) {
         totalFee,
         totalProfit,
         totalReceived > 0 ? totalProfit / totalReceived : 0,
+        totalProductReceived > 0
+          ? (totalProductReceived - totalProductCost - totalProductCommission) / totalProductReceived
+          : 0,
       ])
       totalRow.font = { bold: true }
       totalRow.eachCell((cell) => {
@@ -165,6 +178,7 @@ export async function GET(request: Request) {
         totalRow.getCell(column).numFmt = MONEY_FORMAT
       }
       totalRow.getCell(12).numFmt = PERCENT_FORMAT
+      totalRow.getCell(13).numFmt = PERCENT_FORMAT
       sheet.autoFilter = {
         from: { row: 1, column: 1 },
         to: { row: 1 + sortedRows.length, column: COLUMNS.length },

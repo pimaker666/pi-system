@@ -222,6 +222,7 @@ export const PROFIT_SORT_KEYS = [
   'fee_amount',
   'profit_amount',
   'profit_rate',
+  'product_profit_rate',
 ] as const
 
 export type ProfitSortKey = (typeof PROFIT_SORT_KEYS)[number]
@@ -234,6 +235,23 @@ export function profitRatePercent(row: BusinessOrderProfitRow): number {
   return Math.max(0, (row.profit_amount / row.received_amount) * 100)
 }
 
+/**
+ * 产品净利率：(产品实收 − 产品成本 − 产品提成) / 产品实收。
+ * 只看产品本身，剔除运费和订单手续费；口径与订单利润率保持同样的 0 与负数处理。
+ */
+export function productProfitRatePercent(row: BusinessOrderProfitRow): number {
+  const revenue = row.product_received_amount
+  if (!Number.isFinite(revenue) || revenue <= 0) return 0
+  const profit = revenue - row.product_cost - row.product_commission_amount
+  return Math.max(0, (profit / revenue) * 100)
+}
+
+function sortValue(row: BusinessOrderProfitRow, key: ProfitSortKey): number {
+  if (key === 'profit_rate') return profitRatePercent(row)
+  if (key === 'product_profit_rate') return productProfitRatePercent(row)
+  return row[key]
+}
+
 /** 明细表按数字列排序；返回新数组，不改变服务端传入的原始顺序。 */
 export function sortProfitRows(
   rows: BusinessOrderProfitRow[],
@@ -241,9 +259,7 @@ export function sortProfitRows(
   direction: ProfitSortDirection,
 ): BusinessOrderProfitRow[] {
   const factor = direction === 'asc' ? 1 : -1
-  return [...rows].sort((left, right) => {
-    const leftValue = key === 'profit_rate' ? profitRatePercent(left) : left[key]
-    const rightValue = key === 'profit_rate' ? profitRatePercent(right) : right[key]
-    return (leftValue - rightValue) * factor
-  })
+  return [...rows].sort(
+    (left, right) => (sortValue(left, key) - sortValue(right, key)) * factor,
+  )
 }

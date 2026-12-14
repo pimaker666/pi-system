@@ -11,6 +11,7 @@ export interface BusinessOrderProfitRow {
   salesperson_name: string | null
   currency: 'CNY'
   received_amount: number
+  product_received_amount: number
   product_cost: number
   freight_cost: number
   commission_amount: number
@@ -27,6 +28,7 @@ function normalizeProfitRows(data: unknown): BusinessOrderProfitRow[] {
     shop_id: row.shop_id ?? null,
     profit_period: String(row.profit_period).slice(0, 7),
     received_amount: Number(row.received_amount),
+    product_received_amount: Number(row.product_received_amount ?? 0),
     product_cost: Number(row.product_cost),
     freight_cost: Number(row.freight_cost),
     commission_amount: Number(row.commission_amount),

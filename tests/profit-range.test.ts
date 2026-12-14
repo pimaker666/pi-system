@@ -9,6 +9,7 @@ import {
   profitExpenseByPeriod,
   profitPeriodsForRange,
   profitRangeLabel,
+  productProfitRatePercent,
   profitRatePercent,
   profitYearOptions,
   sortProfitRows,
@@ -29,6 +30,7 @@ function row(overrides: Partial<BusinessOrderProfitRow> & {
     salesperson_name: '陈泽彬',
     currency: 'CNY',
     received_amount: 100,
+    product_received_amount: 100,
     product_cost: 20,
     freight_cost: 0,
     commission_amount: 0,
@@ -131,4 +133,57 @@ test('利润明细数字列支持升降序，利润率按展示口径排序', ()
     ['a', 'b', 'c'],
   )
   assert.equal(profitRatePercent(rows[2]), 0)
+})
+
+test('产品利润率只看产品实收，剔除运费与手续费', () => {
+  const sample = row({
+    order_id: 'p1',
+    profit_period: '2026-01',
+    received_amount: 200,
+    product_received_amount: 160,
+    product_cost: 60,
+    product_commission_amount: 20,
+    freight_cost: 10,
+    freight_commission_amount: 5,
+    fee_amount: 4,
+    profit_amount: 101,
+  })
+
+  // (160 − 60 − 20) / 160 = 50%
+  assert.equal(productProfitRatePercent(sample), 50)
+  assert.equal(profitRatePercent(sample), 50.5)
+
+  assert.equal(
+    productProfitRatePercent(row({ order_id: 'p2', profit_period: '2026-01', product_received_amount: 0 })),
+    0,
+  )
+  assert.equal(
+    productProfitRatePercent(
+      row({
+        order_id: 'p3',
+        profit_period: '2026-01',
+        product_received_amount: 50,
+        product_cost: 60,
+        product_commission_amount: 0,
+      }),
+    ),
+    0,
+  )
+})
+
+test('产品利润率可按列排序', () => {
+  const rows = [
+    row({ order_id: 'a', profit_period: '2026-01', product_received_amount: 100, product_cost: 80 }),
+    row({ order_id: 'b', profit_period: '2026-01', product_received_amount: 100, product_cost: 20 }),
+    row({ order_id: 'c', profit_period: '2026-01', product_received_amount: 0, product_cost: 0 }),
+  ]
+
+  assert.deepEqual(
+    sortProfitRows(rows, 'product_profit_rate', 'desc').map((item) => item.order_id),
+    ['b', 'a', 'c'],
+  )
+  assert.deepEqual(
+    sortProfitRows(rows, 'product_profit_rate', 'asc').map((item) => item.order_id),
+    ['c', 'a', 'b'],
+  )
 })
