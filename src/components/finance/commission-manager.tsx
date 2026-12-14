@@ -2099,6 +2099,8 @@ export function CommissionManager({
         </div>
         <div className="grid gap-3 p-4 md:grid-cols-4 xl:grid-cols-11">
         <input type="hidden" name="page" value="1" />
+        {/* 保留当前页签：GET 表单提交只带表单内字段，缺了它会在筛选后被重置回「全部待结清」。 */}
+        {filters.freightOnly && <input type="hidden" name="freightOnly" value="1" />}
         <Input
           name="q"
           defaultValue={filters.q}
@@ -2162,7 +2164,7 @@ export function CommissionManager({
         <div className="flex flex-wrap gap-2 xl:col-span-11">
           <Button type="submit">筛选</Button>
           <Button asChild type="button" variant="outline">
-            <Link href={pathname}>清空</Link>
+            <Link href={filters.freightOnly ? `${pathname}?freightOnly=1` : pathname}>清空</Link>
           </Button>
         </div>
         </div>
