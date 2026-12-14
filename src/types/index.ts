@@ -2272,4 +2272,7 @@ export interface ShipmentOrderOption {
   order_number: string
   customer_name: string | null
   order_date: string | null
+  country: string | null
+  currency: string | null
+  total_amount: number | null
 }

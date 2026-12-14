@@ -79,12 +79,14 @@ import {
 } from '@/lib/actions/logistics'
 import { formatCommissionAmount } from '@/lib/business-order-commission'
 import { formatCountryName } from '@/lib/country-flags'
+import { formatDailyMoney } from '@/lib/daily-orders'
 import { detectCarrier } from '@/lib/logistics/status'
 import { decodeTrackingNumbersFromImage } from '@/lib/logistics/decode'
 import { useFileDrop, validateImageFile } from '@/lib/hooks/use-file-drop'
 import { createClient } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
 import type {
+  CurrencyCode,
   ShipmentOrderOption,
   ShipmentOwnerOption,
   ShipmentTrackImage,
@@ -1630,16 +1632,29 @@ function OrderPickerDialog({
                 type="button"
                 disabled={linking}
                 onClick={() => handleLink(order.id)}
-                className="flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left text-sm hover:bg-muted disabled:opacity-60"
+                className="flex w-full items-start justify-between gap-3 rounded-md border px-3 py-2 text-left text-sm hover:bg-muted disabled:opacity-60"
               >
                 <span className="min-w-0">
-                  <span className="font-medium">{order.order_number}</span>
-                  <span className="ml-2 text-muted-foreground">
-                    {order.customer_name ?? '—'}
+                  <span className="flex flex-wrap items-center gap-x-2">
+                    <span className="font-medium">{order.order_number}</span>
+                    <span className="text-muted-foreground">
+                      {order.customer_name ?? '—'}
+                    </span>
+                  </span>
+                  <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <CountryFlag country={order.country} />
+                    <span className="truncate">{formatCountryName(order.country)}</span>
                   </span>
                 </span>
-                <span className="shrink-0 text-xs text-muted-foreground">
-                  {linking ? '关联中…' : order.order_date ?? ''}
+                <span className="shrink-0 text-right">
+                  <span className="block font-medium tabular-nums">
+                    {order.total_amount != null
+                      ? formatDailyMoney(order.total_amount, (order.currency ?? 'USD') as CurrencyCode)
+                      : '—'}
+                  </span>
+                  <span className="block text-xs text-muted-foreground">
+                    {linking ? '关联中…' : order.order_date ?? ''}
+                  </span>
                 </span>
               </button>
             ))

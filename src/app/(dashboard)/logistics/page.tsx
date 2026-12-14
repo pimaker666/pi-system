@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation'
 import { requireApproved } from '@/lib/auth'
+import { fetchCurrentCustomerCountries } from '@/lib/business-daily-orders-server'
 import { createClient } from '@/lib/supabase/server'
 import { toShipmentTrackView } from '@/lib/logistics/status'
 import { ShipmentBoard } from '@/components/logistics/shipment-board'
@@ -40,7 +41,7 @@ export default async function LogisticsPage() {
       .order('created_at', { ascending: false }),
     supabase
       .from('business_orders')
-      .select('id, order_number, customer_snapshot, order_date')
+      .select('id, order_number, customer_snapshot, order_date, currency, total_amount')
       .order('created_at', { ascending: false })
       .limit(300),
     canAssignOwner
@@ -58,13 +59,34 @@ export default async function LogisticsPage() {
   }
 
   const tracks = ((tracksResult.data ?? []) as ShipmentTrack[]).map(toShipmentTrackView)
-  const orders: ShipmentOrderOption[] = (ordersResult.data ?? []).map((order) => {
-    const snapshot = order.customer_snapshot as CustomerSnapshot | null
+  const orderRows = (ordersResult.data ?? []) as Array<{
+    id: string
+    order_number: string
+    customer_snapshot: CustomerSnapshot | null
+    order_date: string | null
+    currency: string | null
+    total_amount: number | string | null
+  }>
+  // 国家读客户表实时值（与每日订单台账一致）；读取失败时退回订单快照，不影响关联操作。
+  let currentCountries = new Map<string, string | null>()
+  try {
+    currentCountries = await fetchCurrentCustomerCountries(
+      supabase,
+      orderRows.map((order) => order.id),
+    )
+  } catch {
+    currentCountries = new Map<string, string | null>()
+  }
+  const orders: ShipmentOrderOption[] = orderRows.map((order) => {
+    const snapshot = order.customer_snapshot
     return {
-      id: order.id as string,
-      order_number: order.order_number as string,
+      id: order.id,
+      order_number: order.order_number,
       customer_name: snapshot?.name ?? snapshot?.company ?? null,
-      order_date: (order.order_date as string | null) ?? null,
+      order_date: order.order_date ?? null,
+      country: currentCountries.get(order.id) ?? snapshot?.country ?? null,
+      currency: order.currency ?? null,
+      total_amount: order.total_amount == null ? null : Number(order.total_amount),
     }
   })
   const owners = (ownersResult.data ?? []) as ShipmentOwnerOption[]
