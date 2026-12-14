@@ -2206,6 +2206,17 @@ export interface ShipmentTrackImage {
   created_at: string
 }
 
+/** 运单创建人 / 归属业务，随运单查询一起带出 */
+export interface ShipmentTrackCreator {
+  id: string
+  chinese_name: string | null
+  full_name: string | null
+  email: string
+}
+
+/** 物流看板「归属业务」可选项 */
+export type ShipmentOwnerOption = ShipmentTrackCreator
+
 /** 物流看板的一票（一个运单号） */
 export interface ShipmentTrack {
   id: string
@@ -2228,8 +2239,14 @@ export interface ShipmentTrack {
   last_fetched_at: string | null
   fetch_error: string | null
   created_by: string | null
+  /** 归属业务；默认录入人，可由主管/管理员转派 */
+  owner_id: string | null
   created_at: string
   updated_at: string
+  /** 归属业务姓名 / 邮箱 */
+  owner?: ShipmentTrackCreator | null
+  /** 录入人，保留用于审计 */
+  creator?: ShipmentTrackCreator | null
   /** 面单原图 */
   images?: ShipmentTrackImage[]
 }

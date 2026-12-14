@@ -18,6 +18,7 @@ import {
   Clock,
   Link2,
   PackageCheck,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -26,6 +27,7 @@ import {
   Upload,
   X,
 } from 'lucide-react'
+import { CountryFlag } from '@/components/shared/country-flag'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -39,6 +41,13 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import {
   Table,
@@ -65,13 +74,20 @@ import {
   refreshShipmentTracks,
   saveShipmentTrackNote,
   setShipmentTrackOrder,
+  setShipmentTrackOwner,
 } from '@/lib/actions/logistics'
+import { formatCountryName } from '@/lib/country-flags'
 import { detectCarrier } from '@/lib/logistics/status'
 import { decodeTrackingNumbersFromImage } from '@/lib/logistics/decode'
 import { useFileDrop, validateImageFile } from '@/lib/hooks/use-file-drop'
 import { createClient } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
-import type { ShipmentOrderOption, ShipmentTrackImage, ShipmentTrackView } from '@/types'
+import type {
+  ShipmentOrderOption,
+  ShipmentOwnerOption,
+  ShipmentTrackImage,
+  ShipmentTrackView,
+} from '@/types'
 
 type TabKey = 'all' | 'transit' | 'delivered' | 'attention'
 
@@ -109,10 +125,35 @@ function formatWhen(iso: string | null) {
   })
 }
 
+function creatorName(track: ShipmentTrackView) {
+  return (
+    track.creator?.chinese_name ||
+    track.creator?.full_name ||
+    track.creator?.email ||
+    null
+  )
+}
+
+function ownerName(track: ShipmentTrackView) {
+  return (
+    track.owner?.chinese_name ||
+    track.owner?.full_name ||
+    track.owner?.email ||
+    creatorName(track)
+  )
+}
+
 function matches(track: ShipmentTrackView, query: string) {
   const q = query.trim().toUpperCase()
   if (!q) return true
-  return [track.tracking_number, track.customer_name, track.recipient, track.destination_country]
+  return [
+    track.tracking_number,
+    track.customer_name,
+    track.recipient,
+    track.destination_country,
+    track.destination_country ? formatCountryName(track.destination_country) : null,
+    ownerName(track),
+  ]
     .filter(Boolean)
     .some((field) => String(field).toUpperCase().includes(q))
 }
@@ -184,10 +225,14 @@ async function uploadLabelImage(
 export function ShipmentBoard({
   tracks,
   orders,
+  owners,
+  canAssignOwner,
   scopeLabel,
 }: {
   tracks: ShipmentTrackView[]
   orders: ShipmentOrderOption[]
+  owners: ShipmentOwnerOption[]
+  canAssignOwner: boolean
   scopeLabel: string
 }) {
   const router = useRouter()
@@ -195,6 +240,7 @@ export function ShipmentBoard({
   const [tab, setTab] = useState<TabKey>('all')
   const [query, setQuery] = useState('')
   const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [linkTrack, setLinkTrack] = useState<ShipmentTrackView | null>(null)
   const [addOpen, setAddOpen] = useState(false)
   const [addText, setAddText] = useState('')
   const [addNote, setAddNote] = useState('')
@@ -354,6 +400,7 @@ export function ShipmentBoard({
       setAddText('')
       setAddNote('')
       setAddOpen(false)
+      router.refresh()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '录入失败')
     } finally {
@@ -483,6 +530,7 @@ export function ShipmentBoard({
       } else {
         toast.success(`已更新 ${result.updated ?? 0} 票`)
       }
+      router.refresh()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '刷新失败')
     } finally {
@@ -561,7 +609,7 @@ export function ShipmentBoard({
             <Input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="搜单号 / 客户 / 收件人"
+              placeholder="搜单号 / 客户 / 收件人 / 业务"
               className="pl-8"
             />
           </div>
@@ -577,10 +625,11 @@ export function ShipmentBoard({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-[26%]">运单号</TableHead>
+                  <TableHead className="w-[24%]">运单号</TableHead>
                   <TableHead>客户 / 订单</TableHead>
-                  <TableHead>目的地</TableHead>
-                  <TableHead>最新状态</TableHead>
+                  <TableHead className="w-[10%]">归属业务</TableHead>
+                  <TableHead className="w-[10%]">目的地</TableHead>
+                  <TableHead className="w-[10%]">最新状态</TableHead>
                   <TableHead>最近动态</TableHead>
                   <TableHead className="w-10" />
                 </TableRow>
@@ -639,7 +688,42 @@ export function ShipmentBoard({
                           ) : null}
                         </TableCell>
                         <TableCell>
-                          {track.destination_country ?? '—'}
+                          <div className="flex items-center gap-1.5">
+                            {ownerName(track) ? (
+                              <span
+                                className="text-sm"
+                                title={track.owner?.email ?? track.creator?.email ?? undefined}
+                              >
+                                {ownerName(track)}
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground">—</span>
+                            )}
+                            {canAssignOwner ? (
+                              <button
+                                type="button"
+                                aria-label="编辑归属业务"
+                                title="编辑归属业务"
+                                className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                                onClick={(event) => {
+                                  event.stopPropagation()
+                                  setExpandedId(track.id)
+                                }}
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                            ) : null}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          {track.destination_country ? (
+                            <div className="flex items-center gap-1.5">
+                              <CountryFlag country={track.destination_country} />
+                              <span>{formatCountryName(track.destination_country)}</span>
+                            </div>
+                          ) : (
+                            '—'
+                          )}
                           {track.pieces ? (
                             <div className="text-xs text-muted-foreground">
                               {track.pieces} 件
@@ -679,8 +763,14 @@ export function ShipmentBoard({
                       </TableRow>
                       {expanded ? (
                         <TableRow className="bg-muted/40 hover:bg-muted/40">
-                          <TableCell colSpan={6}>
-                            <TrackDetail track={track} orders={orders} />
+                          <TableCell colSpan={7}>
+                            <TrackDetail
+                              track={track}
+                              orders={orders}
+                              owners={owners}
+                              canAssignOwner={canAssignOwner}
+                              onOpenOrderPicker={() => setLinkTrack(track)}
+                            />
                           </TableCell>
                         </TableRow>
                       ) : null}
@@ -849,6 +939,12 @@ export function ShipmentBoard({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <OrderPickerDialog
+        track={linkTrack}
+        orders={orders}
+        onClose={() => setLinkTrack(null)}
+      />
     </div>
   )
 }
@@ -856,18 +952,25 @@ export function ShipmentBoard({
 function TrackDetail({
   track,
   orders,
+  owners,
+  canAssignOwner,
+  onOpenOrderPicker,
 }: {
   track: ShipmentTrackView
   orders: ShipmentOrderOption[]
+  owners: ShipmentOwnerOption[]
+  canAssignOwner: boolean
+  onOpenOrderPicker: () => void
 }) {
   const router = useRouter()
   const [note, setNote] = useState(track.local_note ?? '')
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const [pickerOpen, setPickerOpen] = useState(false)
-  const [orderQuery, setOrderQuery] = useState('')
   const [linking, setLinking] = useState(false)
+  const [ownerId, setOwnerId] = useState(track.owner_id ?? track.created_by ?? '')
+  const [ownerDirty, setOwnerDirty] = useState(false)
+  const [ownerSaving, setOwnerSaving] = useState(false)
   const [imageUrls, setImageUrls] = useState<Record<string, string>>({})
   const delivered = track.status === 'delivered'
   const linkedOrder = orders.find((order) => order.id === track.order_id) ?? null
@@ -879,6 +982,12 @@ function TrackDetail({
     [track.images],
   )
   const imagePathsKey = images.map((image) => image.storage_path).join('\n')
+  const ownerOptions = useMemo(() => {
+    if (!track.owner || owners.some((owner) => owner.id === track.owner?.id)) {
+      return owners
+    }
+    return [track.owner, ...owners]
+  }, [owners, track.owner])
 
   useEffect(() => {
     if (!imagePathsKey) {
@@ -901,28 +1010,18 @@ function TrackDetail({
       cancelled = true
     }
   }, [imagePathsKey])
-  const orderKeyword = orderQuery.trim().toUpperCase()
-  const orderOptions = orderKeyword
-    ? orders.filter((order) =>
-        [order.order_number, order.customer_name]
-          .filter(Boolean)
-          .some((field) => String(field).toUpperCase().includes(orderKeyword)),
-      )
-    : orders
-
-  async function handleLink(orderId: string | null) {
+  async function handleRestoreAuto() {
     setLinking(true)
     try {
-      const result = await setShipmentTrackOrder(track.id, orderId)
+      const result = await setShipmentTrackOrder(track.id, null)
       if (!result.ok) {
-        toast.error(result.error ?? '关联失败')
+        toast.error(result.error ?? '恢复自动匹配失败')
         return
       }
-      toast.success(orderId ? '已手动关联订单' : '已恢复自动匹配')
-      setPickerOpen(false)
-      setOrderQuery('')
+      toast.success('已恢复自动匹配')
+      router.refresh()
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '关联失败')
+      toast.error(err instanceof Error ? err.message : '恢复自动匹配失败')
     } finally {
       setLinking(false)
     }
@@ -931,6 +1030,29 @@ function TrackDetail({
   useEffect(() => {
     if (!dirty) setNote(track.local_note ?? '')
   }, [track.local_note, dirty])
+
+  useEffect(() => {
+    if (!ownerDirty) setOwnerId(track.owner_id ?? track.created_by ?? '')
+  }, [track.owner_id, track.created_by, ownerDirty])
+
+  async function handleSaveOwner() {
+    if (!ownerId || ownerId === (track.owner_id ?? track.created_by ?? '')) return
+    setOwnerSaving(true)
+    try {
+      const result = await setShipmentTrackOwner(track.id, ownerId)
+      if (!result.ok) {
+        toast.error(result.error ?? '转派失败')
+        return
+      }
+      setOwnerDirty(false)
+      toast.success('归属业务已更新')
+      router.refresh()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '转派失败')
+    } finally {
+      setOwnerSaving(false)
+    }
+  }
 
   async function handleSave(nextStatus: '' | 'delivered') {
     setSaving(true)
@@ -957,6 +1079,7 @@ function TrackDetail({
       }
       setDirty(false)
       toast.success(nextStatus === 'delivered' ? '已标记为签收' : '备注已保存')
+      router.refresh()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '保存失败')
     } finally {
@@ -973,6 +1096,7 @@ function TrackDetail({
         return
       }
       toast.success('已删除该票')
+      router.refresh()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '删除失败')
     } finally {
@@ -1016,6 +1140,53 @@ function TrackDetail({
           <div>收件人：{track.recipient ?? '—'}</div>
           <div>件数：{track.pieces ?? '—'}</div>
           <div>最近抓取：{formatWhen(track.last_fetched_at)}</div>
+        </div>
+        <div className="space-y-1">
+          <div className="text-sm font-medium">归属业务</div>
+          {canAssignOwner ? (
+            <div className="flex items-center gap-2">
+              <Select
+                value={ownerId || undefined}
+                onValueChange={(value) => {
+                  setOwnerId(value)
+                  setOwnerDirty(true)
+                }}
+                disabled={ownerSaving}
+              >
+                <SelectTrigger className="h-9 flex-1">
+                  <SelectValue placeholder="请选择归属业务" />
+                </SelectTrigger>
+                <SelectContent>
+                  {ownerOptions.map((owner) => (
+                    <SelectItem key={owner.id} value={owner.id}>
+                      {owner.chinese_name || owner.full_name || owner.email}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                size="sm"
+                onClick={handleSaveOwner}
+                disabled={
+                  ownerSaving ||
+                  !ownerDirty ||
+                  !ownerId ||
+                  ownerId === (track.owner_id ?? track.created_by ?? '')
+                }
+              >
+                {ownerSaving ? '保存中…' : '保存'}
+              </Button>
+            </div>
+          ) : (
+            <div className="text-xs text-muted-foreground">
+              {ownerName(track) ?? '未指定'}
+            </div>
+          )}
+          {creatorName(track) && creatorName(track) !== ownerName(track) ? (
+            <div className="text-xs text-muted-foreground">
+              录入人：{creatorName(track)}
+            </div>
+          ) : null}
         </div>
         {images.length > 0 ? (
           <div className="space-y-2">
@@ -1064,9 +1235,10 @@ function TrackDetail({
           )}
           <div className="flex flex-wrap gap-2">
             <Button
+              type="button"
               size="sm"
               variant="outline"
-              onClick={() => setPickerOpen(true)}
+              onClick={onOpenOrderPicker}
               disabled={linking}
             >
               <Link2 className="h-4 w-4" />
@@ -1074,9 +1246,10 @@ function TrackDetail({
             </Button>
             {track.link_source === 'manual' ? (
               <Button
+                type="button"
                 size="sm"
                 variant="ghost"
-                onClick={() => handleLink(null)}
+                onClick={handleRestoreAuto}
                 disabled={linking}
               >
                 恢复自动匹配
@@ -1135,47 +1308,109 @@ function TrackDetail({
           </AlertDialog>
         </div>
 
-        <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>选择关联订单</DialogTitle>
-              <DialogDescription>
-                选定后这一票固定关联该订单，不再参与自动匹配，随时可以恢复。
-              </DialogDescription>
-            </DialogHeader>
-            <Input
-              value={orderQuery}
-              onChange={(event) => setOrderQuery(event.target.value)}
-              placeholder="搜索订单号 / 客户"
-            />
-            <div className="max-h-80 space-y-1 overflow-y-auto">
-              {orderOptions.length === 0 ? (
-                <p className="py-6 text-center text-sm text-muted-foreground">没有匹配的订单</p>
-              ) : (
-                orderOptions.slice(0, 100).map((order) => (
-                  <button
-                    key={order.id}
-                    type="button"
-                    disabled={linking}
-                    onClick={() => handleLink(order.id)}
-                    className="flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left text-sm hover:bg-muted disabled:opacity-60"
-                  >
-                    <span className="min-w-0">
-                      <span className="font-medium">{order.order_number}</span>
-                      <span className="ml-2 text-muted-foreground">
-                        {order.customer_name ?? '—'}
-                      </span>
-                    </span>
-                    <span className="shrink-0 text-xs text-muted-foreground">
-                      {order.order_date ?? ''}
-                    </span>
-                  </button>
-                ))
-              )}
-            </div>
-          </DialogContent>
-        </Dialog>
       </div>
     </div>
+  )
+}
+
+/**
+ * 订单选择器提到看板根节点渲染，避免嵌在展开行/表格内部时弹层被行点击或
+ * 布局裁切吞掉；选定后显式 router.refresh()，让关联结果立刻反映到详情。
+ */
+function OrderPickerDialog({
+  track,
+  orders,
+  onClose,
+}: {
+  track: ShipmentTrackView | null
+  orders: ShipmentOrderOption[]
+  onClose: () => void
+}) {
+  const router = useRouter()
+  const [query, setQuery] = useState('')
+  const [linking, setLinking] = useState(false)
+
+  useEffect(() => {
+    setQuery('')
+  }, [track?.id])
+
+  const keyword = query.trim().toUpperCase()
+  const options = keyword
+    ? orders.filter((order) =>
+        [order.order_number, order.customer_name]
+          .filter(Boolean)
+          .some((field) => String(field).toUpperCase().includes(keyword)),
+      )
+    : orders
+
+  async function handleLink(orderId: string) {
+    if (!track) return
+    setLinking(true)
+    try {
+      const result = await setShipmentTrackOrder(track.id, orderId)
+      if (!result.ok) {
+        toast.error(result.error ?? '关联失败')
+        return
+      }
+      toast.success('已手动关联订单')
+      onClose()
+      router.refresh()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '关联失败')
+    } finally {
+      setLinking(false)
+    }
+  }
+
+  return (
+    <Dialog
+      open={Boolean(track)}
+      onOpenChange={(open) => {
+        if (!open && !linking) onClose()
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>选择关联订单</DialogTitle>
+          <DialogDescription>
+            选定后这一票固定关联该订单，不再参与自动匹配，随时可以恢复。
+            {track ? ` 当前运单：${track.tracking_number}` : ''}
+          </DialogDescription>
+        </DialogHeader>
+        <Input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="搜索订单号 / 客户"
+          autoFocus
+        />
+        <div className="max-h-80 space-y-1 overflow-y-auto">
+          {options.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              没有匹配的订单
+            </p>
+          ) : (
+            options.slice(0, 100).map((order) => (
+              <button
+                key={order.id}
+                type="button"
+                disabled={linking}
+                onClick={() => handleLink(order.id)}
+                className="flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left text-sm hover:bg-muted disabled:opacity-60"
+              >
+                <span className="min-w-0">
+                  <span className="font-medium">{order.order_number}</span>
+                  <span className="ml-2 text-muted-foreground">
+                    {order.customer_name ?? '—'}
+                  </span>
+                </span>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {linking ? '关联中…' : order.order_date ?? ''}
+                </span>
+              </button>
+            ))
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }

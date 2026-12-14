@@ -72,6 +72,13 @@ const shipmentOrderSchema = z
   })
   .strict()
 
+const shipmentOwnerSchema = z
+  .object({
+    id: z.string().uuid('记录不存在'),
+    owner_id: z.string().uuid('请选择归属业务'),
+  })
+  .strict()
+
 function parseTrackingNumbers(formData: FormData) {
   const raw = String(formData.get('tracking_numbers') ?? '')
   return raw
@@ -225,6 +232,39 @@ export async function setShipmentTrackOrder(
   if (error) {
     if (error.code === 'P0002') {
       return { ok: false, error: '运单或订单不存在，请刷新后重试' }
+    }
+    return { ok: false, error: error.message }
+  }
+
+  revalidatePath('/logistics')
+  return { ok: true }
+}
+
+export async function setShipmentTrackOwner(
+  id: string,
+  ownerId: string,
+): Promise<ActionResult> {
+  const profile = await requireProfile()
+  if (profile.status !== 'approved') {
+    return { ok: false, error: '账号未通过审核' }
+  }
+
+  const parsed = shipmentOwnerSchema.safeParse({ id, owner_id: ownerId })
+  if (!parsed.success) {
+    return { ok: false, fieldErrors: parsed.error.flatten().fieldErrors }
+  }
+
+  const supabase = await createClient()
+  const { error } = await supabase.rpc('set_shipment_track_owner', {
+    p_id: parsed.data.id,
+    p_owner_id: parsed.data.owner_id,
+  })
+  if (error) {
+    if (error.code === 'P0002') {
+      return { ok: false, error: '运单或归属业务不存在，请刷新后重试' }
+    }
+    if (error.code === '42501') {
+      return { ok: false, error: '你没有转派该运单的权限' }
     }
     return { ok: false, error: error.message }
   }
