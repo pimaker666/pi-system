@@ -230,6 +230,7 @@ export function ShipmentBoard({
   tracks,
   orders,
   owners,
+  currentUserId,
   canAssignOwner,
   canEditFreight,
   scopeLabel,
@@ -237,6 +238,7 @@ export function ShipmentBoard({
   tracks: ShipmentTrackView[]
   orders: ShipmentOrderOption[]
   owners: ShipmentOwnerOption[]
+  currentUserId: string
   canAssignOwner: boolean
   canEditFreight: boolean
   scopeLabel: string
@@ -1051,6 +1053,7 @@ export function ShipmentBoard({
       <OrderPickerDialog
         track={linkTrack}
         orders={orders}
+        currentUserId={currentUserId}
         onClose={() => setLinkTrack(null)}
       />
 
@@ -1557,10 +1560,12 @@ function TrackDetail({
 function OrderPickerDialog({
   track,
   orders,
+  currentUserId,
   onClose,
 }: {
   track: ShipmentTrackView | null
   orders: ShipmentOrderOption[]
+  currentUserId: string
   onClose: () => void
 }) {
   const router = useRouter()
@@ -1571,14 +1576,23 @@ function OrderPickerDialog({
     setQuery('')
   }, [track?.id])
 
-  const keyword = query.trim().toUpperCase()
-  const options = keyword
-    ? orders.filter((order) =>
-        [order.order_number, order.customer_name]
-          .filter(Boolean)
-          .some((field) => String(field).toUpperCase().includes(keyword)),
-      )
-    : orders
+  const options = useMemo(() => {
+    const keyword = query.trim().toUpperCase()
+    const filtered = keyword
+      ? orders.filter((order) =>
+          [order.order_number, order.customer_name]
+            .filter(Boolean)
+            .some((field) => String(field).toUpperCase().includes(keyword)),
+        )
+      : orders
+    const own: ShipmentOrderOption[] = []
+    const others: ShipmentOrderOption[] = []
+    for (const order of filtered) {
+      if (order.salesperson_id === currentUserId) own.push(order)
+      else others.push(order)
+    }
+    return [...own, ...others]
+  }, [orders, query, currentUserId])
 
   async function handleLink(orderId: string) {
     if (!track) return
@@ -1610,7 +1624,7 @@ function OrderPickerDialog({
         <DialogHeader>
           <DialogTitle>选择关联订单</DialogTitle>
           <DialogDescription>
-            选定后这一票固定关联该订单，不再参与自动匹配，随时可以恢复。
+            自己的订单优先显示。选定后这一票固定关联该订单，不再参与自动匹配，随时可以恢复。
             {track ? ` 当前运单：${track.tracking_number}` : ''}
           </DialogDescription>
         </DialogHeader>
@@ -1637,6 +1651,11 @@ function OrderPickerDialog({
                 <span className="min-w-0">
                   <span className="flex flex-wrap items-center gap-x-2">
                     <span className="font-medium">{order.order_number}</span>
+                    {order.salesperson_id === currentUserId ? (
+                      <span className="rounded-full bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-secondary-foreground">
+                        我的
+                      </span>
+                    ) : null}
                     <span className="text-muted-foreground">
                       {order.customer_name ?? '—'}
                     </span>

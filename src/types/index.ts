@@ -2275,4 +2275,5 @@ export interface ShipmentOrderOption {
   country: string | null
   currency: string | null
   total_amount: number | null
+  salesperson_id: string | null
 }

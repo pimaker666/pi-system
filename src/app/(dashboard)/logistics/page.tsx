@@ -15,6 +15,19 @@ export const dynamic = 'force-dynamic'
 
 const ALLOWED_ROLES = ['sales', 'supervisor', 'admin', 'finance'] as const
 
+const ORDER_SELECT =
+  'id, order_number, customer_snapshot, order_date, currency, total_amount, salesperson_id'
+
+type OrderRow = {
+  id: string
+  order_number: string
+  customer_snapshot: CustomerSnapshot | null
+  order_date: string | null
+  currency: string | null
+  total_amount: number | string | null
+  salesperson_id: string | null
+}
+
 export default async function LogisticsPage() {
   const profile = await requireApproved()
   if (!ALLOWED_ROLES.includes(profile.role as (typeof ALLOWED_ROLES)[number])) {
@@ -32,7 +45,7 @@ export default async function LogisticsPage() {
   const canAssignOwner = profile.role === 'admin' || profile.role === 'supervisor'
   const canEditFreight = profile.role === 'admin' || profile.role === 'finance'
 
-  const [tracksResult, ordersResult, ownersResult] = await Promise.all([
+  const [tracksResult, ordersResult, ownOrdersResult, ownersResult] = await Promise.all([
     supabase
       .from('shipment_tracks')
       .select(
@@ -41,7 +54,14 @@ export default async function LogisticsPage() {
       .order('created_at', { ascending: false }),
     supabase
       .from('business_orders')
-      .select('id, order_number, customer_snapshot, order_date, currency, total_amount')
+      .select(ORDER_SELECT)
+      .order('created_at', { ascending: false })
+      .limit(300),
+    // 最近 300 条会把较早的自有订单挤出列表，单独补取后合并，确保自己的订单一定可见。
+    supabase
+      .from('business_orders')
+      .select(ORDER_SELECT)
+      .eq('salesperson_id', profile.id)
       .order('created_at', { ascending: false })
       .limit(300),
     canAssignOwner
@@ -59,14 +79,14 @@ export default async function LogisticsPage() {
   }
 
   const tracks = ((tracksResult.data ?? []) as ShipmentTrack[]).map(toShipmentTrackView)
-  const orderRows = (ordersResult.data ?? []) as Array<{
-    id: string
-    order_number: string
-    customer_snapshot: CustomerSnapshot | null
-    order_date: string | null
-    currency: string | null
-    total_amount: number | string | null
-  }>
+  const orderRowsById = new Map<string, OrderRow>()
+  for (const row of [
+    ...((ownOrdersResult.data ?? []) as OrderRow[]),
+    ...((ordersResult.data ?? []) as OrderRow[]),
+  ]) {
+    if (!orderRowsById.has(row.id)) orderRowsById.set(row.id, row)
+  }
+  const orderRows = [...orderRowsById.values()]
   // 国家读客户表实时值（与每日订单台账一致）；读取失败时退回订单快照，不影响关联操作。
   let currentCountries = new Map<string, string | null>()
   try {
@@ -87,6 +107,7 @@ export default async function LogisticsPage() {
       country: currentCountries.get(order.id) ?? snapshot?.country ?? null,
       currency: order.currency ?? null,
       total_amount: order.total_amount == null ? null : Number(order.total_amount),
+      salesperson_id: order.salesperson_id,
     }
   })
   const owners = (ownersResult.data ?? []) as ShipmentOwnerOption[]
@@ -96,6 +117,7 @@ export default async function LogisticsPage() {
       tracks={tracks}
       orders={orders}
       owners={owners}
+      currentUserId={profile.id}
       canAssignOwner={canAssignOwner}
       canEditFreight={canEditFreight}
       scopeLabel={scopeLabel}
