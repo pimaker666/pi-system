@@ -139,6 +139,66 @@ function draftPayrollValues(draft: RowDraft) {
   }
 }
 
+interface PayrollTotals {
+  base: number
+  commission: number
+  bonus: number
+  attendanceDeduction: number
+  otherDeduction: number
+  social: number
+  fund: number
+  tax: number
+  gross: number
+  deduction: number
+  net: number
+}
+
+/** 月度总览、年度总览与表尾合计共用同一口径：编辑态草稿优先，未编辑行用已保存值。 */
+function summarizePayroll(
+  rows: PayrollItemWithProfile[],
+  drafts: Record<string, RowDraft>,
+): PayrollTotals {
+  return rows.reduce<PayrollTotals>(
+    (acc, item) => {
+      const draft = drafts[item.id]
+      const derived = draft ? calcPayroll(draftPayrollValues(draft)) : calcPayroll(item)
+      return {
+        base: acc.base + (draft ? Number(draft.base_salary || 0) : Number(item.base_salary)),
+        commission:
+          acc.commission + (draft ? Number(draft.commission || 0) : Number(item.commission)),
+        bonus: acc.bonus + (draft ? Number(draft.bonus || 0) : Number(item.bonus)),
+        attendanceDeduction:
+          acc.attendanceDeduction +
+          (draft ? Number(draft.attendance_deduction || 0) : Number(item.attendance_deduction)),
+        otherDeduction:
+          acc.otherDeduction +
+          (draft ? Number(draft.other_deduction || 0) : Number(item.other_deduction)),
+        social:
+          acc.social + (draft ? Number(draft.social_insurance || 0) : Number(item.social_insurance)),
+        fund:
+          acc.fund + (draft ? Number(draft.housing_fund || 0) : Number(item.housing_fund)),
+        tax: acc.tax + (draft ? Number(draft.tax || 0) : Number(item.tax)),
+        gross: acc.gross + derived.gross,
+        deduction: acc.deduction + derived.totalDeduction,
+        net: acc.net + derived.net,
+      }
+    },
+    {
+      base: 0,
+      commission: 0,
+      bonus: 0,
+      attendanceDeduction: 0,
+      otherDeduction: 0,
+      social: 0,
+      fund: 0,
+      tax: 0,
+      gross: 0,
+      deduction: 0,
+      net: 0,
+    },
+  )
+}
+
 function monthLabel(month: string) {
   return `${Number(month.slice(0, 4))}年${Number(month.slice(5, 7))}月`
 }
@@ -193,6 +253,7 @@ export function PayrollManager({
   selectedMonth: string
 }) {
   const [currentMonth, setCurrentMonth] = useState(selectedMonth)
+  const [annualYear, setAnnualYear] = useState<string | null>(null)
   const router = useRouter()
   const [drafts, setDrafts] = useState<Record<string, RowDraft>>({})
   const [deductionTouched, setDeductionTouched] = useState<Record<string, boolean>>({})
@@ -702,45 +763,33 @@ export function PayrollManager({
   const pushedItems = sheetItems.filter((item) => item.pushed_at)
   const pendingPushCount = sheetItems.filter((item) => item.profile_id && !item.pushed_at).length
   const noAccountCount = sheetItems.filter((item) => !item.profile_id).length
-  const totals = sheetItems.reduce(
-    (acc, item) => {
-      const draft = drafts[item.id]
-      const derived = draft ? calcPayroll(draftPayrollValues(draft)) : calcPayroll(item)
-      return {
-        base: acc.base + (draft ? Number(draft.base_salary || 0) : Number(item.base_salary)),
-        commission:
-          acc.commission + (draft ? Number(draft.commission || 0) : Number(item.commission)),
-        bonus: acc.bonus + (draft ? Number(draft.bonus || 0) : Number(item.bonus)),
-        attendanceDeduction:
-          acc.attendanceDeduction +
-          (draft ? Number(draft.attendance_deduction || 0) : Number(item.attendance_deduction)),
-        otherDeduction:
-          acc.otherDeduction +
-          (draft ? Number(draft.other_deduction || 0) : Number(item.other_deduction)),
-        social:
-          acc.social +
-          (draft ? Number(draft.social_insurance || 0) : Number(item.social_insurance)),
-        fund:
-          acc.fund + (draft ? Number(draft.housing_fund || 0) : Number(item.housing_fund)),
-        tax: acc.tax + (draft ? Number(draft.tax || 0) : Number(item.tax)),
-        gross: acc.gross + derived.gross,
-        deduction: acc.deduction + derived.totalDeduction,
-        net: acc.net + derived.net,
-      }
-    },
-    {
-      base: 0,
-      commission: 0,
-      bonus: 0,
-      attendanceDeduction: 0,
-      otherDeduction: 0,
-      social: 0,
-      fund: 0,
-      tax: 0,
-      gross: 0,
-      deduction: 0,
-      net: 0,
-    },
+  const totals = summarizePayroll(sheetItems, drafts)
+
+  // 年度总览：所选年度内所有工资表（含草稿）逐月汇总，与月度总览/表尾合计同源。
+  const annualYears = [...new Set(sheets.map((entry) => entry.period_month.slice(0, 4)))].sort(
+    (left, right) => right.localeCompare(left),
+  )
+  const activeAnnualYear =
+    annualYear && annualYears.includes(annualYear)
+      ? annualYear
+      : currentMonth.slice(0, 4) || annualYears[0] || ''
+  const annualMonths = sheets
+    .filter((entry) => entry.period_month.startsWith(activeAnnualYear))
+    .sort((left, right) => right.period_month.localeCompare(left.period_month))
+    .map((entry) => {
+      const rows = items.filter((item) => item.sheet_id === entry.id)
+      return { sheet: entry, headcount: rows.length, ...summarizePayroll(rows, drafts) }
+    })
+  const annualTotals = annualMonths.reduce(
+    (acc, month) => ({
+      gross: acc.gross + month.gross,
+      deduction: acc.deduction + month.deduction,
+      net: acc.net + month.net,
+      personMonths: acc.personMonths + month.headcount,
+      publishedCount: acc.publishedCount + (month.sheet.status === 'published' ? 1 : 0),
+      draftCount: acc.draftCount + (month.sheet.status === 'draft' ? 1 : 0),
+    }),
+    { gross: 0, deduction: 0, net: 0, personMonths: 0, publishedCount: 0, draftCount: 0 },
   )
 
   return (
@@ -751,6 +800,7 @@ export function PayrollManager({
           disabled={editing}
           onValueChange={(value) => {
             setCurrentMonth(value)
+            setAnnualYear(null)
             setAddStaffId('')
             setManualStaffName('')
           }}
@@ -922,6 +972,362 @@ export function PayrollManager({
         </Card>
       ) : (
         <>
+          {sheetItems.length > 0 && (
+            <div className="overflow-hidden rounded-[14px] border border-[#e2e8f0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_6px_18px_rgba(15,23,42,0.03)]">
+              <header className="flex flex-wrap items-end justify-between gap-4 px-6 pb-4 pt-5">
+                <div className="min-w-0">
+                  <h3 className="text-[22px] font-bold leading-none tracking-[-0.02em] text-[#0f172a]">
+                    {monthLabel(sheet.period_month)}工资表总览
+                  </h3>
+                  <p className="mt-2 text-[12.5px] text-[#64748b]">
+                    共 {sheetItems.length} 人<span className="mx-1.5 text-[#cbd5e1]">·</span>
+                    满勤 {effectiveFullDays} 天
+                    {sheet.status === 'published' ? (
+                      <>
+                        <span className="mx-1.5 text-[#cbd5e1]">·</span>
+                        已推送 {pushedItems.length} 人
+                        {pendingPushCount > 0 ? ` · 待推送 ${pendingPushCount} 人` : ''}
+                        {noAccountCount > 0 ? ` · 无账号 ${noAccountCount} 人` : ''}
+                      </>
+                    ) : (
+                      <>
+                        <span className="mx-1.5 text-[#cbd5e1]">·</span>
+                        草稿，尚未推送
+                      </>
+                    )}
+                    {editing && (
+                      <span className="text-[#b45309]"> · 含未保存修改，随编辑实时更新</span>
+                    )}
+                  </p>
+                </div>
+                <div className="text-left sm:text-right">
+                  <span className="block text-xs font-medium text-[#64748b]">
+                    实发工资合计（CNY）
+                  </span>
+                  <strong className="mt-0.5 block whitespace-nowrap text-[32px] font-bold leading-[1.05] tracking-[-0.02em] tabular-nums text-[#0f172a]">
+                    {formatCny(totals.net)}
+                  </strong>
+                </div>
+              </header>
+
+              <div className="mx-6 grid grid-cols-1 overflow-hidden rounded-[10px] border border-[#e2e8f0] bg-[#f8fafc] sm:grid-cols-3">
+                <div className="flex items-baseline justify-between gap-3 px-4 py-[11px]">
+                  <span className="whitespace-nowrap text-[12.5px] font-medium text-[#334155]">
+                    应发工资
+                  </span>
+                  <strong className="whitespace-nowrap text-base tracking-[-0.01em] tabular-nums text-[#0f172a] [font-weight:650]">
+                    {formatCny(totals.gross)}
+                  </strong>
+                </div>
+                <div className="flex items-baseline justify-between gap-3 border-t border-[#e2e8f0] px-4 py-[11px] sm:border-l sm:border-t-0">
+                  <span className="whitespace-nowrap text-[12.5px] font-medium text-[#334155]">
+                    应扣工资
+                  </span>
+                  <strong className="whitespace-nowrap text-base tracking-[-0.01em] tabular-nums text-[#0f172a] [font-weight:650]">
+                    {formatCny(totals.deduction)}
+                  </strong>
+                </div>
+                <div className="flex items-baseline justify-between gap-3 border-t border-[#e2e8f0] px-4 py-[11px] sm:border-l sm:border-t-0">
+                  <span className="whitespace-nowrap text-[12.5px] font-medium text-[#334155]">
+                    人均实发
+                  </span>
+                  <strong className="whitespace-nowrap text-base tracking-[-0.01em] tabular-nums text-[#0f172a] [font-weight:650]">
+                    {formatCny(totals.net / sheetItems.length)}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="grid gap-[18px] px-6 pb-[22px] pt-[18px] sm:grid-cols-2">
+                <section>
+                  <div className="mb-2 flex flex-wrap items-baseline justify-between gap-3">
+                    <h4 className="flex items-center gap-2 text-sm font-semibold text-[#0f172a]">
+                      <span className="inline-block h-3.5 w-[3px] rounded-[2px] bg-[#2563eb]" />
+                      应发构成
+                    </h4>
+                    <span className="text-xs text-[#64748b]">基本工资 + 提成 + 奖金 − 考勤扣款</span>
+                  </div>
+                  <dl className="overflow-hidden rounded-[10px] border border-[#e2e8f0]">
+                    {(
+                      [
+                        ['基本工资', formatCny(totals.base)],
+                        ['提成', formatCny(totals.commission)],
+                        ['奖金', formatCny(totals.bonus)],
+                        [
+                          '考勤扣款',
+                          totals.attendanceDeduction > 0
+                            ? `-${formatCny(totals.attendanceDeduction)}`
+                            : formatCny(0),
+                        ],
+                      ] as const
+                    ).map(([label, value]) => (
+                      <div
+                        key={label}
+                        className="flex items-baseline justify-between gap-3 border-t border-[#eef2f6] px-4 py-[9px] text-sm first:border-t-0"
+                      >
+                        <dt className="text-[#334155]">{label}</dt>
+                        <dd className="whitespace-nowrap tabular-nums text-[#334155]">{value}</dd>
+                      </div>
+                    ))}
+                    <div className="flex items-baseline justify-between gap-3 border-t border-[#eef2f6] bg-[#fbfcfe] px-4 py-[9px] text-sm">
+                      <dt className="font-bold text-[#0f172a]">应发工资合计</dt>
+                      <dd className="whitespace-nowrap font-bold tabular-nums text-[#0f172a]">
+                        {formatCny(totals.gross)}
+                      </dd>
+                    </div>
+                  </dl>
+                </section>
+
+                <section>
+                  <div className="mb-2 flex flex-wrap items-baseline justify-between gap-3">
+                    <h4 className="flex items-center gap-2 text-sm font-semibold text-[#0f172a]">
+                      <span className="inline-block h-3.5 w-[3px] rounded-[2px] bg-[#2563eb]" />
+                      应扣构成
+                    </h4>
+                    <span className="text-xs text-[#64748b]">其他扣款 + 社保 + 公积金 + 个税</span>
+                  </div>
+                  <dl className="overflow-hidden rounded-[10px] border border-[#e2e8f0]">
+                    {(
+                      [
+                        ['其他扣款', formatCny(totals.otherDeduction)],
+                        ['社保代扣', formatCny(totals.social)],
+                        ['公积金代扣', formatCny(totals.fund)],
+                        ['个税扣款', formatCny(totals.tax)],
+                      ] as const
+                    ).map(([label, value]) => (
+                      <div
+                        key={label}
+                        className="flex items-baseline justify-between gap-3 border-t border-[#eef2f6] px-4 py-[9px] text-sm first:border-t-0"
+                      >
+                        <dt className="text-[#334155]">{label}</dt>
+                        <dd className="whitespace-nowrap tabular-nums text-[#334155]">{value}</dd>
+                      </div>
+                    ))}
+                    <div className="flex items-baseline justify-between gap-3 border-t border-[#eef2f6] bg-[#fbfcfe] px-4 py-[9px] text-sm">
+                      <dt className="font-bold text-[#0f172a]">应扣工资合计</dt>
+                      <dd className="whitespace-nowrap font-bold tabular-nums text-[#0f172a]">
+                        {formatCny(totals.deduction)}
+                      </dd>
+                    </div>
+                  </dl>
+                </section>
+              </div>
+            </div>
+          )}
+          {annualMonths.length > 0 && (
+            <div className="overflow-hidden rounded-[14px] border border-[#e2e8f0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_6px_18px_rgba(15,23,42,0.03)]">
+              {annualYears.length > 1 && (
+                <div className="flex items-center gap-3 overflow-x-auto border-b border-[#e2e8f0] px-6 py-2.5">
+                  <span className="shrink-0 text-[12.5px] font-medium text-[#64748b]">年份</span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {annualYears.map((year) => {
+                      const active = year === activeAnnualYear
+                      return (
+                        <button
+                          key={year}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setAnnualYear(year)}
+                          className={`shrink-0 rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                            active
+                              ? 'border-[#2563eb] bg-[#2563eb] text-white shadow-sm'
+                              : 'border-transparent text-[#64748b] hover:bg-[#f1f5f9] hover:text-[#0f172a]'
+                          }`}
+                        >
+                          {year} 年
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <span className="ml-auto hidden shrink-0 text-xs text-[#64748b] sm:block">
+                    仅显示所选年度
+                  </span>
+                </div>
+              )}
+              <header className="flex flex-wrap items-end justify-between gap-4 px-6 pb-4 pt-5">
+                <div className="min-w-0">
+                  <h3 className="text-[22px] font-bold leading-none tracking-[-0.02em] text-[#0f172a]">
+                    {activeAnnualYear} 年度工资总览
+                  </h3>
+                  <p className="mt-2 text-[12.5px] text-[#64748b]">
+                    共 {annualMonths.length} 个工资表<span className="mx-1.5 text-[#cbd5e1]">·</span>
+                    已推送 {annualTotals.publishedCount} 个月
+                    {annualTotals.draftCount > 0 ? ` · 草稿 ${annualTotals.draftCount} 张` : ''}
+                    <span className="mx-1.5 text-[#cbd5e1]">·</span>
+                    累计 {annualTotals.personMonths} 人次
+                  </p>
+                </div>
+                <div className="text-left sm:text-right">
+                  <span className="block text-xs font-medium text-[#64748b]">
+                    年度实发合计（CNY）
+                  </span>
+                  <strong className="mt-0.5 block whitespace-nowrap text-[32px] font-bold leading-[1.05] tracking-[-0.02em] tabular-nums text-[#0f172a]">
+                    {formatCny(annualTotals.net)}
+                  </strong>
+                </div>
+              </header>
+
+              <div className="mx-6 grid grid-cols-1 overflow-hidden rounded-[10px] border border-[#e2e8f0] bg-[#f8fafc] sm:grid-cols-3">
+                <div className="flex items-baseline justify-between gap-3 px-4 py-[11px]">
+                  <span className="whitespace-nowrap text-[12.5px] font-medium text-[#334155]">
+                    年度应发合计
+                  </span>
+                  <strong className="whitespace-nowrap text-base tracking-[-0.01em] tabular-nums text-[#0f172a] [font-weight:650]">
+                    {formatCny(annualTotals.gross)}
+                  </strong>
+                </div>
+                <div className="flex items-baseline justify-between gap-3 border-t border-[#e2e8f0] px-4 py-[11px] sm:border-l sm:border-t-0">
+                  <span className="whitespace-nowrap text-[12.5px] font-medium text-[#334155]">
+                    年度应扣合计
+                  </span>
+                  <strong className="whitespace-nowrap text-base tracking-[-0.01em] tabular-nums text-[#0f172a] [font-weight:650]">
+                    {formatCny(annualTotals.deduction)}
+                  </strong>
+                </div>
+                <div className="flex items-baseline justify-between gap-3 border-t border-[#e2e8f0] px-4 py-[11px] sm:border-l sm:border-t-0">
+                  <span className="whitespace-nowrap text-[12.5px] font-medium text-[#334155]">
+                    月均实发
+                  </span>
+                  <strong className="whitespace-nowrap text-base tracking-[-0.01em] tabular-nums text-[#0f172a] [font-weight:650]">
+                    {formatCny(annualTotals.net / annualMonths.length)}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="px-6 pb-[22px] pt-[18px]">
+                <div className="mb-2 flex flex-wrap items-baseline justify-between gap-3">
+                  <h4 className="flex items-center gap-2 text-sm font-semibold text-[#0f172a]">
+                    <span className="inline-block h-3.5 w-[3px] rounded-[2px] bg-[#2563eb]" />
+                    月度汇总
+                  </h4>
+                  <span className="text-xs text-[#64748b]">
+                    {editing ? '编辑中，保存或取消后可点击月份切换' : '点击月份可切换到该月工资表'}
+                  </span>
+                </div>
+                <div className="overflow-x-auto rounded-[10px] border border-[#e2e8f0]">
+                  <table className="w-full min-w-[720px] table-fixed border-collapse text-sm">
+                    <colgroup>
+                      <col />
+                      <col style={{ width: 96 }} />
+                      <col style={{ width: 136 }} />
+                      <col style={{ width: 136 }} />
+                      <col style={{ width: 144 }} />
+                      <col style={{ width: 120 }} />
+                    </colgroup>
+                    <thead>
+                      <tr>
+                        <th className="whitespace-nowrap bg-[#eef2f7] px-[14px] py-2 pl-4 text-left text-xs font-semibold text-[#1e293b]">
+                          月份
+                        </th>
+                        <th className="whitespace-nowrap bg-[#eef2f7] px-[14px] py-2 text-right text-xs font-semibold text-[#1e293b]">
+                          人数
+                        </th>
+                        <th className="whitespace-nowrap bg-[#eef2f7] px-[14px] py-2 text-right text-xs font-semibold text-[#1e293b]">
+                          应发工资
+                        </th>
+                        <th className="whitespace-nowrap bg-[#eef2f7] px-[14px] py-2 text-right text-xs font-semibold text-[#1e293b]">
+                          应扣工资
+                        </th>
+                        <th className="whitespace-nowrap bg-[#e8eef6] px-[14px] py-2 text-right text-xs font-semibold text-[#1e293b]">
+                          实发工资
+                        </th>
+                        <th className="whitespace-nowrap bg-[#eef2f7] px-[14px] py-2 text-right text-xs font-semibold text-[#1e293b]">
+                          状态
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {annualMonths.map((month) => {
+                        const isCurrent = month.sheet.period_month === currentMonth
+                        return (
+                          <tr key={month.sheet.id} className="group">
+                            <td className="whitespace-nowrap border-t border-[#eef2f6] py-[9px] pl-4 pr-[14px] text-left text-sm group-hover:bg-[#fafbfd]">
+                              <span className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={editing}
+                                  title={
+                                    editing
+                                      ? '编辑中，保存或取消后可切换工资表'
+                                      : '切换到该月工资表'
+                                  }
+                                  onClick={() => {
+                                    setAnnualYear(null)
+                                    setCurrentMonth(month.sheet.period_month)
+                                    setAddStaffId('')
+                                    setManualStaffName('')
+                                  }}
+                                  className={`text-left font-semibold tabular-nums ${
+                                    isCurrent ? 'text-[#1d4ed8]' : 'text-[#0f172a]'
+                                  } ${
+                                    editing
+                                      ? 'cursor-default'
+                                      : 'hover:text-[#2563eb] hover:underline hover:underline-offset-[3px]'
+                                  }`}
+                                >
+                                  {monthLabel(month.sheet.period_month)}
+                                </button>
+                                {isCurrent && (
+                                  <span className="inline-flex h-[18px] items-center whitespace-nowrap rounded-[5px] border border-[#dbe6fe] bg-[#eff6ff] px-[7px] text-[11px] font-semibold text-[#1d4ed8]">
+                                    当前
+                                  </span>
+                                )}
+                              </span>
+                            </td>
+                            <td className="whitespace-nowrap border-t border-[#eef2f6] px-[14px] py-[9px] text-right text-sm tabular-nums text-[#334155] group-hover:bg-[#fafbfd]">
+                              {month.headcount} 人
+                            </td>
+                            <td className="whitespace-nowrap border-t border-[#eef2f6] px-[14px] py-[9px] text-right text-sm tabular-nums text-[#334155] group-hover:bg-[#fafbfd]">
+                              {formatCny(month.gross)}
+                            </td>
+                            <td className="whitespace-nowrap border-t border-[#eef2f6] px-[14px] py-[9px] text-right text-sm tabular-nums text-[#334155] group-hover:bg-[#fafbfd]">
+                              {formatCny(month.deduction)}
+                            </td>
+                            <td className="whitespace-nowrap border-l border-l-[#eef2f6] border-t border-t-[#eef2f6] bg-[#fbfcfe] px-[14px] py-[9px] text-right text-sm font-bold tabular-nums text-[#0f172a] group-hover:bg-[#fafbfd]">
+                              {formatCny(month.net)}
+                            </td>
+                            <td className="whitespace-nowrap border-t border-[#eef2f6] px-[14px] py-[9px] text-right group-hover:bg-[#fafbfd]">
+                              <span
+                                className={`inline-flex h-[19px] items-center whitespace-nowrap rounded-[5px] px-[7px] text-[11px] font-semibold ${
+                                  month.sheet.status === 'published'
+                                    ? 'border border-[#dbe6fe] bg-[#eff6ff] text-[#1d4ed8]'
+                                    : 'bg-[#f1f5f9] text-[#64748b]'
+                                }`}
+                              >
+                                {PAYROLL_SHEET_STATUS_LABELS[month.sheet.status]}
+                              </span>
+                            </td>
+                          </tr>
+                        )
+                      })}
+                      <tr className="group">
+                        <td className="whitespace-nowrap border-t-2 border-[#e2e8f0] bg-[#fbfcfe] py-[9px] pl-4 pr-[14px] text-left text-sm font-bold text-[#0f172a]">
+                          合计
+                        </td>
+                        <td className="whitespace-nowrap border-t-2 border-[#e2e8f0] bg-[#fbfcfe] px-[14px] py-[9px] text-right text-sm font-bold tabular-nums text-[#0f172a]">
+                          {annualTotals.personMonths} 人次
+                        </td>
+                        <td className="whitespace-nowrap border-t-2 border-[#e2e8f0] bg-[#fbfcfe] px-[14px] py-[9px] text-right text-sm font-bold tabular-nums text-[#0f172a]">
+                          {formatCny(annualTotals.gross)}
+                        </td>
+                        <td className="whitespace-nowrap border-t-2 border-[#e2e8f0] bg-[#fbfcfe] px-[14px] py-[9px] text-right text-sm font-bold tabular-nums text-[#0f172a]">
+                          {formatCny(annualTotals.deduction)}
+                        </td>
+                        <td className="whitespace-nowrap border-l border-l-[#eef2f6] border-t-2 border-[#e2e8f0] bg-[#fbfcfe] px-[14px] py-[9px] text-right text-sm font-bold tabular-nums text-[#0f172a]">
+                          {formatCny(annualTotals.net)}
+                        </td>
+                        <td className="border-t-2 border-[#e2e8f0] bg-[#fbfcfe]" />
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                {annualTotals.draftCount > 0 && (
+                  <p className="mt-2 text-xs text-[#64748b]">
+                    含草稿表金额，草稿修改保存后年度合计同步更新。
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
           {sheet.status === 'draft' && editing && (
             <div className="flex flex-wrap items-center gap-2">
               <Popover open={addStaffOpen} onOpenChange={setAddStaffOpen}>
