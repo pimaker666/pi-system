@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useMemo, useState, useTransition } from 'react'
-import { ListChecks, Trash2 } from 'lucide-react'
+import { CheckCheck, ListChecks, Trash2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
@@ -23,7 +23,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { resetOperatorCommissionClearance } from '@/lib/actions/operator-commission'
+import {
+  confirmOperatorCommissionClearance,
+  resetOperatorCommissionClearance,
+} from '@/lib/actions/operator-commission'
 import type { CommissionClearanceStatus, OperatorCommissionClearanceDetail } from '@/types'
 
 function statusLabel(status: CommissionClearanceStatus) {
@@ -57,6 +60,7 @@ export function OperatorCommissionClearanceDetails({
   const [status, setStatus] = useState<CommissionClearanceStatus | 'all'>('pending')
   const [operator, setOperator] = useState('all')
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
+  const [confirmingKeys, setConfirmingKeys] = useState<string[] | null>(null)
   const [withdrawingKeys, setWithdrawingKeys] = useState<string[] | null>(null)
   const [pending, startTransition] = useTransition()
   const keyOf = (row: OperatorCommissionClearanceDetail) => `${row.business_order_id}\u0000${row.operator_id}`
@@ -101,12 +105,42 @@ export function OperatorCommissionClearanceDetails({
     })
   }
 
-  function withdraw() {
-    if (!withdrawingKeys || withdrawingKeys.length === 0) return
-    const items = withdrawingKeys.map((key) => {
+  /** 服务端单次最多处理 500 条，勾选超过上限时分批操作。 */
+  const MAX_CLEARANCE_ITEMS = 500
+
+  function itemsFromKeys(keys: string[]) {
+    return keys.map((key) => {
       const [businessOrderId, operatorId] = key.split('\u0000')
       return { business_order_id: businessOrderId, operator_id: operatorId }
     })
+  }
+
+  function confirmClearances() {
+    if (!confirmingKeys || confirmingKeys.length === 0) return
+    if (confirmingKeys.length > MAX_CLEARANCE_ITEMS) {
+      toast.error(
+        `单次最多处理 ${MAX_CLEARANCE_ITEMS} 条，当前已选 ${confirmingKeys.length} 条，请分批确认`,
+      )
+      return
+    }
+    const items = itemsFromKeys(confirmingKeys)
+    startTransition(async () => {
+      const result = await confirmOperatorCommissionClearance({ items })
+      if (!result.ok) {
+        const firstFieldError = Object.values(result.fieldErrors ?? {}).flat()[0]
+        toast.error(firstFieldError ?? result.error ?? '确认结清失败')
+        return
+      }
+      toast.success(`已确认 ${items.length} 条运营提成结清`)
+      setSelectedKeys(new Set())
+      setConfirmingKeys(null)
+      router.refresh()
+    })
+  }
+
+  function withdraw() {
+    if (!withdrawingKeys || withdrawingKeys.length === 0) return
+    const items = itemsFromKeys(withdrawingKeys)
     startTransition(async () => {
       const result = await resetOperatorCommissionClearance({ items })
       if (!result.ok) {
@@ -192,8 +226,17 @@ export function OperatorCommissionClearanceDetails({
             <Button
               type="button"
               size="sm"
+              disabled={selectedKeys.size === 0 || pending}
+              onClick={() => setConfirmingKeys([...selectedKeys])}
+            >
+              <CheckCheck className="mr-1.5 h-4 w-4" />
+              批量确认结清
+            </Button>
+            <Button
+              type="button"
+              size="sm"
               variant="destructive"
-              disabled={selectedKeys.size === 0}
+              disabled={selectedKeys.size === 0 || pending}
               onClick={() => setWithdrawingKeys([...selectedKeys])}
             >
               <Trash2 className="mr-1.5 h-4 w-4" />
@@ -221,7 +264,7 @@ export function OperatorCommissionClearanceDetails({
                 <TableHead>推送人 / 时间</TableHead>
                 <TableHead>状态</TableHead>
                 <TableHead>确认 / 驳回结果</TableHead>
-                <TableHead className="w-20">操作</TableHead>
+                <TableHead className="w-36">操作</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -271,15 +314,27 @@ export function OperatorCommissionClearanceDetails({
                     </TableCell>
                     <TableCell>
                       {isPending && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setWithdrawingKeys([key])}
-                        >
-                          <Trash2 className="mr-1 h-3.5 w-3.5" />
-                          撤回
-                        </Button>
+                        <div className="flex items-center gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={pending}
+                            onClick={() => setConfirmingKeys([key])}
+                          >
+                            <CheckCheck className="mr-1 h-3.5 w-3.5" />
+                            确认
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={pending}
+                            onClick={() => setWithdrawingKeys([key])}
+                          >
+                            <Trash2 className="mr-1 h-3.5 w-3.5" />
+                            撤回
+                          </Button>
+                        </div>
                       )}
                     </TableCell>
                   </TableRow>
@@ -292,6 +347,21 @@ export function OperatorCommissionClearanceDetails({
               )}
             </TableBody>
           </Table>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={confirmingKeys !== null} onOpenChange={(isOpen) => !isOpen && setConfirmingKeys(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>确认运营提成结清</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            将把所选 {confirmingKeys?.length ?? 0} 条待确认记录标记为已确认结清，确认后计入已结清归档且不可撤回。
+          </p>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={pending} onClick={() => setConfirmingKeys(null)}>取消</Button>
+            <Button type="button" disabled={pending} onClick={confirmClearances}>确认结清</Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 
