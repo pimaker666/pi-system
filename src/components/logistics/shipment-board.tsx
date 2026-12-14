@@ -83,6 +83,10 @@ import {
   type LogisticsShipmentTarget,
 } from '@/components/logistics/logistics-shipment-dialog'
 import { formatCommissionAmount } from '@/lib/business-order-commission'
+import {
+  buildShipmentItemRows,
+  canManageShipmentContext,
+} from '@/lib/logistics/shipment-context'
 import { formatCountryName } from '@/lib/country-flags'
 import { formatDailyMoney } from '@/lib/daily-orders'
 import { detectCarrier } from '@/lib/logistics/status'
@@ -385,37 +389,8 @@ export function ShipmentBoard({
       const result = await getShipmentOrderContext(orderId)
       if (!result.ok || !result.context) return
       const ctx = result.context
-      if (
-        !ctx.can_ship ||
-        ctx.order.closed_at ||
-        ctx.order.voided_at ||
-        ctx.order.status !== 'approved' ||
-        ctx.order.approval_status !== 'approved'
-      ) {
-        return
-      }
-      const activeShipmentIds = new Set(
-        ctx.shipments.filter((shipment) => !shipment.voided_at).map((shipment) => shipment.id),
-      )
-      const activeReturnIds = new Set(
-        ctx.returns.filter((record) => !record.voided_at).map((record) => record.id),
-      )
-      const shipped = ctx.shipment_items.reduce<Record<string, number>>((totals, item) => {
-        if (activeShipmentIds.has(item.shipment_id)) {
-          totals[item.order_item_id] = (totals[item.order_item_id] ?? 0) + item.quantity
-        }
-        return totals
-      }, {})
-      const returned = ctx.return_items.reduce<Record<string, number>>((totals, item) => {
-        if (activeReturnIds.has(item.return_id)) {
-          totals[item.order_item_id] = (totals[item.order_item_id] ?? 0) + item.quantity
-        }
-        return totals
-      }, {})
-      const hasRemaining = ctx.items.some((item) => {
-        const netShipped = Math.max(0, (shipped[item.id] ?? 0) - (returned[item.id] ?? 0))
-        return item.quantity - netShipped > 0
-      })
+      if (!canManageShipmentContext(ctx)) return
+      const hasRemaining = buildShipmentItemRows(ctx).some((row) => row.remaining > 0)
       if (!hasRemaining) return
       setShipmentTarget({
         orderId,

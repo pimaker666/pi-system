@@ -18,6 +18,10 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { createBusinessOrderShipment } from '@/lib/actions/business-orders'
+import {
+  buildShipmentItemRows,
+  canManageShipmentContext,
+} from '@/lib/logistics/shipment-context'
 import { getShipmentOrderContext } from '@/lib/actions/logistics'
 import { registerImageAssetMeta } from '@/lib/actions/image-assets'
 import {
@@ -143,57 +147,13 @@ export function LogisticsShipmentDialog({
     }
   }, [target, targetOrderId])
 
-  const itemRows = useMemo(() => {
-    if (!context) return []
-    const activeShipmentIds = new Set(
-      context.shipments.filter((shipment) => !shipment.voided_at).map((shipment) => shipment.id),
-    )
-    const shippedByOrderItem = context.shipment_items.reduce<Record<string, number>>(
-      (totals, item) => {
-        if (activeShipmentIds.has(item.shipment_id)) {
-          totals[item.order_item_id] = (totals[item.order_item_id] ?? 0) + Number(item.quantity)
-        }
-        return totals
-      },
-      {},
-    )
-    const activeReturnIds = new Set(
-      context.returns.filter((record) => !record.voided_at).map((record) => record.id),
-    )
-    const returnedByOrderItem = context.return_items.reduce<Record<string, number>>(
-      (totals, item) => {
-        if (activeReturnIds.has(item.return_id)) {
-          totals[item.order_item_id] = (totals[item.order_item_id] ?? 0) + Number(item.quantity)
-        }
-        return totals
-      },
-      {},
-    )
-    return context.items.map((item) => {
-      const total = Number(item.quantity)
-      const shipped = shippedByOrderItem[item.id] ?? 0
-      const returned = returnedByOrderItem[item.id] ?? 0
-      const netShipped = Math.max(0, shipped - returned)
-      return {
-        item,
-        total,
-        shipped,
-        returned,
-        netShipped,
-        remaining: Math.max(0, total - netShipped),
-      }
-    })
-  }, [context])
+  const itemRows = useMemo(
+    () => (context ? buildShipmentItemRows(context) : []),
+    [context],
+  )
 
   const hasRemaining = itemRows.some((row) => row.remaining > 0)
-  const canManage = Boolean(
-    context &&
-      context.can_ship &&
-      !context.order.closed_at &&
-      !context.order.voided_at &&
-      context.order.status === 'approved' &&
-      context.order.approval_status === 'approved',
-  )
+  const canManage = context ? canManageShipmentContext(context) : false
 
   function addScreenshotFiles(files: File[]) {
     setScreenshotItems((current) => {
@@ -260,21 +220,24 @@ export function LogisticsShipmentDialog({
         return
       }
     } else {
-      const candidates = itemRows.flatMap(({ item, remaining }) => {
+      const candidates: Array<{ order_item_id: string; quantity: number; remaining: number }> = []
+      for (const { item, remaining } of itemRows) {
         const raw = quantities[item.id]?.trim()
-        if (!raw) return []
+        if (!raw) continue
         const quantity = Number(raw)
-        return quantity > 0 ? [{ order_item_id: item.id, quantity, remaining }] : []
-      })
+        if (!Number.isFinite(quantity) || quantity <= 0) continue
+        if (quantity > remaining) {
+          toast.error('本次发货数量不能超过对应产品的剩余数量')
+          return
+        }
+        if (!/^\d+(?:\.\d{1,4})?$/.test(raw)) {
+          toast.error('本次发货数量最多保留 4 位小数')
+          return
+        }
+        candidates.push({ order_item_id: item.id, quantity, remaining })
+      }
       if (candidates.length === 0) {
         toast.error('请至少填写一项本次发货数量')
-        return
-      }
-      const invalid = candidates.find(
-        ({ quantity, remaining }) => !Number.isFinite(quantity) || quantity > remaining,
-      )
-      if (invalid) {
-        toast.error('本次发货数量不能超过对应产品的剩余数量')
         return
       }
       selectedItems = candidates.map(({ order_item_id, quantity }) => ({ order_item_id, quantity }))
@@ -427,7 +390,7 @@ export function LogisticsShipmentDialog({
                 <p className="text-xs text-muted-foreground">
                   {mode === 'all'
                     ? '按每个产品的剩余数量全部发出。'
-                    : '只提交填写数量大于 0 的产品，且本次数量不能超过剩余数量。'}
+                    : '只提交填写数量大于 0 的产品，本次数量不能超过剩余数量，最多保留 4 位小数。'}
                 </p>
               </div>
 
