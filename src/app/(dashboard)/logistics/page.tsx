@@ -16,7 +16,7 @@ export const dynamic = 'force-dynamic'
 const ALLOWED_ROLES = ['sales', 'supervisor', 'admin', 'finance'] as const
 
 const ORDER_SELECT =
-  'id, order_number, customer_snapshot, order_date, currency, total_amount, salesperson_id'
+  'id, order_number, customer_snapshot, order_date, currency, total_amount, salesperson_id, salesperson:profiles!salesperson_id(chinese_name, full_name, email)'
 
 type OrderRow = {
   id: string
@@ -26,6 +26,11 @@ type OrderRow = {
   currency: string | null
   total_amount: number | string | null
   salesperson_id: string | null
+  salesperson: {
+    chinese_name: string | null
+    full_name: string | null
+    email: string | null
+  } | null
 }
 
 export default async function LogisticsPage() {
@@ -81,8 +86,8 @@ export default async function LogisticsPage() {
   const tracks = ((tracksResult.data ?? []) as ShipmentTrack[]).map(toShipmentTrackView)
   const orderRowsById = new Map<string, OrderRow>()
   for (const row of [
-    ...((ownOrdersResult.data ?? []) as OrderRow[]),
-    ...((ordersResult.data ?? []) as OrderRow[]),
+    ...((ownOrdersResult.data ?? []) as unknown as OrderRow[]),
+    ...((ordersResult.data ?? []) as unknown as OrderRow[]),
   ]) {
     if (!orderRowsById.has(row.id)) orderRowsById.set(row.id, row)
   }
@@ -108,6 +113,11 @@ export default async function LogisticsPage() {
       currency: order.currency ?? null,
       total_amount: order.total_amount == null ? null : Number(order.total_amount),
       salesperson_id: order.salesperson_id,
+      salesperson_name:
+        order.salesperson?.chinese_name ||
+        order.salesperson?.full_name ||
+        order.salesperson?.email ||
+        null,
     }
   })
   const owners = (ownersResult.data ?? []) as ShipmentOwnerOption[]

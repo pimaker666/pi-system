@@ -2276,4 +2276,33 @@ export interface ShipmentOrderOption {
   currency: string | null
   total_amount: number | null
   salesperson_id: string | null
+  /** 订单业务员姓名，用于物流看板绑定订单时提示默认归属业务 */
+  salesperson_name?: string | null
+}
+
+/** 物流看板绑定订单后弹出的发货界面所需上下文 */
+export interface ShipmentOrderContext {
+  order: {
+    id: string
+    order_number: string
+    status: string
+    approval_status: string
+    closed_at: string | null
+    voided_at: string | null
+    completion_gate_version: number
+    salesperson_name: string | null
+  }
+  items: Array<{
+    id: string
+    display_name: string
+    display_sku: string
+    specification: string | null
+    unit: string
+    quantity: number
+  }>
+  shipments: Array<{ id: string; voided_at: string | null }>
+  shipment_items: Array<{ shipment_id: string; order_item_id: string; quantity: number }>
+  returns: Array<{ id: string; voided_at: string | null }>
+  return_items: Array<{ return_id: string; order_item_id: string; quantity: number }>
+  can_ship: boolean
 }

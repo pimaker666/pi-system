@@ -71,12 +71,17 @@ import {
 import {
   addShipmentTracks,
   deleteShipmentTrack,
+  getShipmentOrderContext,
   refreshShipmentTracks,
   saveShipmentTrackNote,
   setShipmentTrackFreightCost,
   setShipmentTrackOrder,
   setShipmentTrackOwner,
 } from '@/lib/actions/logistics'
+import {
+  LogisticsShipmentDialog,
+  type LogisticsShipmentTarget,
+} from '@/components/logistics/logistics-shipment-dialog'
 import { formatCommissionAmount } from '@/lib/business-order-commission'
 import { formatCountryName } from '@/lib/country-flags'
 import { formatDailyMoney } from '@/lib/daily-orders'
@@ -253,6 +258,9 @@ export function ShipmentBoard({
   const [addOpen, setAddOpen] = useState(false)
   const [addText, setAddText] = useState('')
   const [addNote, setAddNote] = useState('')
+  const [addOrderId, setAddOrderId] = useState('')
+  const [addOrderQuery, setAddOrderQuery] = useState('')
+  const [shipmentTarget, setShipmentTarget] = useState<LogisticsShipmentTarget | null>(null)
   const [adding, setAdding] = useState(false)
   const [recognizing, setRecognizing] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
@@ -344,6 +352,83 @@ export function ShipmentBoard({
     return groups
   }, [visible])
 
+  const addSelectedOrder = useMemo(
+    () => (addOrderId ? orders.find((order) => order.id === addOrderId) ?? null : null),
+    [orders, addOrderId],
+  )
+  const addOrderMatches = useMemo(() => {
+    const keyword = addOrderQuery.trim().toUpperCase()
+    if (!keyword) return []
+    const matched = orders.filter((order) =>
+      [order.order_number, order.customer_name]
+        .filter(Boolean)
+        .some((field) => String(field).toUpperCase().includes(keyword)),
+    )
+    const own: ShipmentOrderOption[] = []
+    const others: ShipmentOrderOption[] = []
+    for (const order of matched) {
+      if (order.salesperson_id === currentUserId) own.push(order)
+      else others.push(order)
+    }
+    return [...own, ...others]
+  }, [orders, addOrderQuery, currentUserId])
+
+  function openAddDialog() {
+    setAddOrderId('')
+    setAddOrderQuery('')
+    setAddOpen(true)
+  }
+
+  async function handleManualOrderLinked(track: ShipmentTrackView, orderId: string) {
+    const order = orders.find((candidate) => candidate.id === orderId)
+    try {
+      const result = await getShipmentOrderContext(orderId)
+      if (!result.ok || !result.context) return
+      const ctx = result.context
+      if (
+        !ctx.can_ship ||
+        ctx.order.closed_at ||
+        ctx.order.voided_at ||
+        ctx.order.status !== 'approved' ||
+        ctx.order.approval_status !== 'approved'
+      ) {
+        return
+      }
+      const activeShipmentIds = new Set(
+        ctx.shipments.filter((shipment) => !shipment.voided_at).map((shipment) => shipment.id),
+      )
+      const activeReturnIds = new Set(
+        ctx.returns.filter((record) => !record.voided_at).map((record) => record.id),
+      )
+      const shipped = ctx.shipment_items.reduce<Record<string, number>>((totals, item) => {
+        if (activeShipmentIds.has(item.shipment_id)) {
+          totals[item.order_item_id] = (totals[item.order_item_id] ?? 0) + item.quantity
+        }
+        return totals
+      }, {})
+      const returned = ctx.return_items.reduce<Record<string, number>>((totals, item) => {
+        if (activeReturnIds.has(item.return_id)) {
+          totals[item.order_item_id] = (totals[item.order_item_id] ?? 0) + item.quantity
+        }
+        return totals
+      }, {})
+      const hasRemaining = ctx.items.some((item) => {
+        const netShipped = Math.max(0, (shipped[item.id] ?? 0) - (returned[item.id] ?? 0))
+        return item.quantity - netShipped > 0
+      })
+      if (!hasRemaining) return
+      setShipmentTarget({
+        orderId,
+        orderNumber: order?.order_number ?? orderId,
+        trackingNumbers: [track.tracking_number],
+        uploadedAtIso: track.created_at,
+        salespersonName: order?.salesperson_name ?? null,
+      })
+    } catch {
+      // 订单已关联成功；读取发货上下文失败时不阻塞额外弹窗。
+    }
+  }
+
   async function handleAdd() {
     const emptyIndex = labelDrafts.findIndex(
       (draft) => splitNumbers(draft.numbersText).length === 0,
@@ -414,6 +499,7 @@ export function ShipmentBoard({
       formData.set('tracking_numbers', numbers.join('\n'))
       formData.set('note', addNote.trim())
       formData.set('label_images', JSON.stringify(labelImages))
+      if (addOrderId) formData.set('order_id', addOrderId)
       const result = await addShipmentTracks(formData)
       if (!result.ok) {
         const fieldError = result.fieldErrors
@@ -428,15 +514,36 @@ export function ShipmentBoard({
         toast.warning(`${result.imageWarning}，请再点一次「录入并抓取」重试`)
         return
       }
-      toast.success(
-        `已录入 ${result.added?.length ?? 0} 票，正在抓取货代轨迹`,
-      )
+      if (result.bindWarning) {
+        toast.warning(result.bindWarning)
+      } else if (addOrderId) {
+        toast.success(`已录入 ${result.added?.length ?? 0} 票并绑定订单，请登记发货`)
+      } else {
+        toast.success(`已录入 ${result.added?.length ?? 0} 票，正在抓取货代轨迹`)
+      }
+      const addedTracks = result.addedTracks ?? []
+      const boundOrderId = addOrderId
+      const boundOrder = addSelectedOrder
       for (const draft of labelDrafts) URL.revokeObjectURL(draft.previewUrl)
       setLabelDrafts([])
       setAddText('')
       setAddNote('')
+      setAddOrderId('')
+      setAddOrderQuery('')
       setAddOpen(false)
       router.refresh()
+      if (boundOrderId && !result.bindWarning && addedTracks.length > 0) {
+        const uploadedAtIso = [...addedTracks]
+          .map((track) => track.created_at)
+          .sort()[0]
+        setShipmentTarget({
+          orderId: boundOrderId,
+          orderNumber: boundOrder?.order_number ?? boundOrderId,
+          trackingNumbers: addedTracks.map((track) => track.tracking_number),
+          uploadedAtIso: uploadedAtIso ?? new Date().toISOString(),
+          salespersonName: boundOrder?.salesperson_name ?? null,
+        })
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '录入失败')
     } finally {
@@ -593,7 +700,7 @@ export function ShipmentBoard({
             <RefreshCw className={refreshing ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />
             {refreshing ? '抓取中' : '立即刷新'}
           </Button>
-          <Button onClick={() => setAddOpen(true)}>
+          <Button onClick={openAddDialog}>
             <Plus className="h-4 w-4" />
             添加运单
           </Button>
@@ -1028,6 +1135,94 @@ export function ShipmentBoard({
               />
             </div>
             <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <label className="text-sm font-medium" htmlFor="shipment-add-order-query">
+                  绑定订单（可选）
+                </label>
+                {addSelectedOrder ? (
+                  <button
+                    type="button"
+                    className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                    disabled={adding}
+                    onClick={() => {
+                      setAddOrderId('')
+                      setAddOrderQuery('')
+                    }}
+                  >
+                    取消绑定
+                  </button>
+                ) : null}
+              </div>
+              {addSelectedOrder ? (
+                <div className="flex items-start justify-between gap-2 rounded-md border bg-muted/30 p-2">
+                  <div className="min-w-0 text-sm">
+                    <div className="flex flex-wrap items-center gap-x-2">
+                      <span className="font-medium">{addSelectedOrder.order_number}</span>
+                      <span className="text-muted-foreground">
+                        {addSelectedOrder.customer_name ?? '—'}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-xs text-muted-foreground">
+                      归属业务将默认设为：
+                      <span className="font-medium text-foreground">
+                        {addSelectedOrder.salesperson_name ?? '订单业务员（未设置时保留当前归属）'}
+                      </span>
+                      ，录入后弹出发货界面
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <Input
+                    id="shipment-add-order-query"
+                    value={addOrderQuery}
+                    onChange={(event) => setAddOrderQuery(event.target.value)}
+                    placeholder="搜索订单号 / 客户名称"
+                    disabled={adding}
+                  />
+                  {addOrderQuery.trim() ? (
+                    <div className="max-h-44 space-y-1 overflow-y-auto rounded-md border p-1">
+                      {addOrderMatches.length === 0 ? (
+                        <p className="py-4 text-center text-xs text-muted-foreground">
+                          没有匹配的订单
+                        </p>
+                      ) : (
+                        addOrderMatches.slice(0, 50).map((order) => (
+                          <button
+                            key={order.id}
+                            type="button"
+                            disabled={adding}
+                            onClick={() => {
+                              setAddOrderId(order.id)
+                              setAddOrderQuery('')
+                            }}
+                            className="flex w-full items-start justify-between gap-3 rounded px-2 py-1.5 text-left text-sm hover:bg-muted disabled:opacity-60"
+                          >
+                            <span className="min-w-0">
+                              <span className="flex flex-wrap items-center gap-x-2">
+                                <span className="font-medium">{order.order_number}</span>
+                                <span className="text-muted-foreground">
+                                  {order.customer_name ?? '—'}
+                                </span>
+                              </span>
+                              <span className="mt-0.5 block text-xs text-muted-foreground">
+                                业务员：{order.salesperson_name ?? '—'}
+                                {order.order_date ? ` · ${order.order_date}` : ''}
+                              </span>
+                            </span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      绑定订单后，归属业务默认设为该订单业务员，并在录入后弹出发货界面（全部发货 / 部分产品发货）。
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+            <div className="space-y-1">
               <label className="text-sm font-medium" htmlFor="shipment-add-note">
                 备注（可选）
               </label>
@@ -1055,11 +1250,20 @@ export function ShipmentBoard({
         orders={orders}
         currentUserId={currentUserId}
         onClose={() => setLinkTrack(null)}
+        onLinked={(track, orderId) => {
+          void handleManualOrderLinked(track, orderId)
+        }}
       />
 
       <FreightCostDialog
         tracks={freightTracks}
         onClose={() => setFreightTracks(null)}
+      />
+
+      <LogisticsShipmentDialog
+        target={shipmentTarget}
+        profileId={currentUserId}
+        onClose={() => setShipmentTarget(null)}
       />
     </div>
   )
@@ -1562,11 +1766,13 @@ function OrderPickerDialog({
   orders,
   currentUserId,
   onClose,
+  onLinked,
 }: {
   track: ShipmentTrackView | null
   orders: ShipmentOrderOption[]
   currentUserId: string
   onClose: () => void
+  onLinked?: (track: ShipmentTrackView, orderId: string) => void
 }) {
   const router = useRouter()
   const [query, setQuery] = useState('')
@@ -1603,7 +1809,8 @@ function OrderPickerDialog({
         toast.error(result.error ?? '关联失败')
         return
       }
-      toast.success('已手动关联订单')
+      toast.success('已手动关联订单，归属业务已默认设为该订单业务员')
+      onLinked?.(track, orderId)
       onClose()
       router.refresh()
     } catch (err) {

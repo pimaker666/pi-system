@@ -3,8 +3,16 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
-import { requireProfile } from '@/lib/auth'
+import { hasCurrentPermission, requireProfile } from '@/lib/auth'
 import { pollShipmentTracks, refreshShipmentTrack } from '@/lib/logistics/poll'
+import { sortedBusinessDailyItems } from '@/lib/business-daily-orders'
+import {
+  businessOrderItemDisplayName,
+  businessOrderItemDisplaySku,
+  type BusinessOrderItemWithDisplay,
+} from '@/lib/business-order-financials'
+import { attachBusinessOrderItemsDisplayCached } from '@/lib/business-order-financials-server'
+import type { BusinessOrderItem, ShipmentOrderContext } from '@/types'
 import type { ActionResult } from './products'
 
 const normalizeTrackingNumber = (value: string) =>
@@ -33,6 +41,7 @@ const shipmentAddSchema = z
         '单号只能是字母和数字，长度 6-64 位',
       ),
     note: z.string().trim().max(1000, '备注不能超过 1000 字').optional().or(z.literal('')),
+    order_id: z.string().uuid('订单不存在').optional(),
   })
   .strict()
 
@@ -100,15 +109,24 @@ function parseTrackingNumbers(formData: FormData) {
 
 export async function addShipmentTracks(
   formData: FormData,
-): Promise<ActionResult & { added?: string[]; imageWarning?: string }> {
+): Promise<
+  ActionResult & {
+    added?: string[]
+    imageWarning?: string
+    bindWarning?: string
+    addedTracks?: Array<{ id: string; tracking_number: string; created_at: string }>
+  }
+> {
   const profile = await requireProfile()
   if (profile.status !== 'approved') {
     return { ok: false, error: '账号未通过审核' }
   }
 
+  const rawOrderId = String(formData.get('order_id') ?? '').trim()
   const parsed = shipmentAddSchema.safeParse({
     tracking_numbers: parseTrackingNumbers(formData),
     note: String(formData.get('note') ?? ''),
+    order_id: rawOrderId || undefined,
   })
   if (!parsed.success) {
     return { ok: false, fieldErrors: parsed.error.flatten().fieldErrors }
@@ -163,6 +181,20 @@ export async function addShipmentTracks(
     }
   }
 
+  let bindWarning: string | undefined
+  if (parsed.data.order_id) {
+    for (const trackId of trackIds.values()) {
+      const { error } = await supabase.rpc('set_shipment_track_order', {
+        p_id: trackId,
+        p_order_id: parsed.data.order_id,
+      })
+      if (error) {
+        bindWarning = `运单已录入，但绑定订单失败：${error.message}`
+        break
+      }
+    }
+  }
+
   let imageWarning: string | undefined
   for (const image of normalizedImages) {
     const trackId = trackIds.get(image.number)
@@ -180,8 +212,152 @@ export async function addShipmentTracks(
     }
   }
 
+  let addedTracks: Array<{ id: string; tracking_number: string; created_at: string }> | undefined
+  if (trackIds.size > 0) {
+    const { data: trackRows } = await supabase
+      .from('shipment_tracks')
+      .select('id, tracking_number, created_at')
+      .in('id', [...trackIds.values()])
+      .order('created_at', { ascending: true })
+    addedTracks = (trackRows ?? []).map((row) => ({
+      id: String(row.id),
+      tracking_number: String(row.tracking_number),
+      created_at: String(row.created_at),
+    }))
+  }
+
   revalidatePath('/logistics')
-  return { ok: true, added, imageWarning }
+  return { ok: true, added, imageWarning, bindWarning, addedTracks }
+}
+
+/**
+ * 读取订单发货上下文（产品、已发/退货批次），供物流看板绑定订单后弹出的发货界面复用。
+ */
+export async function getShipmentOrderContext(
+  orderId: string,
+): Promise<ActionResult & { context?: ShipmentOrderContext }> {
+  const profile = await requireProfile()
+  if (
+    profile.status !== 'approved' ||
+    !['sales', 'supervisor', 'admin', 'finance'].includes(profile.role)
+  ) {
+    return { ok: false, error: '当前账号无权操作订单发货' }
+  }
+
+  const parsedId = shipmentIdSchema.safeParse(orderId)
+  if (!parsedId.success) return { ok: false, error: '订单不存在' }
+
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('business_orders')
+    .select(
+      'id, order_number, status, approval_status, closed_at, voided_at, completion_gate_version, salesperson_id, salesperson:profiles!salesperson_id(id, chinese_name, full_name, email), business_order_items(*), business_order_shipments(id, voided_at, business_order_shipment_items(shipment_id, order_item_id, quantity)), business_order_returns(id, voided_at, business_order_return_items(return_id, order_item_id, quantity))',
+    )
+    .eq('id', parsedId.data)
+    .maybeSingle()
+
+  if (error) return { ok: false, error: `读取订单失败：${error.message}` }
+  if (!data) return { ok: false, error: '订单不存在或无权查看' }
+
+  const row = data as {
+    id: string
+    order_number: string
+    status: string
+    approval_status: string
+    closed_at: string | null
+    voided_at: string | null
+    completion_gate_version: number | null
+    salesperson: {
+      chinese_name?: string | null
+      full_name?: string | null
+      email?: string | null
+    } | null
+    business_order_items?: BusinessOrderItem[] | null
+    business_order_shipments?: Array<{
+      id: string
+      voided_at: string | null
+      business_order_shipment_items?: Array<{
+        shipment_id?: string | null
+        order_item_id: string
+        quantity: number | string
+      }> | null
+    }> | null
+    business_order_returns?: Array<{
+      id: string
+      voided_at: string | null
+      business_order_return_items?: Array<{
+        return_id?: string | null
+        order_item_id: string
+        quantity: number | string
+      }> | null
+    }> | null
+  }
+
+  const rawItems = (row.business_order_items ?? []) as BusinessOrderItem[]
+  const withDisplay = await attachBusinessOrderItemsDisplayCached(supabase, rawItems)
+  const sortedItems = sortedBusinessDailyItems({
+    ...row,
+    business_order_items: withDisplay,
+  } as unknown as Parameters<typeof sortedBusinessDailyItems>[0]) as BusinessOrderItemWithDisplay[]
+
+  const shipments = (row.business_order_shipments ?? []).map((shipment) => ({
+    id: shipment.id,
+    voided_at: shipment.voided_at,
+  }))
+  const shipmentItems = (row.business_order_shipments ?? []).flatMap((shipment) =>
+    (shipment.business_order_shipment_items ?? []).map((item) => ({
+      shipment_id: item.shipment_id ?? shipment.id,
+      order_item_id: item.order_item_id,
+      quantity: Number(item.quantity),
+    })),
+  )
+  const returns = (row.business_order_returns ?? []).map((returnRecord) => ({
+    id: returnRecord.id,
+    voided_at: returnRecord.voided_at,
+  }))
+  const returnItems = (row.business_order_returns ?? []).flatMap((returnRecord) =>
+    (returnRecord.business_order_return_items ?? []).map((item) => ({
+      return_id: item.return_id ?? returnRecord.id,
+      order_item_id: item.order_item_id,
+      quantity: Number(item.quantity),
+    })),
+  )
+
+  const canShip = await hasCurrentPermission('orders.ship')
+  const salespersonName =
+    row.salesperson?.chinese_name ||
+    row.salesperson?.full_name ||
+    row.salesperson?.email ||
+    null
+
+  return {
+    ok: true,
+    context: {
+      order: {
+        id: row.id,
+        order_number: row.order_number,
+        status: row.status,
+        approval_status: row.approval_status,
+        closed_at: row.closed_at,
+        voided_at: row.voided_at,
+        completion_gate_version: row.completion_gate_version ?? 0,
+        salesperson_name: salespersonName,
+      },
+      items: sortedItems.map((item) => ({
+        id: item.id,
+        display_name: businessOrderItemDisplayName(item),
+        display_sku: businessOrderItemDisplaySku(item),
+        specification: item.specification_snapshot,
+        unit: item.unit_snapshot,
+        quantity: Number(item.quantity),
+      })),
+      shipments,
+      shipment_items: shipmentItems,
+      returns,
+      return_items: returnItems,
+      can_ship: canShip,
+    },
+  }
 }
 
 export async function saveShipmentTrackNote(input: {
