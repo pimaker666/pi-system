@@ -1,9 +1,9 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { Check, ChevronsUpDown, RefreshCw } from 'lucide-react'
+import { Check, ChevronRight, ChevronsUpDown, RefreshCw } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -153,50 +153,73 @@ interface PayrollTotals {
   net: number
 }
 
-/** 月度总览、年度总览与表尾合计共用同一口径：编辑态草稿优先，未编辑行用已保存值。 */
+const EMPTY_PAYROLL_TOTALS: PayrollTotals = {
+  base: 0,
+  commission: 0,
+  bonus: 0,
+  attendanceDeduction: 0,
+  otherDeduction: 0,
+  social: 0,
+  fund: 0,
+  tax: 0,
+  gross: 0,
+  deduction: 0,
+  net: 0,
+}
+
+/** 单行口径：编辑态草稿优先，未编辑行用已保存值。 */
+function summarizePayrollRow(
+  item: PayrollItemWithProfile,
+  drafts: Record<string, RowDraft>,
+): PayrollTotals {
+  const draft = drafts[item.id]
+  const values = draft ? draftPayrollValues(draft) : item
+  const derived = calcPayroll(draft ? draftPayrollValues(draft) : item)
+  return {
+    base: Number(values.base_salary || 0),
+    commission: Number(values.commission || 0),
+    bonus: Number(values.bonus || 0),
+    attendanceDeduction: Number(values.attendance_deduction || 0),
+    otherDeduction: Number(values.other_deduction || 0),
+    social: Number(values.social_insurance || 0),
+    fund: Number(values.housing_fund || 0),
+    tax: Number(values.tax || 0),
+    gross: derived.gross,
+    deduction: derived.totalDeduction,
+    net: derived.net,
+  }
+}
+
+/** 月度总览、年度总览、月度展开明细与表尾合计共用同一口径。 */
 function summarizePayroll(
   rows: PayrollItemWithProfile[],
   drafts: Record<string, RowDraft>,
 ): PayrollTotals {
-  return rows.reduce<PayrollTotals>(
-    (acc, item) => {
-      const draft = drafts[item.id]
-      const derived = draft ? calcPayroll(draftPayrollValues(draft)) : calcPayroll(item)
-      return {
-        base: acc.base + (draft ? Number(draft.base_salary || 0) : Number(item.base_salary)),
-        commission:
-          acc.commission + (draft ? Number(draft.commission || 0) : Number(item.commission)),
-        bonus: acc.bonus + (draft ? Number(draft.bonus || 0) : Number(item.bonus)),
-        attendanceDeduction:
-          acc.attendanceDeduction +
-          (draft ? Number(draft.attendance_deduction || 0) : Number(item.attendance_deduction)),
-        otherDeduction:
-          acc.otherDeduction +
-          (draft ? Number(draft.other_deduction || 0) : Number(item.other_deduction)),
-        social:
-          acc.social + (draft ? Number(draft.social_insurance || 0) : Number(item.social_insurance)),
-        fund:
-          acc.fund + (draft ? Number(draft.housing_fund || 0) : Number(item.housing_fund)),
-        tax: acc.tax + (draft ? Number(draft.tax || 0) : Number(item.tax)),
-        gross: acc.gross + derived.gross,
-        deduction: acc.deduction + derived.totalDeduction,
-        net: acc.net + derived.net,
-      }
-    },
-    {
-      base: 0,
-      commission: 0,
-      bonus: 0,
-      attendanceDeduction: 0,
-      otherDeduction: 0,
-      social: 0,
-      fund: 0,
-      tax: 0,
-      gross: 0,
-      deduction: 0,
-      net: 0,
-    },
-  )
+  return rows.reduce<PayrollTotals>((acc, item) => {
+    const row = summarizePayrollRow(item, drafts)
+    return {
+      base: acc.base + row.base,
+      commission: acc.commission + row.commission,
+      bonus: acc.bonus + row.bonus,
+      attendanceDeduction: acc.attendanceDeduction + row.attendanceDeduction,
+      otherDeduction: acc.otherDeduction + row.otherDeduction,
+      social: acc.social + row.social,
+      fund: acc.fund + row.fund,
+      tax: acc.tax + row.tax,
+      gross: acc.gross + row.gross,
+      deduction: acc.deduction + row.deduction,
+      net: acc.net + row.net,
+    }
+  }, EMPTY_PAYROLL_TOTALS)
+}
+
+const DETAIL_TH =
+  'whitespace-nowrap border-b border-[#dbe3ee] bg-[#e9eff7] px-2 pb-[5px] pt-[7px] text-right text-[11.5px] font-semibold text-[#1e293b]'
+const DETAIL_TD =
+  'whitespace-nowrap border-t border-[#eef2f6] py-2 pl-2 pr-2 text-right text-[13px] tabular-nums'
+
+function detailAmount(value: number) {
+  return value === 0 ? '—' : formatCny(value)
 }
 
 function monthLabel(month: string) {
@@ -254,6 +277,7 @@ export function PayrollManager({
 }) {
   const [currentMonth, setCurrentMonth] = useState(selectedMonth)
   const [annualYear, setAnnualYear] = useState<string | null>(null)
+  const [annualExpanded, setAnnualExpanded] = useState<Record<string, boolean>>({})
   const router = useRouter()
   const [drafts, setDrafts] = useState<Record<string, RowDraft>>({})
   const [deductionTouched, setDeductionTouched] = useState<Record<string, boolean>>({})
@@ -778,7 +802,20 @@ export function PayrollManager({
     .sort((left, right) => right.period_month.localeCompare(left.period_month))
     .map((entry) => {
       const rows = items.filter((item) => item.sheet_id === entry.id)
-      return { sheet: entry, headcount: rows.length, ...summarizePayroll(rows, drafts) }
+      return {
+        sheet: entry,
+        headcount: rows.length,
+        ...summarizePayroll(rows, drafts),
+        details: rows.map((item) => {
+          const draft = drafts[item.id]
+          return {
+            item,
+            name: payrollItemName(item),
+            attendanceDays: Number(draft ? draft.attendance_days || 0 : item.attendance_days),
+            ...summarizePayrollRow(item, drafts),
+          }
+        }),
+      }
     })
   const annualTotals = annualMonths.reduce(
     (acc, month) => ({
@@ -1200,7 +1237,9 @@ export function PayrollManager({
                     月度汇总
                   </h4>
                   <span className="text-xs text-[#64748b]">
-                    {editing ? '编辑中，保存或取消后可点击月份切换' : '点击月份可切换到该月工资表'}
+                    {editing
+                      ? '编辑中仍可展开每月明细；保存或取消后可点击月份切换'
+                      : '点箭头展开每月明细，点月份名称切换到该月工资表'}
                   </span>
                 </div>
                 <div className="overflow-x-auto rounded-[10px] border border-[#e2e8f0]">
@@ -1238,65 +1277,262 @@ export function PayrollManager({
                     <tbody>
                       {annualMonths.map((month) => {
                         const isCurrent = month.sheet.period_month === currentMonth
+                        const expanded = !!annualExpanded[month.sheet.id]
                         return (
-                          <tr key={month.sheet.id} className="group">
-                            <td className="whitespace-nowrap border-t border-[#eef2f6] py-[9px] pl-4 pr-[14px] text-left text-sm group-hover:bg-[#fafbfd]">
-                              <span className="flex flex-wrap items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  disabled={editing}
-                                  title={
-                                    editing
-                                      ? '编辑中，保存或取消后可切换工资表'
-                                      : '切换到该月工资表'
-                                  }
-                                  onClick={() => {
-                                    setAnnualYear(null)
-                                    setCurrentMonth(month.sheet.period_month)
-                                    setAddStaffId('')
-                                    setManualStaffName('')
-                                  }}
-                                  className={`text-left font-semibold tabular-nums ${
-                                    isCurrent ? 'text-[#1d4ed8]' : 'text-[#0f172a]'
-                                  } ${
-                                    editing
-                                      ? 'cursor-default'
-                                      : 'hover:text-[#2563eb] hover:underline hover:underline-offset-[3px]'
+                          <Fragment key={month.sheet.id}>
+                            <tr className="group">
+                              <td className="whitespace-nowrap border-t border-[#eef2f6] py-[9px] pl-3 pr-[14px] text-left text-sm group-hover:bg-[#fafbfd]">
+                                <span className="flex flex-wrap items-center gap-1">
+                                  <button
+                                    type="button"
+                                    aria-expanded={expanded}
+                                    aria-label={expanded ? '收起该月明细' : '展开该月明细'}
+                                    title={expanded ? '收起该月明细' : '展开该月明细'}
+                                    onClick={() =>
+                                      setAnnualExpanded((prev) => ({
+                                        ...prev,
+                                        [month.sheet.id]: !expanded,
+                                      }))
+                                    }
+                                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[#94a3b8] transition-colors hover:bg-[#e9edf3] hover:text-[#0f172a]"
+                                  >
+                                    <ChevronRight
+                                      className={`h-[15px] w-[15px] shrink-0 transition-transform duration-150 ${
+                                        expanded ? 'rotate-90' : ''
+                                      }`}
+                                    />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={editing}
+                                    title={
+                                      editing
+                                        ? '编辑中，保存或取消后可切换工资表'
+                                        : '切换到该月工资表'
+                                    }
+                                    onClick={() => {
+                                      setAnnualYear(null)
+                                      setCurrentMonth(month.sheet.period_month)
+                                      setAddStaffId('')
+                                      setManualStaffName('')
+                                    }}
+                                    className={`text-left font-semibold tabular-nums ${
+                                      isCurrent ? 'text-[#1d4ed8]' : 'text-[#0f172a]'
+                                    } ${
+                                      editing
+                                        ? 'cursor-default'
+                                        : 'hover:text-[#2563eb] hover:underline hover:underline-offset-[3px]'
+                                    }`}
+                                  >
+                                    {monthLabel(month.sheet.period_month)}
+                                  </button>
+                                  {isCurrent && (
+                                    <span className="inline-flex h-[18px] items-center whitespace-nowrap rounded-[5px] border border-[#dbe6fe] bg-[#eff6ff] px-[7px] text-[11px] font-semibold text-[#1d4ed8]">
+                                      当前
+                                    </span>
+                                  )}
+                                </span>
+                              </td>
+                              <td className="whitespace-nowrap border-t border-[#eef2f6] px-[14px] py-[9px] text-right text-sm tabular-nums text-[#334155] group-hover:bg-[#fafbfd]">
+                                {month.headcount} 人
+                              </td>
+                              <td className="whitespace-nowrap border-t border-[#eef2f6] px-[14px] py-[9px] text-right text-sm tabular-nums text-[#334155] group-hover:bg-[#fafbfd]">
+                                {formatCny(month.gross)}
+                              </td>
+                              <td className="whitespace-nowrap border-t border-[#eef2f6] px-[14px] py-[9px] text-right text-sm tabular-nums text-[#334155] group-hover:bg-[#fafbfd]">
+                                {formatCny(month.deduction)}
+                              </td>
+                              <td className="whitespace-nowrap border-l border-l-[#eef2f6] border-t border-t-[#eef2f6] bg-[#fbfcfe] px-[14px] py-[9px] text-right text-sm font-bold tabular-nums text-[#0f172a] group-hover:bg-[#fafbfd]">
+                                {formatCny(month.net)}
+                              </td>
+                              <td className="whitespace-nowrap border-t border-[#eef2f6] px-[14px] py-[9px] text-right group-hover:bg-[#fafbfd]">
+                                <span
+                                  className={`inline-flex h-[19px] items-center whitespace-nowrap rounded-[5px] px-[7px] text-[11px] font-semibold ${
+                                    month.sheet.status === 'published'
+                                      ? 'border border-[#dbe6fe] bg-[#eff6ff] text-[#1d4ed8]'
+                                      : 'bg-[#f1f5f9] text-[#64748b]'
                                   }`}
                                 >
-                                  {monthLabel(month.sheet.period_month)}
-                                </button>
-                                {isCurrent && (
-                                  <span className="inline-flex h-[18px] items-center whitespace-nowrap rounded-[5px] border border-[#dbe6fe] bg-[#eff6ff] px-[7px] text-[11px] font-semibold text-[#1d4ed8]">
-                                    当前
-                                  </span>
-                                )}
-                              </span>
-                            </td>
-                            <td className="whitespace-nowrap border-t border-[#eef2f6] px-[14px] py-[9px] text-right text-sm tabular-nums text-[#334155] group-hover:bg-[#fafbfd]">
-                              {month.headcount} 人
-                            </td>
-                            <td className="whitespace-nowrap border-t border-[#eef2f6] px-[14px] py-[9px] text-right text-sm tabular-nums text-[#334155] group-hover:bg-[#fafbfd]">
-                              {formatCny(month.gross)}
-                            </td>
-                            <td className="whitespace-nowrap border-t border-[#eef2f6] px-[14px] py-[9px] text-right text-sm tabular-nums text-[#334155] group-hover:bg-[#fafbfd]">
-                              {formatCny(month.deduction)}
-                            </td>
-                            <td className="whitespace-nowrap border-l border-l-[#eef2f6] border-t border-t-[#eef2f6] bg-[#fbfcfe] px-[14px] py-[9px] text-right text-sm font-bold tabular-nums text-[#0f172a] group-hover:bg-[#fafbfd]">
-                              {formatCny(month.net)}
-                            </td>
-                            <td className="whitespace-nowrap border-t border-[#eef2f6] px-[14px] py-[9px] text-right group-hover:bg-[#fafbfd]">
-                              <span
-                                className={`inline-flex h-[19px] items-center whitespace-nowrap rounded-[5px] px-[7px] text-[11px] font-semibold ${
-                                  month.sheet.status === 'published'
-                                    ? 'border border-[#dbe6fe] bg-[#eff6ff] text-[#1d4ed8]'
-                                    : 'bg-[#f1f5f9] text-[#64748b]'
-                                }`}
-                              >
-                                {PAYROLL_SHEET_STATUS_LABELS[month.sheet.status]}
-                              </span>
-                            </td>
-                          </tr>
+                                  {PAYROLL_SHEET_STATUS_LABELS[month.sheet.status]}
+                                </span>
+                              </td>
+                            </tr>
+                            {expanded && (
+                              <tr className="bg-[#f8fafc]">
+                                <td
+                                  colSpan={6}
+                                  className="border-t border-[#eef2f6] bg-[#f8fafc] py-2 pl-6 pr-3"
+                                >
+                                  <div className="overflow-x-auto rounded-[10px]">
+                                    <table className="w-full min-w-[1180px] table-fixed border-collapse">
+                                      <colgroup>
+                                        <col />
+                                        <col style={{ width: 64 }} />
+                                        <col style={{ width: 98 }} />
+                                        <col style={{ width: 98 }} />
+                                        <col style={{ width: 72 }} />
+                                        <col style={{ width: 88 }} />
+                                        <col style={{ width: 104 }} />
+                                        <col style={{ width: 88 }} />
+                                        <col style={{ width: 88 }} />
+                                        <col style={{ width: 88 }} />
+                                        <col style={{ width: 88 }} />
+                                        <col style={{ width: 100 }} />
+                                        <col style={{ width: 110 }} />
+                                      </colgroup>
+                                      <thead>
+                                        <tr>
+                                          <th className="whitespace-nowrap rounded-l-[6px] border-b border-[#dbe3ee] bg-[#e9eff7] pb-[5px] pl-2.5 pr-2 pt-[7px] text-left text-[11.5px] font-semibold text-[#1e293b]">
+                                            员工姓名
+                                          </th>
+                                          <th className={DETAIL_TH}>出勤</th>
+                                          <th className={DETAIL_TH}>基本工资</th>
+                                          <th className={DETAIL_TH}>提成</th>
+                                          <th className={DETAIL_TH}>奖金</th>
+                                          <th className={DETAIL_TH}>考勤扣款</th>
+                                          <th className={DETAIL_TH}>应发工资</th>
+                                          <th className={DETAIL_TH}>其他扣款</th>
+                                          <th className={DETAIL_TH}>社保代扣</th>
+                                          <th className={DETAIL_TH}>公积金代扣</th>
+                                          <th className={DETAIL_TH}>个税扣款</th>
+                                          <th className={DETAIL_TH}>应扣工资</th>
+                                          <th className="whitespace-nowrap rounded-r-[6px] border-b border-[#dbe3ee] bg-[#dfe8f3] px-2 pb-[5px] pt-[7px] text-right text-[11.5px] font-semibold text-[#1e293b]">
+                                            实发工资
+                                          </th>
+                                        </tr>
+                                      </thead>
+                                      <tbody>
+                                        {month.details.length === 0 ? (
+                                          <tr>
+                                            <td
+                                              colSpan={13}
+                                              className="px-3 py-4 text-center text-[13px] text-[#64748b]"
+                                            >
+                                              该月暂无员工明细
+                                            </td>
+                                          </tr>
+                                        ) : (
+                                          month.details.map((detail) => (
+                                            <tr key={detail.item.id}>
+                                              <td className="whitespace-nowrap border-t border-[#eef2f6] py-2 pl-2.5 pr-2 text-left text-[13px] font-medium text-[#0f172a]">
+                                                {detail.name}
+                                              </td>
+                                              <td className={cn(DETAIL_TD, 'text-[#334155]')}>
+                                                {formatAmount(detail.attendanceDays)}
+                                              </td>
+                                              <td
+                                                className={cn(
+                                                  DETAIL_TD,
+                                                  detail.base === 0
+                                                    ? 'text-[#94a3b8]'
+                                                    : 'text-[#334155]',
+                                                )}
+                                              >
+                                                {detailAmount(detail.base)}
+                                              </td>
+                                              <td
+                                                className={cn(
+                                                  DETAIL_TD,
+                                                  detail.commission === 0
+                                                    ? 'text-[#94a3b8]'
+                                                    : 'text-[#334155]',
+                                                )}
+                                              >
+                                                {detailAmount(detail.commission)}
+                                              </td>
+                                              <td
+                                                className={cn(
+                                                  DETAIL_TD,
+                                                  detail.bonus === 0
+                                                    ? 'text-[#94a3b8]'
+                                                    : 'text-[#334155]',
+                                                )}
+                                              >
+                                                {detailAmount(detail.bonus)}
+                                              </td>
+                                              <td
+                                                className={cn(
+                                                  DETAIL_TD,
+                                                  detail.attendanceDeduction > 0
+                                                    ? 'text-[#b45309]'
+                                                    : 'text-[#94a3b8]',
+                                                )}
+                                              >
+                                                {detail.attendanceDeduction > 0
+                                                  ? `-${formatCny(detail.attendanceDeduction)}`
+                                                  : '—'}
+                                              </td>
+                                              <td className={cn(DETAIL_TD, 'text-[#334155]')}>
+                                                {formatCny(detail.gross)}
+                                              </td>
+                                              <td
+                                                className={cn(
+                                                  DETAIL_TD,
+                                                  detail.otherDeduction === 0
+                                                    ? 'text-[#94a3b8]'
+                                                    : 'text-[#334155]',
+                                                )}
+                                              >
+                                                {detailAmount(detail.otherDeduction)}
+                                              </td>
+                                              <td
+                                                className={cn(
+                                                  DETAIL_TD,
+                                                  detail.social === 0
+                                                    ? 'text-[#94a3b8]'
+                                                    : 'text-[#334155]',
+                                                )}
+                                              >
+                                                {detailAmount(detail.social)}
+                                              </td>
+                                              <td
+                                                className={cn(
+                                                  DETAIL_TD,
+                                                  detail.fund === 0
+                                                    ? 'text-[#94a3b8]'
+                                                    : 'text-[#334155]',
+                                                )}
+                                              >
+                                                {detailAmount(detail.fund)}
+                                              </td>
+                                              <td
+                                                className={cn(
+                                                  DETAIL_TD,
+                                                  detail.tax === 0
+                                                    ? 'text-[#94a3b8]'
+                                                    : 'text-[#334155]',
+                                                )}
+                                              >
+                                                {detailAmount(detail.tax)}
+                                              </td>
+                                              <td
+                                                className={cn(
+                                                  DETAIL_TD,
+                                                  detail.deduction === 0
+                                                    ? 'text-[#94a3b8]'
+                                                    : 'text-[#334155]',
+                                                )}
+                                              >
+                                                {detailAmount(detail.deduction)}
+                                              </td>
+                                              <td
+                                                className={cn(
+                                                  DETAIL_TD,
+                                                  'font-bold text-[#0f172a]',
+                                                )}
+                                              >
+                                                {formatCny(detail.net)}
+                                              </td>
+                                            </tr>
+                                          ))
+                                        )}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
                         )
                       })}
                       <tr className="group">
