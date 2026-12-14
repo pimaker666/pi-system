@@ -15,8 +15,16 @@ import {
   matchesClearancePeriodRange,
   type BusinessOrderCommissionFilters,
 } from '@/lib/business-order-commission'
-import { fetchEligibleCommissionRows } from '@/lib/business-order-commissions-server'
-import { collectBusinessOrderShippingDates } from '@/lib/business-daily-orders'
+import {
+  COMMISSION_ORDER_SELECT,
+  buildCommissionRowsForOrders,
+  fetchEligibleCommissionRows,
+} from '@/lib/business-order-commissions-server'
+import {
+  collectBusinessOrderShippingDates,
+  type BusinessDailyLedgerOrder,
+} from '@/lib/business-daily-orders'
+import { fetchCurrentCustomerCountries } from '@/lib/business-daily-orders-server'
 import { matchCommissionRule, type CommissionRuleContext } from '@/lib/commission-rules'
 import { fetchCommissionOrderContext, fetchCommissionRules } from '@/lib/commission-rules-server'
 import {
@@ -266,41 +274,10 @@ function toRuleInput(row: {
   }
 }
 
-export interface OperatorCommissionResult {
-  rows: OperatorCommissionRow[]
-  totalCount: number
-  summary?: OperatorCommissionSummaryTotal[]
-}
-
-/**
- * 运营提成一行 = 订单 × 运营人。
- * 产品实收沿用业务提成的产品行口径（已收齐且已发货的产品行合计）；
- * 归属先看订单级指定（指定即替代），否则用订单所属店铺的运营规则。
- */
-export async function fetchOperatorCommission(
+async function buildOperatorCommissionRows(
   supabase: SupabaseClient,
-  filters: BusinessOrderCommissionFilters,
-  options: {
-    operatorId?: string | null
-    scope?: 'pending' | 'settled'
-    /** 仅返回待本人确认的记录（运营「我的提成」待确认区）。 */
-    pendingOnly?: boolean
-    includeSummary?: boolean
-    /** 导出用：不分页，返回筛选范围内全部订单×运营行。 */
-    all?: boolean
-  } = {},
-): Promise<OperatorCommissionResult> {
-  const scope = options.scope ?? 'pending'
-  // 已结清页只认结清日期，避免旧链接残留的发货日期造成看不见的筛选。
-  const effectiveFilters =
-    scope === 'settled'
-      ? { ...filters, shippingDateFrom: undefined, shippingDateTo: undefined }
-      : filters
-  const commissionRows = await fetchEligibleCommissionRows(supabase, effectiveFilters)
-  if (commissionRows.length === 0) {
-    return { rows: [], totalCount: 0, summary: options.includeSummary ? [] : undefined }
-  }
-
+  commissionRows: BusinessOrderCommissionRow[],
+): Promise<OperatorCommissionRow[]> {
   const orderIds = [...new Set(commissionRows.map((row) => row.order_id))]
   const [orderMeta, settlementRates, operatorRules, orderContext] = await Promise.all([
     fetchOrderMeta(supabase, orderIds),
@@ -526,6 +503,46 @@ export async function fetchOperatorCommission(
     }
   }
 
+  return built
+}
+
+export interface OperatorCommissionResult {
+  rows: OperatorCommissionRow[]
+  totalCount: number
+  summary?: OperatorCommissionSummaryTotal[]
+}
+
+/**
+ * 运营提成一行 = 订单 × 运营人。
+ * 产品实收沿用业务提成的产品行口径（已收齐且已发货的产品行合计）；
+ * 归属先看订单级指定（指定即替代），否则用订单所属店铺的运营规则。
+ */
+export async function fetchOperatorCommission(
+  supabase: SupabaseClient,
+  filters: BusinessOrderCommissionFilters,
+  options: {
+    operatorId?: string | null
+    scope?: 'pending' | 'settled'
+    /** 仅返回待本人确认的记录（运营「我的提成」待确认区）。 */
+    pendingOnly?: boolean
+    includeSummary?: boolean
+    /** 导出用：不分页，返回筛选范围内全部订单×运营行。 */
+    all?: boolean
+  } = {},
+): Promise<OperatorCommissionResult> {
+  const scope = options.scope ?? 'pending'
+  // 已结清页只认结清日期，避免旧链接残留的发货日期造成看不见的筛选。
+  const effectiveFilters =
+    scope === 'settled'
+      ? { ...filters, shippingDateFrom: undefined, shippingDateTo: undefined }
+      : filters
+  const commissionRows = await fetchEligibleCommissionRows(supabase, effectiveFilters)
+  if (commissionRows.length === 0) {
+    return { rows: [], totalCount: 0, summary: options.includeSummary ? [] : undefined }
+  }
+
+  const built = await buildOperatorCommissionRows(supabase, commissionRows)
+
   const scoped = built.filter((row) => {
     if (scope === 'settled') {
       if (row.clearance_status !== 'confirmed') return false
@@ -617,6 +634,7 @@ export async function fetchOperatorCommissionClearanceDetails(
     operator_id: string
     period: string
     status: OperatorCommissionClearanceDetail['status']
+    settlement_exchange_rate_to_cny: number | string | null
     submitted_at: string
     confirmed_at: string | null
     rejected_reason: string | null
@@ -635,7 +653,7 @@ export async function fetchOperatorCommissionClearanceDetails(
     const { data, error } = await supabase
       .from('finance_business_order_operator_commission_clearances')
       .select(
-        'business_order_id, operator_id, period, status, submitted_at, confirmed_at, rejected_reason, operator:profiles!operator_id(chinese_name, full_name, email), submitter:profiles!submitted_by(chinese_name, full_name, email), confirmer:profiles!confirmed_by(chinese_name, full_name, email)',
+        'business_order_id, operator_id, period, status, settlement_exchange_rate_to_cny, submitted_at, confirmed_at, rejected_reason, operator:profiles!operator_id(chinese_name, full_name, email), submitter:profiles!submitted_by(chinese_name, full_name, email), confirmer:profiles!confirmed_by(chinese_name, full_name, email)',
       )
       .order('submitted_at', { ascending: false })
       // 同一批提交的 submitted_at 相同，补主键排序保证翻页稳定不重不漏。
@@ -651,40 +669,70 @@ export async function fetchOperatorCommissionClearanceDetails(
   }
   if (clearances.length === 0) return []
 
-  const orderMeta = new Map<
-    string,
-    { order_number: string; external_order_number: string | null; shop_name: string | null }
-  >()
-  for (const chunk of chunkIds([...new Set(clearances.map((row) => row.business_order_id))])) {
+  const orderIds = [...new Set(clearances.map((row) => row.business_order_id))]
+  const orderMap = new Map<string, BusinessDailyLedgerOrder>()
+  for (const chunk of chunkIds(orderIds)) {
     const { data: orders, error: orderError } = await supabase
       .from('business_orders')
-      .select('id, order_number, external_order_number, shop_name_snapshot')
+      .select(COMMISSION_ORDER_SELECT)
       .in('id', chunk)
     if (orderError) throw new Error(`运营提成结清订单读取失败：${orderError.message}`)
-    for (const order of (orders ?? []) as Array<{
-      id: string
-      order_number: string
-      external_order_number: string | null
-      shop_name_snapshot: string | null
-    }>) {
-      orderMeta.set(order.id, {
-        order_number: order.order_number,
-        external_order_number: order.external_order_number,
-        shop_name: order.shop_name_snapshot,
-      })
+    for (const order of (orders ?? []) as unknown as BusinessDailyLedgerOrder[]) {
+      orderMap.set(order.id, order)
     }
   }
 
+  // 运营提成明细：按订单当前口径重算产品实收与运营提成，金额按结清行锁定汇率折算人民币。
+  const [countries, operatorRows] = await Promise.all([
+    fetchCurrentCustomerCountries(supabase, orderIds),
+    buildCommissionRowsForOrders(supabase, [...orderMap.values()]).then((rows) =>
+      buildOperatorCommissionRows(supabase, rows),
+    ),
+  ])
+  const operatorRowMap = new Map<string, OperatorCommissionRow>()
+  for (const row of operatorRows) {
+    operatorRowMap.set(`${row.order_id}\u0000${row.operator_id}`, row)
+  }
+
   return clearances.map((row) => {
-    const meta = orderMeta.get(row.business_order_id)
+    const order = orderMap.get(row.business_order_id)
+    const operatorRow = operatorRowMap.get(
+      `${row.business_order_id}\u0000${row.operator_id}`,
+    )
+    const lockedRate =
+      row.settlement_exchange_rate_to_cny == null
+        ? null
+        : Number(row.settlement_exchange_rate_to_cny)
+    const currency = order?.currency ?? operatorRow?.currency ?? 'CNY'
+    const rawRate =
+      currency === 'USD'
+        ? lockedRate ?? operatorRow?.settlement_exchange_rate_to_cny ?? null
+        : 1
+    const rate = rawRate != null && rawRate > 0 ? rawRate : null
+    const toCny = (value: number | null | undefined) => {
+      if (value == null || !Number.isFinite(value) || rate == null) return null
+      return value * rate
+    }
     return {
       business_order_id: row.business_order_id,
       operator_id: row.operator_id,
-      order_number: meta?.order_number ?? row.business_order_id,
-      external_order_number: meta?.external_order_number ?? null,
-      shop_name: meta?.shop_name ?? null,
+      order_number: order?.order_number ?? row.business_order_id,
+      external_order_number: order?.external_order_number ?? null,
+      country:
+        countries.get(row.business_order_id) ??
+        order?.customer_snapshot?.country ??
+        null,
+      shop_name: order?.shop_name_snapshot ?? null,
+      salesperson_name: order
+        ? displayProfileName(
+            order.salesperson,
+            order.salesperson_display_name_snapshot ?? order.salesperson_name_snapshot,
+          )
+        : '—',
       operator_name: displayProfileName(row.operator),
       period: row.period.slice(0, 7),
+      product_received_amount_cny: toCny(operatorRow?.product_received_amount),
+      commission_amount_cny: toCny(operatorRow?.commission_amount),
       status: row.status,
       submitted_by_name: row.submitter ? displayProfileName(row.submitter) : null,
       submitted_at: row.submitted_at,

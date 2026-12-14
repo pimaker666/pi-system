@@ -914,10 +914,17 @@ export interface OperatorCommissionClearanceDetail {
   operator_id: string
   order_number: string
   external_order_number: string | null
+  /** 客户当前国家；未关联客户时回退订单下单快照。 */
+  country: string | null
   shop_name: string | null
+  salesperson_name: string
   operator_name: string
   /** 结清归属年月（YYYY-MM）。 */
   period: string
+  /** 产品实收金额（按结清汇率折算人民币；缺少汇率时为 null）。 */
+  product_received_amount_cny: number | null
+  /** 运营提成（按结清汇率折算人民币；缺少汇率时为 null）。 */
+  commission_amount_cny: number | null
   status: CommissionClearanceStatus
   submitted_by_name: string | null
   submitted_at: string

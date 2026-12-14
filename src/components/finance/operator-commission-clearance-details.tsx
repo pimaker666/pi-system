@@ -7,6 +7,8 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { CountryFlag } from '@/components/shared/country-flag'
+import { formatCommissionAmount } from '@/lib/business-order-commission'
 import {
   Dialog,
   DialogContent,
@@ -244,7 +246,7 @@ export function OperatorCommissionClearanceDetails({
             </Button>
           </div>
 
-          <Table className="min-w-[1080px]">
+          <Table className="min-w-[1190px]">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-12">
@@ -259,8 +261,12 @@ export function OperatorCommissionClearanceDetails({
                 </TableHead>
                 <TableHead>运营</TableHead>
                 <TableHead>订单号</TableHead>
+                <TableHead>国家</TableHead>
                 <TableHead>店铺</TableHead>
+                <TableHead>业务员</TableHead>
                 <TableHead>结清月份</TableHead>
+                <TableHead className="text-right">产品实收金额</TableHead>
+                <TableHead className="text-right">运营提成</TableHead>
                 <TableHead>推送人 / 时间</TableHead>
                 <TableHead>状态</TableHead>
                 <TableHead>确认 / 驳回结果</TableHead>
@@ -293,8 +299,21 @@ export function OperatorCommissionClearanceDetails({
                         <div className="text-xs font-normal text-muted-foreground">{row.order_number}</div>
                       )}
                     </TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-1.5 whitespace-nowrap">
+                        <CountryFlag country={row.country} />
+                        <span>{row.country || '—'}</span>
+                      </div>
+                    </TableCell>
                     <TableCell className="max-w-40 truncate">{row.shop_name || '—'}</TableCell>
+                    <TableCell className="whitespace-nowrap">{row.salesperson_name || '—'}</TableCell>
                     <TableCell className="tabular-nums">{row.period}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatCommissionAmount(row.product_received_amount_cny)}
+                    </TableCell>
+                    <TableCell className="text-right font-medium tabular-nums">
+                      {formatCommissionAmount(row.commission_amount_cny)}
+                    </TableCell>
                     <TableCell>
                       <div>{row.submitted_by_name ?? '—'}</div>
                       <div className="text-xs text-muted-foreground">{formatTimestamp(row.submitted_at)}</div>
@@ -342,7 +361,7 @@ export function OperatorCommissionClearanceDetails({
               })}
               {visibleRows.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={9} className="h-24 text-center text-muted-foreground">暂无对应结清记录</TableCell>
+                  <TableCell colSpan={13} className="h-24 text-center text-muted-foreground">暂无对应结清记录</TableCell>
                 </TableRow>
               )}
             </TableBody>
