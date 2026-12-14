@@ -60,6 +60,10 @@ function percent(value: number) {
   return `${(value * 100).toFixed(2)}%`
 }
 
+function monthLabel(value: string) {
+  return `${value.slice(0, 4)}年${Number(value.slice(5))}月`
+}
+
 function formatDateTime(value: string | null) {
   if (!value) return '—'
   return new Date(value).toLocaleString('zh-CN', {
@@ -100,6 +104,7 @@ interface ProfitExpensesProps {
 }
 
 interface FormState {
+  period: string
   category: ProfitExpenseCategory
   title: string
   amount: string
@@ -111,8 +116,9 @@ interface FormState {
   manualAmounts: Record<string, string>
 }
 
-function emptyForm(category = 'other_freight'): FormState {
+function emptyForm(period: string, category = 'other_freight'): FormState {
   return {
+    period,
     category,
     title: '',
     amount: '',
@@ -139,7 +145,7 @@ export function ProfitExpenses({
     overview.categories.find((category) => category.code === 'other_freight')?.code ??
     overview.categories.find((category) => category.is_active)?.code ??
     'other_freight'
-  const [form, setForm] = useState<FormState>(() => emptyForm(defaultCategory))
+  const [form, setForm] = useState<FormState>(() => emptyForm(period, defaultCategory))
   const [pending, startTransition] = useTransition()
   const [categoryOpen, setCategoryOpen] = useState(false)
   const [newCategoryName, setNewCategoryName] = useState('')
@@ -154,17 +160,23 @@ export function ProfitExpenses({
         .map((stat) => ({ id: stat.shop_id, name: stat.shop_name, is_active: true })),
     [stats],
   )
+  const periodChanged = form.period !== period
   const selectionShops =
-    form.scope === 'shared' && form.basis !== 'manual'
+    form.scope === 'shared' && form.basis !== 'manual' && !periodChanged
       ? statsShops
       : overview.shops.map((shop) => ({ id: shop.id, name: shop.name, is_active: shop.is_active }))
+  const monthOptions = useMemo(() => {
+    const options = [...periodOptions]
+    if (!options.includes(form.period)) options.push(form.period)
+    return [...new Set(options)].sort()
+  }, [form.period, periodOptions])
   const excludedShopNames = useMemo(() => {
-    if (form.scope !== 'shared' || form.basis === 'manual') return []
+    if (periodChanged || form.scope !== 'shared' || form.basis === 'manual') return []
     const statsShopIds = new Set(statsShops.map((shop) => shop.id))
     return overview.shops
       .filter((shop) => shop.is_active && !statsShopIds.has(shop.id))
       .map((shop) => shop.name)
-  }, [form.basis, form.scope, overview.shops, statsShops])
+  }, [form.basis, form.scope, overview.shops, periodChanged, statsShops])
 
   const categoryOptions = useMemo(() => {
     const options = overview.categories.filter((category) => category.is_active)
@@ -188,13 +200,15 @@ export function ProfitExpenses({
   }, [form.amount])
 
   const autoAllocations = useMemo(() => {
-    if (form.scope !== 'shared' || form.basis === 'manual' || amountNumber <= 0) return []
+    if (periodChanged || form.scope !== 'shared' || form.basis === 'manual' || amountNumber <= 0) {
+      return []
+    }
     const weights = weightsForBasis(stats, form.basis, form.selectedShopIds)
     return allocateByWeights(amountNumber, weights).map((allocation) => ({
       ...allocation,
       shop_id: allocation.shop_id === '__unassigned__' ? null : allocation.shop_id,
     }))
-  }, [amountNumber, form.basis, form.scope, form.selectedShopIds, stats])
+  }, [amountNumber, form.basis, form.scope, form.selectedShopIds, periodChanged, stats])
 
   const manualAllocations = useMemo<ProfitExpenseAllocation[]>(() => {
     if (form.scope !== 'shared' || form.basis !== 'manual') return []
@@ -218,7 +232,7 @@ export function ProfitExpenses({
 
   function reset() {
     setEditing(null)
-    setForm(emptyForm(defaultCategory))
+    setForm(emptyForm(period, defaultCategory))
   }
 
   function openCreate() {
@@ -229,6 +243,7 @@ export function ProfitExpenses({
   function openEdit(entry: ProfitExpenseEntry) {
     setEditing(entry)
     setForm({
+      period: entry.period,
       category: entry.category,
       title: entry.title,
       amount: String(entry.amount_cny),
@@ -324,6 +339,17 @@ export function ProfitExpenses({
       }
       return manualAllocations
     }
+    if (periodChanged) {
+      // 目标月份的分摊权重由服务端按该月订单数据重算，这里只占位保证金额校验通过。
+      return [
+        {
+          shop_id: null,
+          shop_name: `${monthLabel(form.period)}数据分摊`,
+          ratio: 1,
+          amount_cny: amountNumber,
+        },
+      ]
+    }
     if (autoAllocations.length === 0) {
       toast.error('当前没有可用的分摊权重，请改用手工指定')
       return null
@@ -357,10 +383,11 @@ export function ProfitExpenses({
       return
     }
 
+    const targetPeriod = form.period
     startTransition(async () => {
       const result = await saveProfitExpense({
         entryId: editing?.id ?? null,
-        period,
+        period: targetPeriod,
         category: form.category,
         title,
         amountCny: amountNumber,
@@ -375,10 +402,23 @@ export function ProfitExpenses({
         toast.error(result.error)
         return
       }
-      toast.success(editing ? '费用已更新' : '费用已添加')
+      const moved = targetPeriod !== period
+      toast.success(
+        moved
+          ? `费用已移动到 ${monthLabel(targetPeriod)}`
+          : editing
+            ? '费用已更新'
+            : '费用已添加',
+      )
       setOpen(false)
       reset()
-      router.refresh()
+      if (moved) {
+        const params = new URLSearchParams(rangeQuery)
+        params.set('expensePeriod', targetPeriod)
+        router.push(`/finance/profit?${params.toString()}`)
+      } else {
+        router.refresh()
+      }
     })
   }
 
@@ -713,13 +753,32 @@ export function ProfitExpenses({
           <DialogHeader>
             <DialogTitle>{editing ? '编辑费用' : '新增费用'}</DialogTitle>
             <DialogDescription>
-              费用按归属方式计入店铺摊后净利或公司总支出，不会改写订单明细中的利润。归属月份：{period}。
+              费用按归属方式计入店铺摊后净利或公司总支出，不会改写订单明细中的利润。
+              归属月份可调整；改月后自动分摊会按新月份的订单数据重算。
               人工工资请填写未包含在订单提成中的部分，避免重复扣减。
             </DialogDescription>
           </DialogHeader>
 
           <div className="grid gap-4">
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="expense-period">归属月份</Label>
+                <Select
+                  value={form.period}
+                  onValueChange={(value) => setForm((current) => ({ ...current, period: value }))}
+                >
+                  <SelectTrigger id="expense-period">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {monthOptions.map((option) => (
+                      <SelectItem key={option} value={option}>
+                        {monthLabel(option)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
               <div className="space-y-1.5">
                 <Label htmlFor="expense-category">费用科目</Label>
                 <Select
@@ -853,7 +912,7 @@ export function ProfitExpenses({
                       </div>
                     ) : (
                       <span className="text-xs text-muted-foreground">
-                        不勾选时按全部有数据店铺分摊
+                        {periodChanged ? '不勾选时按目标月份有数据店铺分摊' : '不勾选时按全部有数据店铺分摊'}
                       </span>
                     )}
                   </div>
@@ -913,16 +972,25 @@ export function ProfitExpenses({
                     <span>合计 {money(amountNumber)}</span>
                   </div>
                   <div className="space-y-0.5 text-sm">
-                    {(form.basis === 'manual' ? manualAllocations : autoAllocations).map((allocation, index) => (
-                      <div key={allocation.shop_id ?? `unallocated-${index}`} className="flex justify-between gap-3">
-                        <span className="truncate">{allocation.shop_name}</span>
-                        <span className="whitespace-nowrap tabular-nums">
-                          {money(allocation.amount_cny)} · {percent(allocation.ratio)}
-                        </span>
+                    {periodChanged && form.basis !== 'manual' ? (
+                      <div className="text-xs leading-relaxed text-muted-foreground">
+                        已改为 {monthLabel(form.period)}，保存时将按该月订单数据重新计算各店分摊；
+                        如该月没有订单数据，请改用手工指定。
                       </div>
-                    ))}
-                    {(form.basis === 'manual' ? manualAllocations : autoAllocations).length === 0 && (
-                      <div className="text-xs text-muted-foreground">填写金额后显示分摊结果</div>
+                    ) : (
+                      <>
+                        {(form.basis === 'manual' ? manualAllocations : autoAllocations).map((allocation, index) => (
+                          <div key={allocation.shop_id ?? `unallocated-${index}`} className="flex justify-between gap-3">
+                            <span className="truncate">{allocation.shop_name}</span>
+                            <span className="whitespace-nowrap tabular-nums">
+                              {money(allocation.amount_cny)} · {percent(allocation.ratio)}
+                            </span>
+                          </div>
+                        ))}
+                        {(form.basis === 'manual' ? manualAllocations : autoAllocations).length === 0 && (
+                          <div className="text-xs text-muted-foreground">填写金额后显示分摊结果</div>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>

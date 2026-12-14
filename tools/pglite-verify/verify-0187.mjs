@@ -53,9 +53,19 @@ console.log(`APPLY PASS ${files.length} migrations`)
 
 const migration = '0187_profit_freight_clearance_snapshot.sql'
 if (!files.includes(migration)) throw new Error(`FAIL missing ${migration}`)
-if (files.at(-1) !== migration) throw new Error(`FAIL ${migration} is not the latest migration`)
-await apply(migration)
-console.log('PASS 0187 is idempotent')
+if (!files.includes('0186_business_order_freight_clearance.sql')) {
+  throw new Error('FAIL missing 0186_business_order_freight_clearance.sql')
+}
+if (files.indexOf('0186_business_order_freight_clearance.sql') > files.indexOf(migration)) {
+  throw new Error('FAIL 0186 must run before 0187')
+}
+// 0187 已不是最新迁移时不再单独重放，避免把后续迁移重定义的函数回退。
+if (files.at(-1) === migration) {
+  await apply(migration)
+  console.log('PASS 0187 is idempotent')
+} else {
+  console.log('PASS 0187 applied in order (later migrations own final definitions)')
+}
 
 async function scalar(sql) {
   const result = await db.query(sql)
