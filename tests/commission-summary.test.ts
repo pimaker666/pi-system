@@ -49,6 +49,7 @@ function row(overrides: Partial<BusinessOrderCommissionRow> = {}): BusinessOrder
     salesperson_commission_amount: 100,
     freight_received_amount: 0,
     freight_cost: 0,
+    freight_cost_source: 'manual',
     freight_profit: 0,
     freight_commission_rate: 0,
     freight_commission_amount: 0,

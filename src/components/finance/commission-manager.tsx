@@ -479,7 +479,10 @@ function FreightEditor({
           {freightReceived == null ? '请填写汇率' : formatCommissionAmount(freightReceived)}
         </TableCell>
         <TableCell rowSpan={rowSpan} className={`${mergedCellClassName} w-20 min-w-20 tabular-nums`}>
-          {formatCommissionAmount(row.freight_cost)}
+          <div>{formatCommissionAmount(row.freight_cost)}</div>
+          {row.freight_cost_source === 'shipment' && (
+            <div className="text-[10px] font-normal text-muted-foreground">物流单合计</div>
+          )}
         </TableCell>
         <TableCell rowSpan={rowSpan} className={`${mergedCellClassName} tabular-nums`}>
           {profit == null ? '请填写汇率' : formatCommissionAmount(profit)}
@@ -2086,7 +2089,8 @@ export function CommissionManager({
                           readOnly ||
                           isSalespersonView ||
                           !row.commission_calculable ||
-                          groupClearanceLocked
+                          groupClearanceLocked ||
+                          row.freight_cost_source === 'shipment'
                         }
                         exchangeRate={currentExchangeRate}
                         defaultFreightCommissionRate={defaultFreightCommissionRate}

@@ -326,6 +326,9 @@ export async function saveBusinessOrderCommission(input: {
   settlement_exchange_rate_to_cny: number | null
 }): Promise<ActionResult> {
   const profile = await requireApproved()
+  if (profile.role !== 'finance' && profile.role !== 'admin') {
+    return { ok: false, error: '只有财务和管理员可以修改运费成本' }
+  }
   const parsed = businessOrderCommissionSchema.safeParse(input)
   if (!parsed.success) {
     return { ok: false, fieldErrors: parsed.error.flatten().fieldErrors }
@@ -340,6 +343,19 @@ export async function saveBusinessOrderCommission(input: {
   if (orderError) return { ok: false, error: orderError.message }
   if (!order || order.voided_at || !order.customer_id) {
     return { ok: false, error: '请先为订单关联客户，再设置运费提成' }
+  }
+
+  // 物流成本一旦由运单合计接管，提成页只读；避免人工值被下一次物流同步覆盖。
+  const { data: existingFreight } = await supabase
+    .from('finance_business_order_commissions')
+    .select('freight_cost_source')
+    .eq('business_order_id', parsed.data.business_order_id)
+    .maybeSingle()
+  if (existingFreight?.freight_cost_source === 'shipment') {
+    return {
+      ok: false,
+      error: '该订单运费成本由关联物流单合计，请到物流看板修改',
+    }
   }
 
   const lock = await findLockedOrderIds(supabase, [parsed.data.business_order_id])

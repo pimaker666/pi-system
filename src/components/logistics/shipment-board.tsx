@@ -73,9 +73,11 @@ import {
   deleteShipmentTrack,
   refreshShipmentTracks,
   saveShipmentTrackNote,
+  setShipmentTrackFreightCost,
   setShipmentTrackOrder,
   setShipmentTrackOwner,
 } from '@/lib/actions/logistics'
+import { formatCommissionAmount } from '@/lib/business-order-commission'
 import { formatCountryName } from '@/lib/country-flags'
 import { detectCarrier } from '@/lib/logistics/status'
 import { decodeTrackingNumbersFromImage } from '@/lib/logistics/decode'
@@ -227,12 +229,14 @@ export function ShipmentBoard({
   orders,
   owners,
   canAssignOwner,
+  canEditFreight,
   scopeLabel,
 }: {
   tracks: ShipmentTrackView[]
   orders: ShipmentOrderOption[]
   owners: ShipmentOwnerOption[]
   canAssignOwner: boolean
+  canEditFreight: boolean
   scopeLabel: string
 }) {
   const router = useRouter()
@@ -241,6 +245,7 @@ export function ShipmentBoard({
   const [query, setQuery] = useState('')
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [linkTrack, setLinkTrack] = useState<ShipmentTrackView | null>(null)
+  const [freightTracks, setFreightTracks] = useState<ShipmentTrackView[] | null>(null)
   const [addOpen, setAddOpen] = useState(false)
   const [addText, setAddText] = useState('')
   const [addNote, setAddNote] = useState('')
@@ -307,6 +312,33 @@ export function ShipmentBoard({
       return true
     })
   }, [tracks, tab, query])
+
+  // 同一订单的多票合并为一个展示组：客户/订单与运费成本只渲染一次，行数仍按票保留。
+  const trackGroups = useMemo(() => {
+    const groups: {
+      key: string
+      tracks: ShipmentTrackView[]
+      freightTotal: number
+    }[] = []
+    const indexByKey = new Map<string, number>()
+    for (const track of visible) {
+      const key = track.order_id ? `order:${track.order_id}` : `track:${track.id}`
+      const existingIndex = indexByKey.get(key)
+      if (existingIndex === undefined) {
+        indexByKey.set(key, groups.length)
+        groups.push({
+          key,
+          tracks: [track],
+          freightTotal: Number(track.freight_cost ?? 0),
+        })
+      } else {
+        const group = groups[existingIndex]
+        group.tracks.push(track)
+        group.freightTotal += Number(track.freight_cost ?? 0)
+      }
+    }
+    return groups
+  }, [visible])
 
   async function handleAdd() {
     const emptyIndex = labelDrafts.findIndex(
@@ -629,147 +661,221 @@ export function ShipmentBoard({
                   <TableHead>客户 / 订单</TableHead>
                   <TableHead className="w-[10%]">归属业务</TableHead>
                   <TableHead className="w-[10%]">目的地</TableHead>
+                  <TableHead className="w-[11%]">运费成本</TableHead>
                   <TableHead className="w-[10%]">最新状态</TableHead>
                   <TableHead>最近动态</TableHead>
                   <TableHead className="w-10" />
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {visible.map((track) => {
-                  const expanded = expandedId === track.id
-                  const carrier = track.carrier ?? detectCarrier(track.tracking_number)
+                {trackGroups.map((group) => {
+                  const lead = group.tracks.find((track) => track.customer_name) ?? group.tracks[0]
+                  const leadOrder = lead.order_id
+                    ? orders.find((order) => order.id === lead.order_id) ?? null
+                    : null
+                  const expandedTrack =
+                    group.tracks.find((track) => track.id === expandedId) ?? null
                   return (
-                    <Fragment key={track.id}>
-                      <TableRow
-                        className="cursor-pointer"
-                        onClick={() => setExpandedId(expanded ? null : track.id)}
-                      >
-                        <TableCell>
-                          <div className="flex items-center gap-2">
-                            <span className="font-medium">{track.tracking_number}</span>
-                            <Badge variant="outline">{carrier}</Badge>
-                          </div>
-                          {track.local_note ? (
-                            <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
-                              备注：{track.local_note}
-                            </p>
-                          ) : null}
-                        </TableCell>
-                        <TableCell>
-                          {track.customer_name ? (
-                            <div className="flex items-center gap-2">
-                              <span
-                                className="h-2 w-2 rounded-full"
-                                style={{ backgroundColor: track.customer_tag_color ?? '#94a3b8' }}
-                              />
-                              {track.customer_id ? (
-                                <Link
-                                  href={`/customers/${track.customer_id}`}
-                                  className="hover:underline"
-                                  onClick={(event) => event.stopPropagation()}
-                                >
-                                  {track.customer_name}
-                                </Link>
+                    <Fragment key={group.key}>
+                      {group.tracks.map((track, index) => {
+                        const expanded = expandedId === track.id
+                        const carrier = track.carrier ?? detectCarrier(track.tracking_number)
+                        const firstInGroup = index === 0
+                        return (
+                          <TableRow
+                            key={track.id}
+                            className="cursor-pointer"
+                            onClick={() => setExpandedId(expanded ? null : track.id)}
+                          >
+                            <TableCell>
+                              <div className="flex items-center gap-2">
+                                <span className="font-medium">{track.tracking_number}</span>
+                                <Badge variant="outline">{carrier}</Badge>
+                              </div>
+                              {track.local_note ? (
+                                <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+                                  备注：{track.local_note}
+                                </p>
+                              ) : null}
+                            </TableCell>
+                            {firstInGroup ? (
+                              <TableCell
+                                rowSpan={group.tracks.length}
+                                className="align-top"
+                                title={
+                                  group.tracks.length > 1
+                                    ? `同一订单共 ${group.tracks.length} 票`
+                                    : undefined
+                                }
+                              >
+                                {lead.customer_name ? (
+                                  <div className="flex items-center gap-2">
+                                    <span
+                                      className="h-2 w-2 rounded-full"
+                                      style={{
+                                        backgroundColor: lead.customer_tag_color ?? '#94a3b8',
+                                      }}
+                                    />
+                                    {lead.customer_id ? (
+                                      <Link
+                                        href={`/customers/${lead.customer_id}`}
+                                        className="hover:underline"
+                                        onClick={(event) => event.stopPropagation()}
+                                      >
+                                        {lead.customer_name}
+                                      </Link>
+                                    ) : (
+                                      <span>{lead.customer_name}</span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-muted-foreground">未关联</span>
+                                )}
+                                {lead.order_id ? (
+                                  <Link
+                                    href={`/finance/daily-orders/${lead.order_id}`}
+                                    className="mt-1 block text-xs text-muted-foreground hover:underline"
+                                    title="查看订单"
+                                    onClick={(event) => event.stopPropagation()}
+                                  >
+                                    {leadOrder?.order_number ?? '查看订单'}
+                                  </Link>
+                                ) : null}
+                                {group.tracks.length > 1 ? (
+                                  <div className="mt-1 text-xs text-muted-foreground">
+                                    共 {group.tracks.length} 票
+                                  </div>
+                                ) : null}
+                              </TableCell>
+                            ) : null}
+                            <TableCell>
+                              <div className="flex items-center gap-1.5">
+                                {ownerName(track) ? (
+                                  <span
+                                    className="text-sm"
+                                    title={track.owner?.email ?? track.creator?.email ?? undefined}
+                                  >
+                                    {ownerName(track)}
+                                  </span>
+                                ) : (
+                                  <span className="text-muted-foreground">—</span>
+                                )}
+                                {canAssignOwner ? (
+                                  <button
+                                    type="button"
+                                    aria-label="编辑归属业务"
+                                    title="编辑归属业务"
+                                    className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                                    onClick={(event) => {
+                                      event.stopPropagation()
+                                      setExpandedId(track.id)
+                                    }}
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" />
+                                  </button>
+                                ) : null}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              {track.destination_country ? (
+                                <div className="flex items-center gap-1.5">
+                                  <CountryFlag country={track.destination_country} />
+                                  <span>{formatCountryName(track.destination_country)}</span>
+                                </div>
                               ) : (
-                                <span>{track.customer_name}</span>
+                                '—'
                               )}
-                            </div>
-                          ) : (
-                            <span className="text-muted-foreground">未关联</span>
-                          )}
-                          {track.order_id ? (
-                            <Link
-                              href={`/finance/daily-orders/${track.order_id}`}
-                              className="mt-1 block text-xs text-muted-foreground hover:underline"
-                              onClick={(event) => event.stopPropagation()}
-                            >
-                              查看订单
-                            </Link>
-                          ) : null}
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-1.5">
-                            {ownerName(track) ? (
-                              <span
-                                className="text-sm"
-                                title={track.owner?.email ?? track.creator?.email ?? undefined}
+                              {track.pieces ? (
+                                <div className="text-xs text-muted-foreground">
+                                  {track.pieces} 件
+                                </div>
+                              ) : null}
+                            </TableCell>
+                            {firstInGroup ? (
+                              <TableCell
+                                rowSpan={group.tracks.length}
+                                className="align-top tabular-nums"
+                                title={
+                                  group.tracks.length > 1
+                                    ? group.tracks
+                                        .map(
+                                          (item) =>
+                                            `${item.tracking_number}：${formatCommissionAmount(item.freight_cost)}`,
+                                        )
+                                        .join('\n')
+                                    : undefined
+                                }
                               >
-                                {ownerName(track)}
-                              </span>
-                            ) : (
-                              <span className="text-muted-foreground">—</span>
-                            )}
-                            {canAssignOwner ? (
-                              <button
-                                type="button"
-                                aria-label="编辑归属业务"
-                                title="编辑归属业务"
-                                className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                                onClick={(event) => {
-                                  event.stopPropagation()
-                                  setExpandedId(track.id)
-                                }}
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </button>
+                                <div className="flex items-center gap-1">
+                                  <span className="font-medium">
+                                    {group.freightTotal > 0
+                                      ? formatCommissionAmount(group.freightTotal)
+                                      : '—'}
+                                  </span>
+                                  {canEditFreight ? (
+                                    <button
+                                      type="button"
+                                      aria-label="录入运费成本"
+                                      title="录入运费成本"
+                                      className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                                      onClick={(event) => {
+                                        event.stopPropagation()
+                                        setFreightTracks(group.tracks)
+                                      }}
+                                    >
+                                      <Pencil className="h-3.5 w-3.5" />
+                                    </button>
+                                  ) : null}
+                                </div>
+                                {group.tracks.length > 1 ? (
+                                  <div className="text-xs text-muted-foreground">
+                                    {group.tracks.length} 票合计
+                                  </div>
+                                ) : null}
+                              </TableCell>
                             ) : null}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          {track.destination_country ? (
-                            <div className="flex items-center gap-1.5">
-                              <CountryFlag country={track.destination_country} />
-                              <span>{formatCountryName(track.destination_country)}</span>
-                            </div>
-                          ) : (
-                            '—'
-                          )}
-                          {track.pieces ? (
-                            <div className="text-xs text-muted-foreground">
-                              {track.pieces} 件
-                            </div>
-                          ) : null}
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-col gap-1">
-                            <Badge variant={statusVariant(track.status)}>
-                              {STATUS_LABEL[track.status]}
-                            </Badge>
-                            {track.needs_attention ? (
-                              <span className="text-xs text-destructive">
-                                {track.stale_days} 天无更新
-                              </span>
-                            ) : null}
-                            {track.fetch_error ? (
-                              <span className="text-xs text-muted-foreground">
-                                {track.fetch_error}
-                              </span>
-                            ) : null}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <div className="text-sm">{track.latest_status ?? '—'}</div>
-                          <div className="text-xs text-muted-foreground">
-                            {formatWhen(track.latest_event_at)}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          {expanded ? (
-                            <ChevronUp className="h-4 w-4 text-muted-foreground" />
-                          ) : (
-                            <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                          )}
-                        </TableCell>
-                      </TableRow>
-                      {expanded ? (
+                            <TableCell>
+                              <div className="flex flex-col gap-1">
+                                <Badge variant={statusVariant(track.status)}>
+                                  {STATUS_LABEL[track.status]}
+                                </Badge>
+                                {track.needs_attention ? (
+                                  <span className="text-xs text-destructive">
+                                    {track.stale_days} 天无更新
+                                  </span>
+                                ) : null}
+                                {track.fetch_error ? (
+                                  <span className="text-xs text-muted-foreground">
+                                    {track.fetch_error}
+                                  </span>
+                                ) : null}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <div className="text-sm">{track.latest_status ?? '—'}</div>
+                              <div className="text-xs text-muted-foreground">
+                                {formatWhen(track.latest_event_at)}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              {expanded ? (
+                                <ChevronUp className="h-4 w-4 text-muted-foreground" />
+                              ) : (
+                                <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        )
+                      })}
+                      {expandedTrack ? (
                         <TableRow className="bg-muted/40 hover:bg-muted/40">
-                          <TableCell colSpan={7}>
+                          <TableCell colSpan={8}>
                             <TrackDetail
-                              track={track}
+                              track={expandedTrack}
                               orders={orders}
                               owners={owners}
                               canAssignOwner={canAssignOwner}
-                              onOpenOrderPicker={() => setLinkTrack(track)}
+                              onOpenOrderPicker={() => setLinkTrack(expandedTrack)}
                             />
                           </TableCell>
                         </TableRow>
@@ -945,7 +1051,136 @@ export function ShipmentBoard({
         orders={orders}
         onClose={() => setLinkTrack(null)}
       />
+
+      <FreightCostDialog
+        tracks={freightTracks}
+        onClose={() => setFreightTracks(null)}
+      />
     </div>
+  )
+}
+
+function FreightCostDialog({
+  tracks,
+  onClose,
+}: {
+  tracks: ShipmentTrackView[] | null
+  onClose: () => void
+}) {
+  const router = useRouter()
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    const next: Record<string, string> = {}
+    for (const track of tracks ?? []) {
+      next[track.id] = Number(track.freight_cost) > 0 ? String(track.freight_cost) : ''
+    }
+    setDrafts(next)
+  }, [tracks])
+
+  const total = (tracks ?? []).reduce((sum, track) => {
+    const value = Number(drafts[track.id] || 0)
+    return sum + (Number.isFinite(value) ? value : 0)
+  }, 0)
+  const changed = (tracks ?? []).some((track) => {
+    const raw = (drafts[track.id] ?? '').trim()
+    const value = raw === '' ? 0 : Number(raw)
+    return Number.isFinite(value) && Math.abs(value - Number(track.freight_cost)) >= 0.005
+  })
+
+  async function handleSave() {
+    if (!tracks || tracks.length === 0) return
+    const rows = tracks.map((track) => {
+      const raw = (drafts[track.id] ?? '').trim()
+      const value = raw === '' ? 0 : Number(raw)
+      return { track, value }
+    })
+    const invalid = rows.find(
+      (row) => !Number.isFinite(row.value) || row.value < 0,
+    )
+    if (invalid) {
+      toast.error('运费成本必须是非负数字')
+      return
+    }
+
+    setSaving(true)
+    try {
+      for (const row of rows) {
+        if (Math.abs(row.value - Number(row.track.freight_cost)) < 0.005) continue
+        const result = await setShipmentTrackFreightCost(row.track.id, row.value)
+        if (!result.ok) {
+          const firstFieldError = Object.values(result.fieldErrors ?? {}).flat()[0]
+          toast.error(firstFieldError ?? result.error ?? '运费成本保存失败')
+          return
+        }
+      }
+      toast.success('运费成本已保存，已同步到订单提成')
+      onClose()
+      router.refresh()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '运费成本保存失败')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Dialog
+      open={Boolean(tracks && tracks.length > 0)}
+      onOpenChange={(open) => {
+        if (!open && !saving) onClose()
+      }}
+    >
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>录入运费成本</DialogTitle>
+          <DialogDescription>
+            按票填写人民币运费成本；同一订单的多票会自动合计，并写入该订单的提成运费成本。未关联订单的运单只保存在物流看板。
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          {(tracks ?? []).map((track) => (
+            <div key={track.id} className="space-y-1">
+              <div className="flex items-center justify-between gap-2 text-sm">
+                <span className="font-medium">{track.tracking_number}</span>
+                <span className="text-xs text-muted-foreground">
+                  {track.customer_name ?? '未关联客户'}
+                  {track.order_id ? '' : ' · 未关联订单'}
+                </span>
+              </div>
+              <Input
+                type="number"
+                min={0}
+                step="0.01"
+                inputMode="decimal"
+                value={drafts[track.id] ?? ''}
+                placeholder="未填写"
+                disabled={saving}
+                onChange={(event) => {
+                  const value = event.target.value
+                  setDrafts((current) => ({ ...current, [track.id]: value }))
+                }}
+              />
+            </div>
+          ))}
+        </div>
+        <div className="flex items-center justify-between rounded-md bg-muted px-3 py-2 text-sm">
+          <span className="text-muted-foreground">合计</span>
+          <span className="font-semibold tabular-nums">
+            {formatCommissionAmount(total)}
+          </span>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={saving}>
+            取消
+          </Button>
+          <Button onClick={handleSave} disabled={saving || !changed}>
+            {saving ? '保存中…' : '保存'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 

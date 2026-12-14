@@ -716,8 +716,10 @@ export interface BusinessOrderCommissionRow {
   salesperson_commission_amount: number
   /** 运费实收金额（订单级）。 */
   freight_received_amount: number
-  /** 运费成本（订单级，人工填）。 */
+  /** 运费成本（订单级，人民币）；物流单录入后为各票合计。 */
   freight_cost: number
+  /** 运费成本来源：人工维护，或由关联物流单合计自动写入。 */
+  freight_cost_source: 'manual' | 'shipment'
   /** 运费利润 = 运费实收 − 运费成本（订单级）。 */
   freight_profit: number
   /** 运费提点（百分数，订单级，人工填）。 */
@@ -2239,6 +2241,8 @@ export interface ShipmentTrack {
   last_fetched_at: string | null
   fetch_error: string | null
   created_by: string | null
+  /** 本票运费成本（人民币），仅财务/管理员可维护；关联订单后自动合计到订单提成。 */
+  freight_cost: number
   /** 归属业务；默认录入人，可由主管/管理员转派 */
   owner_id: string | null
   created_at: string

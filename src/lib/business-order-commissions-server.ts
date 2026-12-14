@@ -56,6 +56,7 @@ interface ItemCommissionRow {
 interface OrderCommissionRow {
   business_order_id: string
   freight_cost: number
+  freight_cost_source: 'manual' | 'shipment'
   freight_commission_rate: number
   settlement_exchange_rate_to_cny: number | null
 }
@@ -318,18 +319,22 @@ async function fetchOrderCommissionsFor(supabase: SupabaseClient, orderIds: stri
   for (const chunk of chunkIds(orderIds)) {
     const { data, error } = await supabase
       .from('finance_business_order_commissions')
-      .select('business_order_id, freight_cost, freight_commission_rate, settlement_exchange_rate_to_cny')
+      .select(
+        'business_order_id, freight_cost, freight_cost_source, freight_commission_rate, settlement_exchange_rate_to_cny',
+      )
       .in('business_order_id', chunk)
     if (error) throw new Error(`订单运费提成读取失败：${error.message}`)
     for (const row of (data ?? []) as Array<{
       business_order_id: string
       freight_cost: number | string
+      freight_cost_source: 'manual' | 'shipment'
       freight_commission_rate: number | string
       settlement_exchange_rate_to_cny: number | string | null
     }>) {
       rows.push({
         business_order_id: row.business_order_id,
         freight_cost: Number(row.freight_cost),
+        freight_cost_source: row.freight_cost_source === 'shipment' ? 'shipment' : 'manual',
         freight_commission_rate: Number(row.freight_commission_rate),
         settlement_exchange_rate_to_cny: row.settlement_exchange_rate_to_cny == null
           ? null
@@ -983,6 +988,7 @@ function buildCommissionRows(
         salesperson_commission_amount: salespersonCommissionAmount,
         freight_received_amount: freightReceived,
         freight_cost: freightCost,
+        freight_cost_source: freight?.freight_cost_source ?? 'manual',
         freight_profit: freightProfit,
         freight_commission_rate: freightRate,
         freight_commission_amount: freightCommission,

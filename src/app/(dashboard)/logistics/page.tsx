@@ -29,6 +29,7 @@ export default async function LogisticsPage() {
 
   const supabase = await createClient()
   const canAssignOwner = profile.role === 'admin' || profile.role === 'supervisor'
+  const canEditFreight = profile.role === 'admin' || profile.role === 'finance'
 
   const [tracksResult, ordersResult, ownersResult] = await Promise.all([
     supabase
@@ -74,6 +75,7 @@ export default async function LogisticsPage() {
       orders={orders}
       owners={owners}
       canAssignOwner={canAssignOwner}
+      canEditFreight={canEditFreight}
       scopeLabel={scopeLabel}
     />
   )
