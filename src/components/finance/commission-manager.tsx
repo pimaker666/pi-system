@@ -1360,15 +1360,21 @@ export function CommissionManager({
   const canConfirmClearance = isSalespersonView
   const canDirectSettle = !readOnly && (actor.role === 'admin' || actor.role === 'finance')
 
+  // 运费待结清页签按订单结算：列表只展示订单首行（每单一行），
+  // 与页签徽标统计的待结清订单数保持一致，避免多产品订单多出产品行造成数量对不上。
+  const displayRows = useMemo(
+    () => (filters.freightOnly ? rows.filter((row) => row.is_order_lead_row) : rows),
+    [rows, filters.freightOnly],
+  )
   const groups = useMemo(() => {
     const map = new Map<string, BusinessOrderCommissionRow[]>()
-    for (const row of rows) {
+    for (const row of displayRows) {
       const list = map.get(row.order_id) ?? []
       list.push(row)
       map.set(row.order_id, list)
     }
     return [...map.values()]
-  }, [rows])
+  }, [displayRows])
 
   const selectableRows = useMemo(
     () => rows.filter((row) => isClearanceSelectable(row) || isBatchAllocatable(row)),
@@ -1461,8 +1467,8 @@ export function CommissionManager({
     [selectedRows],
   )
   const pageTotals = useMemo(
-    () => summarizeCommissionTotals(rows, currentExchangeRate, readOnly, defaultFreightCommissionRate),
-    [currentExchangeRate, defaultFreightCommissionRate, readOnly, rows],
+    () => summarizeCommissionTotals(displayRows, currentExchangeRate, readOnly, defaultFreightCommissionRate),
+    [currentExchangeRate, defaultFreightCommissionRate, displayRows, readOnly],
   )
   const selectedTotals = useMemo(
     () => summarizeCommissionTotals(selectedRows, currentExchangeRate, readOnly, defaultFreightCommissionRate),

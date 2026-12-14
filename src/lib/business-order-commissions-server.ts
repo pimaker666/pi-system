@@ -1261,10 +1261,35 @@ export async function fetchBusinessOrderCommissions(
   const orderCommissionMapAll = new Map(
     allOrderCommissions.map((row) => [row.business_order_id, row]),
   )
+  // 先按提成展示口径筛出可推送的订单（存在收齐且已发货的产品行），
+  // 运费待结清订单数只统计这些订单，避免把列表里不会出现的订单算进徽标。
+  const eligibleOrders = allOrders
+    .map((order) => ({
+      order,
+      items: filterMergedItemsByCategoryCompletion(order),
+    }))
+    .filter((entry) => !entry.order.voided_at && entry.items.length > 0)
+  const countSalespersonSettings = await fetchSalespersonCommissionSettings(
+    supabase,
+    [
+      ...new Set(
+        eligibleOrders
+          .map(({ order }) => order.salesperson_id)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ],
+  )
   const hasFreightCommission = new Set<string>()
-  for (const order of allOrders) {
+  for (const { order } of eligibleOrders) {
     // 无客户或已作废订单不进入提成口径，也不该出现在「运费待结清」筛选里。
     if (order.voided_at || !order.customer_id) continue
+    // 业务员设为不提成时与行内计算一致：运费提点按 0 处理，不计入待结清数量。
+    if (
+      order.salesperson_id &&
+      countSalespersonSettings.get(order.salesperson_id)?.mode === 'none'
+    ) {
+      continue
+    }
     const freight = orderCommissionMapAll.get(order.id)
     const cost = freight?.freight_cost ?? 0
     if (cost <= 0) continue
@@ -1289,12 +1314,6 @@ export async function fetchBusinessOrderCommissions(
   )
   const freightPendingCount = freightPendingOrderIds.size
 
-  const eligibleOrders = allOrders
-    .map((order) => ({
-      order,
-      items: filterMergedItemsByCategoryCompletion(order),
-    }))
-    .filter((entry) => !entry.order.voided_at && entry.items.length > 0)
   const freightFilteredOrders =
     scope === 'pending' && filters.freightOnly
       ? eligibleOrders.filter(({ order }) => freightPendingOrderIds.has(order.id))
