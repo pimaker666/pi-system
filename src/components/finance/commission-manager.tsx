@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useMemo, useState, useTransition } from 'react'
+import { useMemo, useRef, useState, useTransition } from 'react'
 import { CheckCircle2, Download, ListOrdered, Plus, RotateCcw, Save, SlidersHorizontal, Tag, Trash2 } from 'lucide-react'
 import { usePathname, useRouter } from 'next/navigation'
 import { toast } from 'sonner'
@@ -430,12 +430,15 @@ function FreightEditor({
   readOnly,
   exchangeRate,
   defaultFreightCommissionRate,
+  onCostDraftChange,
 }: {
   row: BusinessOrderCommissionRow
   rowSpan: number
   readOnly?: boolean
   exchangeRate: number | null
   defaultFreightCommissionRate: number
+  // 未保存的运费成本草稿登记到父组件，结清前先落库，避免预览值与服务端快照不一致。
+  onCostDraftChange?: (orderId: string, value: string | null) => void
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -484,6 +487,7 @@ function FreightEditor({
         return
       }
       toast.success('运费成本与提点已保存')
+      onCostDraftChange?.(row.order_id, null)
       router.refresh()
     })
   }
@@ -525,9 +529,16 @@ function FreightEditor({
             disabled={pending}
             placeholder="未填写"
             title="运费成本（人民币）；留空按 0 计算"
-            onChange={(event) => setCostDraft(event.target.value)}
+            onChange={(event) => {
+              const value = event.target.value
+              setCostDraft(value)
+              onCostDraftChange?.(row.order_id, value.trim() === initialCost ? null : value)
+            }}
             className="h-7 w-20 px-1 text-xs"
           />
+          {!unchanged && (
+            <div className="mt-0.5 text-[10px] text-amber-600">未保存</div>
+          )}
         </div>
       </TableCell>
       <TableCell rowSpan={rowSpan} className={`${mergedCellClassName} tabular-nums`}>
@@ -1275,6 +1286,8 @@ export function CommissionManager({
   const [freightRejectReason, setFreightRejectReason] = useState('')
   const [exchangeRate, setExchangeRate] = useState('')
   const [exchangeRatePending, startExchangeRateTransition] = useTransition()
+  // 运费成本输入框的未保存草稿（按订单），结清前先持久化再提交快照。
+  const freightCostDrafts = useRef(new Map<string, string>())
   const [visibleColumns, setVisibleColumns] = useState<Set<OptionalCommissionColumn>>(new Set())
   const [exportPending, setExportPending] = useState(false)
 
@@ -1600,10 +1613,42 @@ export function CommissionManager({
     })
   }
 
+  function setFreightCostDraft(orderId: string, value: string | null) {
+    if (value === null) freightCostDrafts.current.delete(orderId)
+    else freightCostDrafts.current.set(orderId, value)
+  }
+
   function submitFreightClearance(direct: boolean) {
     if (!freightSettleTarget) return
-    const orderId = freightSettleTarget.order_id
+    const target = freightSettleTarget
+    const orderId = target.order_id
     startFreightTransition(async () => {
+      // 预览用的成本可能还停在输入框里；先落库，保证结清快照与界面一致。
+      const draft = freightCostDrafts.current.get(orderId)
+      if (draft !== undefined) {
+        const cost = draft.trim() === '' ? 0 : Number(draft)
+        if (!Number.isFinite(cost) || cost < 0) {
+          toast.error('运费成本必须是非负数字')
+          return
+        }
+        if (cost !== Number(target.freight_cost)) {
+          const rateToCny = settlementExchangeRate(target, currentExchangeRate)
+          if (target.currency === 'USD' && rateToCny == null) {
+            toast.error('请先填写美元兑人民币汇率')
+            return
+          }
+          const saved = await saveBusinessOrderCommission({
+            business_order_id: orderId,
+            freight_cost: cost,
+            settlement_exchange_rate_to_cny: target.currency === 'USD' ? rateToCny : null,
+          })
+          if (!saved.ok) {
+            const firstFieldError = Object.values(saved.fieldErrors ?? {}).flat()[0]
+            toast.error(firstFieldError ?? saved.error ?? '运费成本保存失败')
+            return
+          }
+        }
+      }
       const result = await submitBusinessOrderFreightClearance({
         business_order_ids: [orderId],
         period: freightPeriod,
@@ -1614,6 +1659,7 @@ export function CommissionManager({
         toast.error(firstFieldError ?? result.error ?? '提交运费结清失败')
         return
       }
+      freightCostDrafts.current.delete(orderId)
       toast.success(direct ? '已由财务直接结清运费提成' : `运费提成已提交至 ${freightPeriod}，等待业务确认`)
       setFreightSettleTarget(null)
       router.refresh()
@@ -2246,6 +2292,7 @@ export function CommissionManager({
                         }
                         exchangeRate={currentExchangeRate}
                         defaultFreightCommissionRate={defaultFreightCommissionRate}
+                        onCostDraftChange={setFreightCostDraft}
                       />
                     )}
                     <TableCell>
