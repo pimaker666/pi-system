@@ -1,0 +1,220 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { aggregateBusinessTargetRows, calculateTargetCompletion, fetchBusinessPerformanceTargetRows } from '@/lib/business-performance-targets'
+import { classifyShipmentTrack, shipmentStaleDays } from '@/lib/logistics/status'
+import type {
+  BusinessPerformanceTargetRow,
+  BusinessTargetPeriodType,
+  ShipmentTrack,
+} from '@/types'
+
+export interface DashboardPerformanceSummary {
+  orderCount: number
+  orderTotalCny: number
+  orderTotalUsd: number
+  receivedCny: number
+  receivedUsd: number
+  outstandingCny: number
+  outstandingUsd: number
+  overdueCount: number
+}
+
+export const EMPTY_DASHBOARD_PERFORMANCE_SUMMARY: DashboardPerformanceSummary = {
+  orderCount: 0,
+  orderTotalCny: 0,
+  orderTotalUsd: 0,
+  receivedCny: 0,
+  receivedUsd: 0,
+  outstandingCny: 0,
+  outstandingUsd: 0,
+  overdueCount: 0,
+}
+
+function firstRpcRow(data: unknown): Record<string, unknown> | null {
+  if (Array.isArray(data)) {
+    return (data[0] as Record<string, unknown> | undefined) ?? null
+  }
+  if (data && typeof data === 'object') return data as Record<string, unknown>
+  return null
+}
+
+function toNumber(value: unknown) {
+  const parsed = Number(value ?? 0)
+  return Number.isFinite(parsed) ? parsed : 0
+}
+
+/**
+ * 工作台业绩汇总：直接调用业绩汇总 RPC，口径与业务业绩页一致。
+ * 按下单日期过滤时统计周期内订单数 / 订单额 / 累计已收 / 未收 / 逾期；
+ * 按收款日期过滤时统计区间内实际到账（用于月度已收趋势）。
+ */
+export async function fetchDashboardPerformanceSummary(
+  supabase: SupabaseClient,
+  filters: {
+    dateFrom?: string
+    dateTo?: string
+    receivedFrom?: string
+    receivedTo?: string
+    salespersonIds?: string[]
+  },
+): Promise<DashboardPerformanceSummary> {
+  const { data, error } = await supabase.rpc('get_business_performance_summary', {
+    p_date_from: filters.dateFrom ?? null,
+    p_date_to: filters.dateTo ?? null,
+    p_received_from: filters.receivedFrom ?? null,
+    p_received_to: filters.receivedTo ?? null,
+    p_salesperson_ids: filters.salespersonIds?.length ? filters.salespersonIds : null,
+  })
+  if (error) throw new Error(`业绩汇总读取失败：${error.message}`)
+  const row = firstRpcRow(data)
+  if (!row) return EMPTY_DASHBOARD_PERFORMANCE_SUMMARY
+  return {
+    orderCount: toNumber(row.order_count),
+    orderTotalCny: toNumber(row.order_total_cny),
+    orderTotalUsd: toNumber(row.order_total_usd),
+    receivedCny: toNumber(row.received_cny),
+    receivedUsd: toNumber(row.received_usd),
+    outstandingCny: toNumber(row.outstanding_cny),
+    outstandingUsd: toNumber(row.outstanding_usd),
+    overdueCount: toNumber(row.overdue_count),
+  }
+}
+
+/** 近 6 个月已收：按收款日期归行的月度分组，一次 RPC 取回后映射为 月份 → 已收人民币。 */
+export async function fetchDashboardMonthlyReceived(
+  supabase: SupabaseClient,
+  filters: {
+    receivedFrom: string
+    receivedTo: string
+    salespersonIds?: string[]
+  },
+): Promise<Record<string, number>> {
+  const { data, error } = await supabase.rpc('get_business_performance_by_group', {
+    p_group_by: 'month',
+    p_date_from: null,
+    p_date_to: null,
+    p_received_from: filters.receivedFrom,
+    p_received_to: filters.receivedTo,
+    p_created_from: null,
+    p_created_to: null,
+    p_salesperson_ids: filters.salespersonIds?.length ? filters.salespersonIds : null,
+    p_shop_ids: null,
+    p_product_group_ids: null,
+    p_shipping_categories: null,
+  })
+  if (error) throw new Error(`月度已收读取失败：${error.message}`)
+  const result: Record<string, number> = {}
+  for (const row of (data ?? []) as Array<Record<string, unknown>>) {
+    const key = String(row.group_key ?? '').slice(0, 7)
+    if (!/^\d{4}-\d{2}$/.test(key)) continue
+    result[key] = toNumber(row.received_cny)
+  }
+  return result
+}
+
+export interface DashboardTargetSnapshot {
+  ok: boolean
+  rows: BusinessPerformanceTargetRow[]
+}
+
+/** 目标进度数据：迁移未执行或 RPC 异常时降级为空，避免拖垮整个工作台。 */
+export async function fetchDashboardTargetSnapshot(
+  supabase: SupabaseClient,
+  periodType: BusinessTargetPeriodType,
+  periodKey: string,
+): Promise<DashboardTargetSnapshot> {
+  try {
+    return {
+      ok: true,
+      rows: await fetchBusinessPerformanceTargetRows(supabase, periodType, periodKey),
+    }
+  } catch {
+    return { ok: false, rows: [] }
+  }
+}
+
+export interface DashboardTargetProgress {
+  hasTarget: boolean
+  percent: number | null
+  achieved: boolean
+  gap: number
+  barPercent: number
+  target: number
+  actual: number
+  configuredCount: number
+  achievedCount: number
+  orderCount: number
+}
+
+/** 汇总目标进度；salespersonId 传入时只统计该业务员（业务员视角），否则统计可见范围（管理/主管）。 */
+export function summarizeDashboardTargetRows(
+  rows: BusinessPerformanceTargetRow[],
+  salespersonId?: string | null,
+): DashboardTargetProgress {
+  const scoped = salespersonId
+    ? rows.filter((row) => row.salesperson_id === salespersonId)
+    : rows
+  const aggregate = aggregateBusinessTargetRows(scoped)
+  const completion = calculateTargetCompletion(aggregate.actual, aggregate.target)
+  return {
+    ...completion,
+    target: aggregate.target,
+    actual: aggregate.actual,
+    configuredCount: aggregate.configuredCount,
+    achievedCount: aggregate.achievedCount,
+    orderCount: scoped.reduce((sum, row) => sum + row.order_count, 0),
+  }
+}
+
+export interface DashboardShipmentStats {
+  total: number
+  inTransit: number
+  delivered: number
+  exception: number
+  needsAttention: number
+}
+
+export const EMPTY_DASHBOARD_SHIPMENT_STATS: DashboardShipmentStats = {
+  total: 0,
+  inTransit: 0,
+  delivered: 0,
+  exception: 0,
+  needsAttention: 0,
+}
+
+/** 物流运单概况：沿用物流看板的状态分类与「超 7 天未更新」判定，RLS 自动限定可见范围。 */
+export async function fetchDashboardShipmentStats(
+  supabase: SupabaseClient,
+): Promise<DashboardShipmentStats> {
+  const { data, error } = await supabase
+    .from('shipment_tracks')
+    .select('id, local_status, latest_status, local_note, latest_event_at')
+  if (error) throw new Error(`物流运单读取失败：${error.message}`)
+
+  const stats: DashboardShipmentStats = { ...EMPTY_DASHBOARD_SHIPMENT_STATS }
+  for (const row of (data ?? []) as Array<{
+    local_status: string | null
+    latest_status: string | null
+    local_note: string | null
+    latest_event_at: string | null
+  }>) {
+    stats.total += 1
+    const status = classifyShipmentTrack({
+      local_status: row.local_status as ShipmentTrack['local_status'],
+      latest_status: row.latest_status,
+      local_note: row.local_note,
+      latest_event_at: row.latest_event_at,
+    })
+    if (status === 'delivered') {
+      stats.delivered += 1
+      continue
+    }
+    if (status === 'exception') {
+      stats.exception += 1
+    } else {
+      stats.inTransit += 1
+    }
+    const staleDays = shipmentStaleDays(row.latest_event_at)
+    if (staleDays !== null && staleDays >= 7) stats.needsAttention += 1
+  }
+  return stats
+}

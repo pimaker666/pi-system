@@ -3,21 +3,11 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { ChevronRight } from 'lucide-react'
-import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { BUSINESS_ORDER_STATUS_LABELS, BUSINESS_ORDER_STATUS_VARIANTS } from '@/lib/business-orders'
+import { BUSINESS_ORDER_STATUS_LABELS } from '@/lib/business-orders'
 import { formatCny } from '@/lib/finance'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import type { BusinessOrderStatus } from '@/types'
+import styles from './dashboard.module.css'
 
 export interface RecentPiItem {
   id: string
@@ -50,146 +40,178 @@ const TABS: { key: TabKey; label: string; href: string; empty: string }[] = [
   { key: 'pi', label: '最近 PI', href: '/pi/history', empty: '还没有 PI' },
 ]
 
+function orderStatusBadgeClass(status: BusinessOrderStatus) {
+  if (status === 'approved' || status === 'completed') return styles.badgeApproved
+  if (status === 'rejected') return styles.badgeRejected
+  return styles.badge
+}
+
 export function RecentActivityTabs({
   orders,
   pis,
+  title = '最近动态',
+  description = '最近订单与 PI，点击单号直达详情',
+  showSalesperson = true,
+  footNote = '最近 8 条 · 点击单号直达详情',
 }: {
   orders: RecentOrderItem[]
   pis: RecentPiItem[]
+  title?: string
+  description?: string
+  showSalesperson?: boolean
+  footNote?: string
 }) {
   const [tab, setTab] = useState<TabKey>('orders')
   const active = TABS.find((item) => item.key === tab) ?? TABS[0]
 
   return (
-    <Card>
-      <CardHeader className="flex flex-wrap items-center justify-between gap-3 space-y-0">
+    <section className={styles.card} aria-label={title}>
+      <div className={styles.recentHead}>
         <div>
-          <CardTitle className="text-base">最近动态</CardTitle>
-          <p className="mt-1 text-xs text-muted-foreground">PI 与订单统一时间线，点击直达单据</p>
+          <h2 className={styles.cardTitle}>{title}</h2>
+          <p className={styles.cardDesc}>{description}</p>
         </div>
-        <div className="flex items-center gap-3">
-          <div className="flex rounded-lg border bg-muted/40 p-0.5">
+        <div className={styles.inlineLinks}>
+          <div className={styles.tabs} role="tablist" aria-label="最近动态类型">
             {TABS.map((item) => (
               <button
                 key={item.key}
                 type="button"
+                role="tab"
+                aria-selected={item.key === tab}
                 onClick={() => setTab(item.key)}
-                className={`rounded-md px-3 py-1 text-sm transition-colors ${
-                  item.key === tab
-                    ? 'bg-background font-medium text-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-                aria-pressed={item.key === tab}
+                className={`${styles.tab} ${item.key === tab ? styles.tabActive : ''}`}
               >
                 {item.label}
               </button>
             ))}
           </div>
-          <Button asChild variant="ghost" size="sm">
-            <Link href={active.href}>
-              查看全部
-              <ChevronRight className="h-4 w-4" />
-            </Link>
-          </Button>
+          <Link href={active.href} className={styles.btnSoft}>
+            查看全部
+            <ChevronRight size={13} />
+          </Link>
         </div>
-      </CardHeader>
-      <CardContent className="overflow-x-auto">
+      </div>
+      <div className={styles.tableWrap}>
         {tab === 'orders' ? (
-          orders.length === 0 ? (
-            <p className="py-10 text-center text-sm text-muted-foreground">{active.empty}</p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>订单号</TableHead>
-                  <TableHead>客户</TableHead>
-                  <TableHead>业务员</TableHead>
-                  <TableHead>状态</TableHead>
-                  <TableHead className="text-right">原币金额</TableHead>
-                  <TableHead>日期</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {orders.map((order) => (
-                  <TableRow key={order.id}>
-                    <TableCell>
+          <table className={`${styles.table} ${showSalesperson ? '' : styles.tableCompact}`}>
+            <thead>
+              <tr>
+                <th>订单号</th>
+                <th>客户</th>
+                {showSalesperson ? <th>业务员</th> : null}
+                <th>状态</th>
+                <th className={styles.r}>原币金额 / 折合人民币</th>
+                <th>日期</th>
+              </tr>
+            </thead>
+            <tbody>
+              {orders.length === 0 ? (
+                <tr>
+                  <td className={styles.emptyCell} colSpan={showSalesperson ? 6 : 5}>
+                    {active.empty}
+                  </td>
+                </tr>
+              ) : (
+                orders.map((order) => (
+                  <tr key={order.id}>
+                    <td>
                       <Link
                         href={`/finance/daily-orders/${order.id}`}
-                        className="font-medium hover:underline"
+                        className={styles.orderRef}
                       >
                         {order.reference}
                       </Link>
-                    </TableCell>
-                    <TableCell
-                      className={order.customerMissing ? 'text-amber-600' : undefined}
-                    >
-                      {order.customer}
-                    </TableCell>
-                    <TableCell>{order.salesperson}</TableCell>
-                    <TableCell>
-                      <Badge variant={BUSINESS_ORDER_STATUS_VARIANTS[order.status]}>
-                        {BUSINESS_ORDER_STATUS_LABELS[order.status]}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {formatCurrency(order.originalAmount, order.currency)}
-                      {order.amountCny === null ? null : (
-                        <span className="block text-xs text-muted-foreground">
-                          {formatCny(order.amountCny)}
+                    </td>
+                    <td>
+                      {order.customerMissing ? (
+                        <span className={styles.missing}>
+                          客户待补 <em>待补</em>
                         </span>
+                      ) : (
+                        order.customer
                       )}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {formatDate(order.orderDate)}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )
-        ) : pis.length === 0 ? (
-          <p className="py-10 text-center text-sm text-muted-foreground">{active.empty}</p>
+                    </td>
+                    {showSalesperson ? <td>{order.salesperson}</td> : null}
+                    <td>
+                      <span className={orderStatusBadgeClass(order.status)}>
+                        {BUSINESS_ORDER_STATUS_LABELS[order.status]}
+                      </span>
+                    </td>
+                    <td className={styles.r}>
+                      <span className={styles.amount}>
+                        {formatCurrency(order.originalAmount, order.currency)}
+                        {order.amountCny === null ? null : (
+                          <small>折合 {formatCny(order.amountCny)}</small>
+                        )}
+                      </span>
+                    </td>
+                    <td className={styles.date}>{formatDate(order.orderDate)}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>PI 编号</TableHead>
-                <TableHead>客户</TableHead>
-                <TableHead className="text-right">原币金额</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead>日期</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {pis.map((pi) => (
-                <TableRow key={pi.id}>
-                  <TableCell>
-                    <Link href={`/pi/${pi.id}`} className="font-medium hover:underline">
-                      {pi.reference}
-                    </Link>
-                  </TableCell>
-                  <TableCell className={pi.customerMissing ? 'text-amber-600' : undefined}>
-                    {pi.customer}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {formatCurrency(pi.total, pi.currency)}
-                  </TableCell>
-                  <TableCell>
-                    {pi.voided ? (
-                      <Badge variant="destructive">已作废</Badge>
-                    ) : (
-                      <Badge variant="success">有效</Badge>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {formatDate(pi.createdAt)}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <table className={styles.table}>
+            <thead>
+              <tr>
+                <th>PI 编号</th>
+                <th>客户</th>
+                <th className={styles.r}>原币金额</th>
+                <th>状态</th>
+                <th>日期</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pis.length === 0 ? (
+                <tr>
+                  <td className={styles.emptyCell} colSpan={5}>
+                    {active.empty}
+                  </td>
+                </tr>
+              ) : (
+                pis.map((pi) => (
+                  <tr key={pi.id}>
+                    <td>
+                      <Link href={`/pi/${pi.id}`} className={styles.orderRef}>
+                        {pi.reference}
+                      </Link>
+                    </td>
+                    <td>
+                      {pi.customerMissing ? (
+                        <span className={styles.missing}>
+                          客户待补 <em>待补</em>
+                        </span>
+                      ) : (
+                        pi.customer
+                      )}
+                    </td>
+                    <td className={styles.r}>
+                      <span className={styles.amount}>
+                        {formatCurrency(pi.total, pi.currency)}
+                      </span>
+                    </td>
+                    <td>
+                      <span className={pi.voided ? styles.badgeRejected : styles.badgeApproved}>
+                        {pi.voided ? '已作废' : '有效'}
+                      </span>
+                    </td>
+                    <td className={styles.date}>{formatDate(pi.createdAt)}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         )}
-      </CardContent>
-    </Card>
+      </div>
+      <div className={styles.recentFoot}>
+        <span>{footNote}</span>
+        <Link href={active.href}>
+          查看全部{tab === 'orders' ? '订单' : ' PI'}
+          <ChevronRight size={13} />
+        </Link>
+      </div>
+    </section>
   )
 }

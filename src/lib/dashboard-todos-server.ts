@@ -90,6 +90,39 @@ export async function fetchDashboardMonthOrders(
   }
 }
 
+export interface DashboardExtraTodoCounts {
+  /** 本月下单且尚未收齐尾款的订单数（订单日期为本月）。 */
+  monthUnsettledCount: number
+  /** 尚未绑定/补全客户信息的订单数（台账 customer_id 为空口径）。 */
+  pendingCustomerCount: number
+}
+
+/** 工作台补充计数：本月未收尾款单数、客户待补订单数，复用台账汇总 RPC。 */
+export async function fetchDashboardExtraTodoCounts(
+  supabase: SupabaseClient,
+  reference = new Date(),
+): Promise<DashboardExtraTodoCounts> {
+  const { dateFrom, dateTo } = monthDateKeys(reference)
+  const [monthUnsettled, pendingCustomer] = await Promise.all([
+    fetchBusinessDailyLedgerSummary(
+      supabase,
+      { ...baseLedgerFilters(), dateFrom, dateTo, balanceStatuses: ['unsettled'] },
+      1,
+      1,
+    ),
+    fetchBusinessDailyLedgerSummary(
+      supabase,
+      { ...baseLedgerFilters(), customerBindingStatuses: ['unbound'] },
+      1,
+      1,
+    ),
+  ])
+  return {
+    monthUnsettledCount: monthUnsettled.totalCount,
+    pendingCustomerCount: pendingCustomer.totalCount,
+  }
+}
+
 /** 待确认提成：与侧边栏角标同一口径，RLS 只返回本人待确认行。 */
 export async function fetchDashboardPendingCommissionCount(
   supabase: SupabaseClient,

@@ -1,4 +1,5 @@
 import { PerformanceManager } from '@/components/finance/performance-manager'
+import { PerformanceTargetSettings } from '@/components/finance/performance-target-settings'
 import {
   getBusinessPerformanceByGroup,
   getBusinessPerformanceByProduct,
@@ -9,6 +10,10 @@ import {
 } from '@/lib/actions/business-orders'
 import { getBusinessOrderProfitRowsForPerformance } from '@/lib/actions/business-order-profit'
 import { getBusinessDateKey } from '@/lib/business-orders'
+import {
+  getBusinessTargetPeriodKey,
+  isValidBusinessTargetPeriodKey,
+} from '@/lib/business-performance-targets'
 import { fetchDailyOrderOptions } from '@/lib/daily-orders-server'
 import { displayProfileName } from '@/lib/utils'
 import { createClient } from '@/lib/supabase/server'
@@ -146,6 +151,15 @@ export default async function FinancePerformancePage({
 }) {
   const profile = await requireApproved()
   const supabase = await createClient()
+  const resolvedSearchParams = await searchParams
+  const rawTargetMonth = Array.isArray(resolvedSearchParams.targetMonth)
+    ? resolvedSearchParams.targetMonth[0]
+    : resolvedSearchParams.targetMonth
+  const initialTargetMonthKey =
+    rawTargetMonth && isValidBusinessTargetPeriodKey('month', rawTargetMonth)
+      ? rawTargetMonth
+      : undefined
+  const currentTargetMonthKey = getBusinessTargetPeriodKey('month')
   const {
     dateFrom,
     dateTo,
@@ -159,7 +173,7 @@ export default async function FinancePerformancePage({
     shippingCategories,
     groupBy,
     multiDimensions,
-  } = parseSearchParams(await searchParams)
+  } = parseSearchParams(resolvedSearchParams)
 
   const canViewProfit = profile.role === 'admin' || profile.role === 'finance'
   const effectiveGroupBy: BusinessPerformanceGroupBy =
@@ -285,16 +299,24 @@ export default async function FinancePerformancePage({
   return (
     <div className="space-y-6">
       <section className="rounded-xl border bg-card p-5 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
-        <div className="min-w-0 space-y-2">
-          <div className="inline-flex rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
-            业绩分析
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 space-y-2">
+            <div className="inline-flex rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
+              业绩分析
+            </div>
+            <div>
+              <h1 className="text-2xl font-semibold tracking-tight">业务业绩</h1>
+              <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
+                按业务、渠道、时间、发货分类等维度汇总业务订单业绩；数据在服务端聚合，与订单级权限一致。
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight">业务业绩</h1>
-            <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
-              按业务、渠道、时间、发货分类等维度汇总业务订单业绩；数据在服务端聚合，与订单级权限一致。
-            </p>
-          </div>
+          <PerformanceTargetSettings
+            canEdit={canViewProfit}
+            defaultPeriodKey={currentTargetMonthKey}
+            initialMonthKey={initialTargetMonthKey}
+            autoOpen={Boolean(initialTargetMonthKey)}
+          />
         </div>
       </section>
       <PerformanceManager

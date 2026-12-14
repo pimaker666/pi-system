@@ -259,6 +259,18 @@ export interface BusinessPerformanceNewCustomerFirstYearRow {
   first_year_amount_usd: number
 }
 
+export type BusinessTargetPeriodType = 'month' | 'quarter' | 'year'
+
+/** 业绩目标进度行：目标按人民币金额维护，实际值为周期内订单金额（total_cny）累计。 */
+export interface BusinessPerformanceTargetRow {
+  salesperson_id: string
+  salesperson_name: string
+  salesperson_role: string
+  target_amount_cny: number
+  actual_amount_cny: number
+  order_count: number
+}
+
 export type BusinessOrderItemSourceType = 'catalog' | 'custom' | 'legacy'
 export type BusinessApprovalStatus = 'draft' | 'submitted' | 'rejected' | 'approved'
 export type BusinessPaymentStatus = 'unpaid' | 'partially_paid' | 'fully_paid'
