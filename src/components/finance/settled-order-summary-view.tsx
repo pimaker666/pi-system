@@ -177,7 +177,7 @@ export function SettledOrderSummaryView({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          fileName: `已结算订单${activeDimension.label}汇总_${periodLabel}.xlsx`,
+          fileName: `成本已结算${activeDimension.label}汇总_${periodLabel}.xlsx`,
           sheetName: `${activeDimension.label}汇总`,
           columns,
           rows,
@@ -199,7 +199,7 @@ export function SettledOrderSummaryView({
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = `已结算订单${activeDimension.label}汇总_${periodLabel}.xlsx`
+      link.download = `成本已结算${activeDimension.label}汇总_${periodLabel}.xlsx`
       link.click()
       URL.revokeObjectURL(url)
       toast.success('已导出汇总表')

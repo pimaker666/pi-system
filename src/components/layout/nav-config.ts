@@ -85,7 +85,7 @@ export const NAV: NavItem[] = [
   },
   {
     href: '/finance/settled-orders',
-    label: '已结算订单',
+    label: '成本已结算',
     icon: Check,
     requiredFinancePage: 'settledOrders',
   },

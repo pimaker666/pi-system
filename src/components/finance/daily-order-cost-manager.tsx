@@ -519,7 +519,7 @@ export function DailyOrderCostManager({ rows, totalCount, filters, options }: Da
         </Button>
         <span className="text-xs text-muted-foreground">
           标记仅自己可见，与每日订单的标记互不影响；结算时仍需所有产品行已填成本。
-          结算后所选订单的产品行将移入“已结算订单”，不再显示在此页。
+          结算后所选订单的产品行将移入“成本已结算”，不再显示在此页。
         </span>
         <label className="ml-auto flex items-center gap-1.5 text-sm text-muted-foreground">
           <input

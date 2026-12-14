@@ -471,7 +471,7 @@ export function SettledOrderMultiView({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          fileName: `已结算订单多维总览_${activeDimensionLabels.join('-')}_${periodLabel}.xlsx`,
+          fileName: `成本已结算多维总览_${activeDimensionLabels.join('-')}_${periodLabel}.xlsx`,
           sheetName: '多维总览',
           columns,
           rows,
@@ -493,7 +493,7 @@ export function SettledOrderMultiView({
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = `已结算订单多维总览_${activeDimensionLabels.join('-')}_${periodLabel}.xlsx`
+      link.download = `成本已结算多维总览_${activeDimensionLabels.join('-')}_${periodLabel}.xlsx`
       link.click()
       URL.revokeObjectURL(url)
       toast.success('已导出多维总览')

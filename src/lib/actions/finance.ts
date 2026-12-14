@@ -483,7 +483,7 @@ function settledCostAdjustmentError(message: string): string {
     return '只有财务或管理员可以调整结算成本'
   }
   if (message.startsWith('finance.page.settled_orders permission required')) {
-    return '当前账号没有已结算订单页面权限'
+    return '当前账号没有成本已结算页面权限'
   }
   if (message.startsWith('At least one settled product line')) return '请选择已结算的产品行'
   if (message.startsWith('At most 100 settled product lines')) {

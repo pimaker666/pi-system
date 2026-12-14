@@ -48,7 +48,7 @@ const financeNavGroups = [
     borderClass: 'bg-red-50',
     items: [
       { href: '/finance/costs', label: '订单成本', financePage: 'costs' },
-      { href: '/finance/settled-orders', label: '已结算订单', financePage: 'settledOrders' },
+      { href: '/finance/settled-orders', label: '成本已结算', financePage: 'settledOrders' },
     ],
   },
   {
