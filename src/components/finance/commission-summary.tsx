@@ -14,6 +14,8 @@ interface SummaryAmounts {
   productAmount: number
   freightAmount: number
   supervisorAmount: number
+  productReceivedAmount: number
+  freightReceivedAmount: number
   missingRateCount: number
 }
 
@@ -43,10 +45,23 @@ function sumRows(rows: CommissionSummaryTotal[]): SummaryAmounts {
       productAmount: amounts.productAmount + row.productAmount,
       freightAmount: amounts.freightAmount + row.freightAmount,
       supervisorAmount: amounts.supervisorAmount + row.supervisorAmount,
+      productReceivedAmount: amounts.productReceivedAmount + row.productReceivedAmount,
+      freightReceivedAmount: amounts.freightReceivedAmount + row.freightReceivedAmount,
       missingRateCount: amounts.missingRateCount + row.missingRateCount,
     }),
-    { productAmount: 0, freightAmount: 0, supervisorAmount: 0, missingRateCount: 0 },
+    {
+      productAmount: 0,
+      freightAmount: 0,
+      supervisorAmount: 0,
+      productReceivedAmount: 0,
+      freightReceivedAmount: 0,
+      missingRateCount: 0,
+    },
   )
+}
+
+function amountsReceivedTotal(amounts: SummaryAmounts) {
+  return amounts.productReceivedAmount + amounts.freightReceivedAmount
 }
 
 function rowTotal(row: CommissionSummaryTotal, includeSupervisor: boolean) {
@@ -99,60 +114,85 @@ function SummaryTable({
   includeSupervisor: boolean
   nested?: boolean
 }) {
-  const numericWidth = nested ? 118 : 124
-  const totalWidth = nested ? 132 : 140
+  // 收益人列收窄，其余列等分宽度；实收三列保持中性，提成四列浅蓝高亮。
+  const nameWidthPercent = nested ? 16 : 15
+  const numericColumns = includeSupervisor ? 7 : 6
+  const numericWidthPercent = (100 - nameWidthPercent) / numericColumns
   const thBase = nested
     ? 'border-b border-[#dbe3ee] bg-[#e9eff7] px-3 pb-[5px] pt-[7px] text-[11.5px] font-semibold text-[#1e293b]'
     : 'bg-[#eef2f7] px-[14px] py-2 text-xs font-semibold text-[#1e293b]'
-  const thClass = (first = false, total = false) => {
-    const parts = ['whitespace-nowrap', thBase]
-    if (first) parts.push(nested ? 'rounded-l-[6px] pl-2.5 text-left' : 'pl-4 text-left')
-    else parts.push('text-right')
-    if (total) parts.push(nested ? 'rounded-r-[6px]' : 'bg-[#e8eef6]')
+  const thHighlight = nested
+    ? 'border-b border-[#c9d9f3] bg-[#e0eafa] px-3 pb-[5px] pt-[7px] text-[11.5px] font-semibold text-[#1d4ed8]'
+    : 'bg-[#e1ebfb] px-[14px] py-2 text-xs font-semibold text-[#1d4ed8]'
+  const thTotal = nested
+    ? 'border-b border-[#c9d9f3] bg-[#d6e3fa] px-3 pb-[5px] pt-[7px] text-[11.5px] font-bold text-[#1e3a8a]'
+    : 'bg-[#d5e3fa] px-[14px] py-2 text-xs font-bold text-[#1e3a8a]'
+  const thClass = (options?: { first?: boolean; highlight?: boolean; total?: boolean }) => {
+    const parts = ['whitespace-nowrap']
+    const kind = options?.total ? thTotal : options?.highlight ? thHighlight : thBase
+    parts.push(kind)
+    if (options?.first) {
+      parts.push(nested ? 'rounded-l-[6px] pl-2.5 text-left' : 'pl-4 text-left')
+    } else {
+      parts.push('text-right')
+    }
+    if (options?.highlight && !options?.total) parts.push('border-l border-l-[#cddcf4]')
+    if (options?.total) parts.push(nested ? 'rounded-r-[6px]' : 'border-l border-l-[#cddcf4]')
     return parts.join(' ')
   }
   const tdBase = nested
-    ? 'whitespace-nowrap border-t border-[#eef2f6] px-3 py-2 text-right text-[13.5px] group-hover:bg-white/70'
-    : 'whitespace-nowrap border-t border-[#eef2f6] px-[14px] py-[9px] text-right text-sm group-hover:bg-[#fafbfd]'
-  const cellClass = (kind: 'name' | 'num' | 'total', zero: boolean) => {
+    ? 'whitespace-nowrap border-t border-[#eef2f6] px-3 py-2 text-right text-[13.5px]'
+    : 'whitespace-nowrap border-t border-[#eef2f6] px-[14px] py-[9px] text-right text-sm'
+  const cellClass = (kind: 'name' | 'received' | 'commission' | 'total', zero: boolean) => {
     const parts = [tdBase]
     if (kind === 'name') {
       parts.push(nested ? 'pl-2.5 text-left' : 'pl-4 text-left')
+      parts.push('group-hover:bg-white/70')
       if (zero) parts.push(nested ? 'font-medium text-[#64748b]' : 'font-semibold text-[#64748b]')
       else parts.push(nested ? 'font-medium text-[#0f172a]' : 'font-semibold text-[#0f172a]')
-    } else if (kind === 'num') {
+    } else if (kind === 'received') {
+      parts.push('group-hover:bg-[#fafbfd]')
       parts.push(zero ? 'text-[#94a3b8]' : 'text-[#334155]')
+    } else if (kind === 'commission') {
+      parts.push('border-l border-l-[#dbe5f4] bg-[#f6f9ff] group-hover:bg-[#eef4ff] font-medium')
+      parts.push(zero ? 'text-[#94a3b8]' : 'text-[#1e3a8a]')
     } else {
-      if (!nested) parts.push('border-l border-l-[#eef2f6] bg-[#fbfcfe]')
-      if (zero) parts.push('font-medium text-[#94a3b8]')
-      else parts.push('font-bold text-[#0f172a]')
+      parts.push('border-l border-l-[#cddcf4] bg-[#e8f0fe] group-hover:bg-[#dfe9fc]')
+      parts.push(zero ? 'font-medium text-[#94a3b8]' : 'font-bold text-[#1e3a8a]')
     }
     return parts.join(' ')
   }
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[560px] table-fixed border-collapse text-sm">
+      <table
+        className={`w-full table-fixed border-collapse text-sm ${
+          nested ? 'min-w-[980px]' : 'min-w-[1060px]'
+        }`}
+      >
         <colgroup>
-          <col />
-          <col style={{ width: numericWidth }} />
-          <col style={{ width: numericWidth }} />
-          {includeSupervisor && <col style={{ width: numericWidth }} />}
-          <col style={{ width: totalWidth }} />
+          <col style={{ width: `${nameWidthPercent}%` }} />
+          {Array.from({ length: numericColumns }).map((_, index) => (
+            <col key={index} style={{ width: `${numericWidthPercent}%` }} />
+          ))}
         </colgroup>
         <thead>
           <tr>
-            <th className={thClass(true)}>收益人</th>
-            <th className={thClass()}>产品提成</th>
-            <th className={thClass()}>运费提成</th>
-            {includeSupervisor && <th className={thClass()}>主管分成</th>}
-            <th className={thClass(false, true)}>合计</th>
+            <th className={thClass({ first: true })}>收益人</th>
+            <th className={thClass()}>产品实收金额</th>
+            <th className={thClass()}>运费实收金额</th>
+            <th className={thClass()}>总实收金额</th>
+            <th className={thClass({ highlight: true })}>产品提成</th>
+            <th className={thClass({ highlight: true })}>运费提成</th>
+            {includeSupervisor && <th className={thClass({ highlight: true })}>主管分成</th>}
+            <th className={thClass({ highlight: true, total: true })}>提成合计</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((row) => {
             const total = amountsTotal(row.amounts, includeSupervisor)
             const zero = total === 0
+            const receivedTotal = amountsReceivedTotal(row.amounts)
             return (
               <tr key={row.id} className="group">
                 <td className={cellClass('name', zero)}>
@@ -170,14 +210,23 @@ function SummaryTable({
                     )}
                   </span>
                 </td>
-                <td className={cellClass('num', row.amounts.productAmount === 0)}>
+                <td className={cellClass('received', row.amounts.productReceivedAmount === 0)}>
+                  {displayAmount(row.amounts.productReceivedAmount)}
+                </td>
+                <td className={cellClass('received', row.amounts.freightReceivedAmount === 0)}>
+                  {displayAmount(row.amounts.freightReceivedAmount)}
+                </td>
+                <td className={cellClass('received', receivedTotal === 0)}>
+                  {displayAmount(receivedTotal)}
+                </td>
+                <td className={cellClass('commission', row.amounts.productAmount === 0)}>
                   {displayAmount(row.amounts.productAmount)}
                 </td>
-                <td className={cellClass('num', row.amounts.freightAmount === 0)}>
+                <td className={cellClass('commission', row.amounts.freightAmount === 0)}>
                   {displayAmount(row.amounts.freightAmount)}
                 </td>
                 {includeSupervisor && (
-                  <td className={cellClass('num', row.amounts.supervisorAmount === 0)}>
+                  <td className={cellClass('commission', row.amounts.supervisorAmount === 0)}>
                     {displayAmount(row.amounts.supervisorAmount)}
                   </td>
                 )}
@@ -579,11 +628,11 @@ export function CommissionSummary({
                       <div className="overflow-x-auto rounded-[10px] border border-[#e2e8f0]">
                         <table className="w-full min-w-[560px] table-fixed border-collapse text-sm">
                           <colgroup>
-                            <col />
-                            <col style={{ width: 124 }} />
-                            <col style={{ width: 124 }} />
-                            {includeSupervisor && <col style={{ width: 124 }} />}
-                            <col style={{ width: 140 }} />
+                            <col style={{ width: '18%' }} />
+                            <col style={{ width: includeSupervisor ? '20.5%' : '27.3333%' }} />
+                            <col style={{ width: includeSupervisor ? '20.5%' : '27.3333%' }} />
+                            {includeSupervisor && <col style={{ width: '20.5%' }} />}
+                            <col style={{ width: includeSupervisor ? '20.5%' : '27.3333%' }} />
                           </colgroup>
                           <thead>
                             <tr>

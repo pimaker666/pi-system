@@ -223,3 +223,32 @@ test('美元缺结清汇率时业务员与主管都不计入，只提示缺汇�
   assert.equal(totals[0].productAmount, 0)
   assert.equal(totals[0].supervisorAmount, 0)
 })
+
+test('实收金额按结清汇率折算并独立归集到产品与运费结清月份', () => {
+  const totals = summarizeCommissionByPeriod(
+    [
+      row({
+        currency: 'USD',
+        settlement_exchange_rate_to_cny: 7,
+        product_received_amount: 100,
+        product_commission_amount: 10,
+        salesperson_commission_amount: 10,
+        freight_received_amount: 50,
+        freight_cost: 0,
+        freight_commission_rate: 10,
+        freight_commission_amount: 35,
+        clearance_period: '2026-10',
+        freight_clearance_status: 'confirmed',
+        freight_clearance_period: '2026-11',
+      }),
+    ],
+    { includeSupervisorShares: true },
+  )
+
+  const productMonth = totals.find((total) => total.period === '2026-10')
+  const freightMonth = totals.find((total) => total.period === '2026-11')
+  assert.equal(productMonth?.productReceivedAmount, 700)
+  assert.equal(productMonth?.freightReceivedAmount, 0)
+  assert.equal(freightMonth?.productReceivedAmount, 0)
+  assert.equal(freightMonth?.freightReceivedAmount, 350)
+})

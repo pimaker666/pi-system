@@ -123,6 +123,10 @@ export interface CommissionSummaryTotal {
   freightAmount: number
   /** 主管分成（split 从业务员提成划出，extra 公司额外计提）。 */
   supervisorAmount: number
+  /** 已结清产品的产品实收金额（折算人民币）。 */
+  productReceivedAmount: number
+  /** 已结清运费对应的运费实收金额（折算人民币）。 */
+  freightReceivedAmount: number
   missingRateCount: number
 }
 
@@ -148,6 +152,8 @@ export function summarizeCommissionByPeriod(
       productAmount: 0,
       freightAmount: 0,
       supervisorAmount: 0,
+      productReceivedAmount: 0,
+      freightReceivedAmount: 0,
       missingRateCount: 0,
     }
     totals.set(key, total)
@@ -169,6 +175,7 @@ export function summarizeCommissionByPeriod(
       } else {
         const salespersonTotal = ensureTotal(row.salesperson_name, productPeriod)
         salespersonTotal.productAmount += row.salesperson_commission_amount * rate
+        salespersonTotal.productReceivedAmount += row.product_received_amount * rate
         if (options?.includeSupervisorShares && row.supervisor_id && row.supervisor_amount > 0) {
           const supervisorName = row.supervisor_name?.trim() || '主管'
           ensureTotal(supervisorName, productPeriod).supervisorAmount +=
@@ -185,8 +192,13 @@ export function summarizeCommissionByPeriod(
         snapshot > 0 || (row.freight_cost === 0 && row.freight_received_amount === 0)
           ? snapshot
           : Math.round(((legacyFreight * row.freight_commission_rate) / 100) * 10000) / 10000
-      ensureTotal(row.salesperson_name, freightPeriod).freightAmount +=
-        freightCommission
+      const freightTotal = ensureTotal(row.salesperson_name, freightPeriod)
+      freightTotal.freightAmount += freightCommission
+      if (rate != null) {
+        freightTotal.freightReceivedAmount += row.freight_received_amount * rate
+      } else if (!productPeriod) {
+        freightTotal.missingRateCount += 1
+      }
     }
   }
   return [...totals.values()].sort(
