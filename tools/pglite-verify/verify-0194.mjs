@@ -307,7 +307,7 @@ await db.exec(`
 
   insert into public.finance_business_order_item_commission_clearances (
     business_order_item_id, period, status, submitted_by, commission_amount_snapshot
-  ) values ('${ids.itemC}', '2026-11-01', 'confirmed', '${ids.finance}', 630);
+  ) values ('${ids.itemC}', '2026-11-01', 'confirmed', '${ids.finance}', 90);
 `)
 
 await setUser(ids.finance)
