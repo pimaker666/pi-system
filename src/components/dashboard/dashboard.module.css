@@ -241,3 +241,89 @@
   .perfCurValue { font-size: 17px; }
   .statStrip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* 今年每月业绩（双币种分开展示） */
+.yearCard { overflow: hidden; }
+.yearPerfBody {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+  padding: 0 18px 14px;
+  align-items: stretch;
+}
+.yearPanel {
+  border: 1px solid #e3eaf5;
+  border-radius: 12px;
+  padding: 12px 12px 10px;
+  min-width: 0;
+}
+.yearPanelCny { border-color: #fbdcbf; background: #fff8f1; }
+.yearPanelUsd { border-color: #cfddf7; background: #f5f9ff; }
+.yearPanelHead {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+  margin-bottom: 10px;
+}
+.yearDept {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; font-weight: 700; line-height: 1.2;
+}
+.yearDept i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; }
+.yearDeptCny { color: #ea580c; }
+.yearDeptCny i { background: #ea580c; }
+.yearDeptUsd { color: #1d4ed8; }
+.yearDeptUsd i { background: #1d4ed8; }
+.yearDeptSub { margin-top: 4px; font-size: 11px; color: #94a3b8; }
+.yearTotalWrap { text-align: right; min-width: 0; }
+.yearTotal {
+  font-size: 17px; font-weight: 750; letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums; white-space: nowrap; color: #0f172a;
+}
+.yearTotalMeta { margin-top: 2px; font-size: 11px; color: #64748b; }
+.yearUnitRow {
+  display: flex; justify-content: flex-end; margin-bottom: 2px;
+  font-size: 10px; color: #94a3b8;
+}
+.yearChart {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 4px;
+  align-items: end;
+}
+.yearCol { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.yearVal {
+  height: 16px; line-height: 16px;
+  font-size: 10px; font-weight: 600; color: #64748b;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.yearValZero { color: #cbd5e1; font-weight: 500; }
+.yearBarArea {
+  width: 100%; height: 132px;
+  display: flex; align-items: flex-end; justify-content: center;
+  border-bottom: 1px solid #dfe6f1;
+  background-image: linear-gradient(to top, rgba(148, 163, 184, 0.10) 1px, transparent 1px);
+  background-size: 100% 33.333%;
+}
+.yearBar {
+  display: block; width: 62%; max-width: 24px; min-width: 8px;
+  border-radius: 5px 5px 2px 2px;
+  opacity: 0.96;
+}
+.yearPanelCny .yearBar { background: linear-gradient(180deg, #fb923c, #ea580c); }
+.yearPanelUsd .yearBar { background: linear-gradient(180deg, #60a5fa, #1d4ed8); }
+.yearColCurrent .yearBar { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.75); }
+.yearCol:hover .yearBar { filter: brightness(0.95); }
+.yearMonth {
+  margin-top: 6px; font-size: 10px; color: #94a3b8; line-height: 1.2; white-space: nowrap;
+}
+.yearColCurrent .yearMonth { color: #334155; font-weight: 700; }
+.yearFoot {
+  padding: 9px 18px 12px;
+  border-top: 1px dashed #e5ebf5;
+  font-size: 11px; color: #94a3b8; line-height: 1.5;
+}
+@media (max-width: 860px) {
+  .yearPerfBody { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 520px) {
+  .yearVal { font-size: 9px; }
+}

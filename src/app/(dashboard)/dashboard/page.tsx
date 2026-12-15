@@ -31,11 +31,13 @@ import {
 import {
   EMPTY_DASHBOARD_PERFORMANCE_SUMMARY,
   EMPTY_DASHBOARD_SHIPMENT_STATS,
+  fetchDashboardMonthlyCurrencyPerformance,
   fetchDashboardMonthlyReceived,
   fetchDashboardPerformanceSummary,
   fetchDashboardShipmentStats,
   fetchDashboardTargetSnapshot,
   summarizeDashboardTargetRows,
+  type DashboardMonthlyCurrencyPerformance,
   type DashboardPerformanceSummary,
   type DashboardTargetProgress,
   type DashboardTargetSnapshot,
@@ -538,6 +540,129 @@ function RankBoard({
   )
 }
 
+function MonthlyCurrencyPanel({
+  tone,
+  title,
+  unitLabel,
+  rows,
+  currentMonthKey,
+}: {
+  tone: 'CNY' | 'USD'
+  title: string
+  unitLabel: string
+  rows: DashboardMonthlyCurrencyPerformance[]
+  currentMonthKey: string
+}) {
+  const isCny = tone === 'CNY'
+  const valueOf = (row: DashboardMonthlyCurrencyPerformance) => (isCny ? row.cnyAmount : row.usdAmount)
+  const countOf = (row: DashboardMonthlyCurrencyPerformance) => (isCny ? row.cnyOrderCount : row.usdOrderCount)
+  const maxValue = rows.reduce((max, row) => Math.max(max, valueOf(row)), 0)
+  const total = rows.reduce((sum, row) => sum + valueOf(row), 0)
+  const totalCount = rows.reduce((sum, row) => sum + countOf(row), 0)
+
+  return (
+    <div className={`${styles.yearPanel} ${isCny ? styles.yearPanelCny : styles.yearPanelUsd}`}>
+      <div className={styles.yearPanelHead}>
+        <div>
+          <span className={`${styles.yearDept} ${isCny ? styles.yearDeptCny : styles.yearDeptUsd}`}>
+            <i />
+            {title}
+          </span>
+          <div className={styles.yearDeptSub}>每月订单总金额</div>
+        </div>
+        <div className={styles.yearTotalWrap}>
+          <div className={styles.yearTotal}>
+            {isCny ? formatWholeCny(total) : formatCurrency(total, 'USD')}
+          </div>
+          <div className={styles.yearTotalMeta}>全年 {totalCount} 笔订单</div>
+        </div>
+      </div>
+      <div className={styles.yearUnitRow}>单位：{unitLabel}</div>
+      <div className={styles.yearChart}>
+        {rows.map((row) => {
+          const amount = valueOf(row)
+          const count = countOf(row)
+          const monthNumber = Number(row.monthKey.slice(5, 7))
+          const isCurrent = row.monthKey === currentMonthKey
+          const height = maxValue > 0 && amount > 0
+            ? Math.min(100, Math.max(2, (amount / maxValue) * 100))
+            : 0
+          const compact = amount <= 0
+            ? '—'
+            : isCny
+              ? (amount / 10000).toFixed(1)
+              : (amount / 10000).toFixed(2)
+          const titleText = `${monthNumber} 月 · ${title} ${formatCurrency(amount, tone)} · ${count} 笔`
+          return (
+            <div
+              key={row.monthKey}
+              className={`${styles.yearCol} ${isCurrent ? styles.yearColCurrent : ''}`}
+              title={titleText}
+            >
+              <span className={`${styles.yearVal} ${amount <= 0 ? styles.yearValZero : ''}`}>
+                {compact}
+              </span>
+              <div className={styles.yearBarArea}>
+                {height > 0 ? <span className={styles.yearBar} style={{ height: `${height}%` }} /> : null}
+              </div>
+              <span className={styles.yearMonth}>{monthNumber}月</span>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function MonthlyPerformanceCard({
+  yearKey,
+  rows,
+  currentMonthKey,
+}: {
+  yearKey: string
+  rows: DashboardMonthlyCurrencyPerformance[]
+  currentMonthKey: string
+}) {
+  return (
+    <section className={`${styles.card} ${styles.yearCard}`} aria-label="今年每月业绩">
+      <div className={styles.recentHead}>
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className={styles.cardTitle}>今年每月业绩</h2>
+            <span className={styles.tag}>{yearKey} 年</span>
+          </div>
+          <p className={styles.cardDesc}>
+            按下单日期归属月份 · 按订单总金额统计（作废订单不计入）；1688 人民币与外贸美元分开展示、各自独立刻度
+          </p>
+        </div>
+        <Link href="/finance/performance" className={styles.kpiLink}>
+          查看业务业绩
+          <ChevronRight size={13} />
+        </Link>
+      </div>
+      <div className={styles.yearPerfBody}>
+        <MonthlyCurrencyPanel
+          tone="CNY"
+          title="1688 部 · 人民币"
+          unitLabel="万元"
+          rows={rows}
+          currentMonthKey={currentMonthKey}
+        />
+        <MonthlyCurrencyPanel
+          tone="USD"
+          title="外贸部 · 美元"
+          unitLabel="万美元"
+          rows={rows}
+          currentMonthKey={currentMonthKey}
+        />
+      </div>
+      <div className={styles.yearFoot}>
+        统计口径：订单总金额（人民币取原币合计、美元取原币合计），按下单日期归属月份，作废订单不计入；左右两图分别按各自币种最大值缩放，悬浮月份可查看精确金额与订单数。
+      </div>
+    </section>
+  )
+}
+
 function ManagerPerformanceCard({
   monthLabel,
   monthKey,
@@ -987,6 +1112,11 @@ export default async function DashboardPage() {
   const monthKey = getBusinessTargetPeriodKey('month', now)
   const quarterKey = getBusinessTargetPeriodKey('quarter', now)
   const yearKey = getBusinessTargetPeriodKey('year', now)
+  const yearFrom = `${yearKey}-01-01`
+  const yearTo = `${yearKey}-12-31`
+  const yearMonthKeys = Array.from({ length: 12 }, (_, index) =>
+    `${yearKey}-${String(index + 1).padStart(2, '0')}`,
+  )
   const salespersonFilter = isSales ? [profile.id] : undefined
   const monthLabel = `${monthRange.dateFrom.slice(0, 4)} 年 ${Number(
     monthRange.dateFrom.slice(5, 7),
@@ -1062,6 +1192,13 @@ export default async function DashboardPage() {
         }).catch(() => null)
       : Promise.resolve<DashboardPerformanceSummary | null>(null),
     isManager || isSalesView
+      ? fetchDashboardMonthlyCurrencyPerformance(supabase, {
+          dateFrom: yearFrom,
+          dateTo: yearTo,
+          salespersonIds: salespersonFilter,
+        }).catch(() => [] as DashboardMonthlyCurrencyPerformance[])
+      : Promise.resolve<DashboardMonthlyCurrencyPerformance[]>([]),
+    isManager || isSalesView
       ? fetchDashboardTargetSnapshot(supabase, 'month', monthKey)
       : Promise.resolve(EMPTY_TARGET_SNAPSHOT),
     isManager || isSalesView
@@ -1098,6 +1235,7 @@ export default async function DashboardPage() {
     monthOrders,
     extraCounts,
     summaryResult,
+    monthlyCurrencyRaw,
     monthTargetSnap,
     quarterTargetSnap,
     yearTargetSnap,
@@ -1115,6 +1253,17 @@ export default async function DashboardPage() {
     monthKey: key,
     value: Number(monthlyReceivedRaw[key] ?? 0),
   }))
+  const monthlyCurrencyMap = new Map(monthlyCurrencyRaw.map((row) => [row.monthKey, row]))
+  const yearMonthlyPerformance: DashboardMonthlyCurrencyPerformance[] = yearMonthKeys.map(
+    (monthKey) =>
+      monthlyCurrencyMap.get(monthKey) ?? {
+        monthKey,
+        cnyAmount: 0,
+        usdAmount: 0,
+        cnyOrderCount: 0,
+        usdOrderCount: 0,
+      },
+  )
 
   const recentPis: RecentPiItem[] = (
     (pisResult.data ?? []) as unknown as RawPi[]
@@ -1399,6 +1548,12 @@ export default async function DashboardPage() {
             currentMonthKey={monthKey}
           />
 
+          <MonthlyPerformanceCard
+            yearKey={yearKey}
+            rows={yearMonthlyPerformance}
+            currentMonthKey={monthKey}
+          />
+
           <div className={styles.main}>
             <section className={styles.card} aria-label="我的待办">
               <div className={styles.cardHead}>
@@ -1659,6 +1814,12 @@ export default async function DashboardPage() {
             monthUnsettledCount={extraCounts.monthUnsettledCount}
             showProfit={financeAccess.profit}
             profitRows={profitRows}
+          />
+
+          <MonthlyPerformanceCard
+            yearKey={yearKey}
+            rows={yearMonthlyPerformance}
+            currentMonthKey={monthKey}
           />
 
           <div className={styles.main}>
