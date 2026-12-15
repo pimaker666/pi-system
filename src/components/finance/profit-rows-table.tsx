@@ -156,6 +156,14 @@ export function ProfitRowsTable({
             <SortableHead label="实收" sortKey="received_amount" sort={sort} onSort={toggleSort} />
             <SortableHead label="产品成本" sortKey="product_cost" sort={sort} onSort={toggleSort} />
             <SortableHead label="运费成本" sortKey="freight_cost" sort={sort} onSort={toggleSort} />
+            <SortableHead label="利润" sortKey="profit_amount" sort={sort} onSort={toggleSort} />
+            <SortableHead label="利润率" sortKey="profit_rate" sort={sort} onSort={toggleSort} />
+            <SortableHead
+              label="产品利润率"
+              sortKey="product_profit_rate"
+              sort={sort}
+              onSort={toggleSort}
+            />
             <SortableHead
               label="产品提成（业务员）"
               sortKey="salesperson_commission_amount"
@@ -175,14 +183,6 @@ export function ProfitRowsTable({
               onSort={toggleSort}
             />
             <SortableHead label="手续费" sortKey="fee_amount" sort={sort} onSort={toggleSort} />
-            <SortableHead label="利润" sortKey="profit_amount" sort={sort} onSort={toggleSort} />
-            <SortableHead label="利润率" sortKey="profit_rate" sort={sort} onSort={toggleSort} />
-            <SortableHead
-              label="产品利润率"
-              sortKey="product_profit_rate"
-              sort={sort}
-              onSort={toggleSort}
-            />
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -208,6 +208,15 @@ export function ProfitRowsTable({
               <TableCell className="text-right tabular-nums">{money(row.received_amount)}</TableCell>
               <TableCell className="text-right tabular-nums">{money(row.product_cost)}</TableCell>
               <TableCell className="text-right tabular-nums">{money(row.freight_cost)}</TableCell>
+              <TableCell className="text-right font-medium tabular-nums text-emerald-600">
+                {money(row.profit_amount)}
+              </TableCell>
+              <TableCell className="text-right tabular-nums text-muted-foreground">
+                {percentText(profitRatePercent(row))}
+              </TableCell>
+              <TableCell className="text-right tabular-nums text-muted-foreground">
+                {percentText(productProfitRatePercent(row))}
+              </TableCell>
               <TableCell className="text-right tabular-nums">
                 {money(row.salesperson_commission_amount)}
               </TableCell>
@@ -225,15 +234,6 @@ export function ProfitRowsTable({
               </TableCell>
               <TableCell className="text-right tabular-nums">{money(row.freight_commission_amount)}</TableCell>
               <TableCell className="text-right tabular-nums">{money(row.fee_amount)}</TableCell>
-              <TableCell className="text-right font-medium tabular-nums text-emerald-600">
-                {money(row.profit_amount)}
-              </TableCell>
-              <TableCell className="text-right tabular-nums text-muted-foreground">
-                {percentText(profitRatePercent(row))}
-              </TableCell>
-              <TableCell className="text-right tabular-nums text-muted-foreground">
-                {percentText(productProfitRatePercent(row))}
-              </TableCell>
             </TableRow>
           ))}
           {rows.length === 0 && (
