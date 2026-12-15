@@ -13,15 +13,26 @@ import {
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-/** 单次最多导出的订单数，避免一次生成过大的工作簿。 */
-const EXPORT_ORDER_LIMIT = 5000
+/** 单次最多导出的商品行数，避免一次生成过大的工作簿。 */
+const EXPORT_ROW_LIMIT = 5000
 
 const MONEY_FORMAT = '#,##0.00'
 const PERCENT_FORMAT = '0.00%'
 
+const SHIPPING_LABELS: Record<string, string> = {
+  stock: '现货',
+  sample: '现货样品',
+  custom_sample: '定制打样',
+  custom: '定制',
+  purchase: '外采',
+}
+
 const COLUMNS = [
   '归属月',
   '订单号',
+  '商品名称',
+  '商品SKU',
+  '发货分类',
   '店铺',
   '业务员',
   '实收',
@@ -31,11 +42,11 @@ const COLUMNS = [
   '运费提成',
   '手续费',
   '利润',
-  '订单利润率',
+  '利润率',
   '产品利润率',
 ] as const
 
-const WIDTHS = [10, 24, 20, 14, 14, 14, 14, 14, 14, 12, 14, 10, 12]
+const WIDTHS = [10, 24, 30, 18, 12, 20, 14, 14, 14, 14, 14, 14, 12, 14, 10, 12]
 
 function styleHeader(row: ExcelJS.Row) {
   row.height = 26
@@ -80,10 +91,10 @@ export async function GET(request: Request) {
 
   try {
     const rows = await getBusinessOrderProfitRowsForRange({ periods: range.periods })
-    if (rows.length > EXPORT_ORDER_LIMIT) {
+    if (rows.length > EXPORT_ROW_LIMIT) {
       return NextResponse.json(
         {
-          error: `${range.label}共有 ${rows.length} 单，单次最多导出 ${EXPORT_ORDER_LIMIT} 单，请缩小范围`,
+          error: `${range.label}共有 ${rows.length} 个商品行，单次最多导出 ${EXPORT_ROW_LIMIT} 个商品行，请缩小范围`,
         },
         { status: 413 },
       )
@@ -128,9 +139,13 @@ export async function GET(request: Request) {
       totalFee += row.fee_amount
       totalProfit += row.profit_amount
 
+      const category = row.shipping_category
       const excelRow = sheet.addRow([
         row.profit_period,
         row.external_order_number || row.order_number,
+        row.product_name ?? '',
+        row.product_sku ?? '',
+        category ? (SHIPPING_LABELS[category] ?? category) : '',
         row.shop_name ?? '',
         row.salesperson_name ?? '',
         row.received_amount,
@@ -144,16 +159,19 @@ export async function GET(request: Request) {
         productProfitRate,
       ])
       styleBody(excelRow)
-      for (let column = 5; column <= 11; column += 1) {
+      for (let column = 8; column <= 14; column += 1) {
         excelRow.getCell(column).numFmt = MONEY_FORMAT
       }
-      excelRow.getCell(12).numFmt = PERCENT_FORMAT
-      excelRow.getCell(13).numFmt = PERCENT_FORMAT
+      excelRow.getCell(15).numFmt = PERCENT_FORMAT
+      excelRow.getCell(16).numFmt = PERCENT_FORMAT
     }
 
     if (sortedRows.length > 0) {
       const totalRow = sheet.addRow([
         '合计',
+        '',
+        '',
+        '',
         '',
         '',
         '',
@@ -174,11 +192,11 @@ export async function GET(request: Request) {
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } }
         cell.border = { top: { style: 'thin', color: { argb: 'FFCBD5E1' } } }
       })
-      for (let column = 5; column <= 11; column += 1) {
+      for (let column = 8; column <= 14; column += 1) {
         totalRow.getCell(column).numFmt = MONEY_FORMAT
       }
-      totalRow.getCell(12).numFmt = PERCENT_FORMAT
-      totalRow.getCell(13).numFmt = PERCENT_FORMAT
+      totalRow.getCell(15).numFmt = PERCENT_FORMAT
+      totalRow.getCell(16).numFmt = PERCENT_FORMAT
       sheet.autoFilter = {
         from: { row: 1, column: 1 },
         to: { row: 1 + sortedRows.length, column: COLUMNS.length },

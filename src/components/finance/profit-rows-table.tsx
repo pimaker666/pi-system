@@ -39,6 +39,19 @@ function percentText(value: number) {
   return `${value.toFixed(2)}%`
 }
 
+const SHIPPING_LABELS: Record<string, string> = {
+  stock: '现货',
+  sample: '现货样品',
+  custom_sample: '定制打样',
+  custom: '定制',
+  purchase: '外采',
+}
+
+function shippingLabel(category: string | null | undefined) {
+  if (!category) return '—'
+  return SHIPPING_LABELS[category] ?? category
+}
+
 function SortableHead({
   label,
   sortKey,
@@ -91,6 +104,10 @@ export function ProfitRowsTable({
     () => (sort ? sortProfitRows(rows, sort.key, sort.direction) : rows),
     [rows, sort],
   )
+  const orderCount = useMemo(
+    () => new Set(rows.map((row) => row.order_id)).size,
+    [rows],
+  )
 
   // 导出链接带上当前排序，服务端按同一顺序写 Excel；未排序时保持原顺序。
   const sortedExportHref = sort
@@ -108,13 +125,15 @@ export function ProfitRowsTable({
     <section className="overflow-hidden rounded-xl border bg-card">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3">
         <div>
-          <h2 className="text-sm font-medium">双结清订单明细</h2>
+          <h2 className="text-sm font-medium">双结清商品明细</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            {rangeLabel} · 点击数字表头可切换升序/降序
+            {rangeLabel} · 按已双结清商品行展示，同一订单现货与定制可分别结清 · 点击数字表头可切换升序/降序
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <span className="text-xs text-muted-foreground">共 {rows.length} 单</span>
+          <span className="text-xs text-muted-foreground">
+            共 {rows.length} 个商品行{orderCount > 0 ? `（${orderCount} 单）` : ''}
+          </span>
           {rows.length > 0 && (
             <Button asChild type="button" variant="outline" size="sm">
               <a href={sortedExportHref}>
@@ -125,11 +144,13 @@ export function ProfitRowsTable({
           )}
         </div>
       </div>
-      <Table className="min-w-[1400px]" containerClassName="max-h-[560px]">
+      <Table className="min-w-[1680px]" containerClassName="max-h-[560px]">
         <TableHeader>
           <TableRow>
             <TableHead className="sticky top-0 z-20 bg-background shadow-sm">归属月</TableHead>
             <TableHead className="sticky top-0 z-20 bg-background shadow-sm">订单号</TableHead>
+            <TableHead className="sticky top-0 z-20 bg-background shadow-sm">商品</TableHead>
+            <TableHead className="sticky top-0 z-20 bg-background shadow-sm">分类</TableHead>
             <TableHead className="sticky top-0 z-20 bg-background shadow-sm">店铺</TableHead>
             <TableHead className="sticky top-0 z-20 bg-background shadow-sm">业务员</TableHead>
             <SortableHead label="实收" sortKey="received_amount" sort={sort} onSort={toggleSort} />
@@ -149,7 +170,7 @@ export function ProfitRowsTable({
             />
             <SortableHead label="手续费" sortKey="fee_amount" sort={sort} onSort={toggleSort} />
             <SortableHead label="利润" sortKey="profit_amount" sort={sort} onSort={toggleSort} />
-            <SortableHead label="订单利润率" sortKey="profit_rate" sort={sort} onSort={toggleSort} />
+            <SortableHead label="利润率" sortKey="profit_rate" sort={sort} onSort={toggleSort} />
             <SortableHead
               label="产品利润率"
               sortKey="product_profit_rate"
@@ -159,10 +180,23 @@ export function ProfitRowsTable({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {sortedRows.map((row) => (
-            <TableRow key={row.order_id}>
+          {sortedRows.map((row, index) => (
+            <TableRow key={row.item_id ?? `${row.order_id}:${index}`}>
               <TableCell>{row.profit_period}</TableCell>
               <TableCell className="font-medium">{row.external_order_number || row.order_number}</TableCell>
+              <TableCell>
+                <div className="max-w-[260px] truncate font-medium" title={row.product_name ?? ''}>
+                  {row.product_name || '—'}
+                </div>
+                {row.product_sku && (
+                  <div className="mt-0.5 text-xs text-muted-foreground">{row.product_sku}</div>
+                )}
+              </TableCell>
+              <TableCell>
+                <span className="inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                  {shippingLabel(row.shipping_category)}
+                </span>
+              </TableCell>
               <TableCell>{row.shop_name || '—'}</TableCell>
               <TableCell>{row.salesperson_name || '—'}</TableCell>
               <TableCell className="text-right tabular-nums">{money(row.received_amount)}</TableCell>
@@ -184,8 +218,8 @@ export function ProfitRowsTable({
           ))}
           {rows.length === 0 && (
             <TableRow>
-              <TableCell colSpan={13} className="py-12 text-center text-muted-foreground">
-                所选范围暂无双结清订单
+              <TableCell colSpan={15} className="py-12 text-center text-muted-foreground">
+                所选范围暂无双结清商品行
               </TableCell>
             </TableRow>
           )}

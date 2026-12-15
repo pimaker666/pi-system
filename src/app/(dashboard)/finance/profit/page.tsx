@@ -119,6 +119,7 @@ const DIMENSIONS: {
 
 function summarize(rows: BusinessOrderProfitRow[], dimension: (typeof DIMENSIONS)[number]): GroupRow[] {
   const groups = new Map<string, GroupRow>()
+  const orderIdsByKey = new Map<string, Set<string>>()
   for (const row of rows) {
     const label = dimension.value(row)
     const key = dimension.key(row)
@@ -132,7 +133,12 @@ function summarize(rows: BusinessOrderProfitRow[], dimension: (typeof DIMENSIONS
       productCost: 0,
       productCommission: 0,
     }
-    group.count += 1
+    const orderIds = orderIdsByKey.get(key) ?? new Set<string>()
+    if (!orderIds.has(row.order_id)) {
+      orderIds.add(row.order_id)
+      group.count += 1
+    }
+    orderIdsByKey.set(key, orderIds)
     group.received += row.received_amount
     group.profit += row.profit_amount
     group.productReceived += row.product_received_amount
@@ -358,7 +364,8 @@ export default async function FinanceProfitPage({
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">利润核算</h1>
             <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
-              仅纳入产品成本与提成均已结清的订单；金额按结清汇率统一折算为人民币，归属月份取两者最后确认的月份。
+              按已完成成本结清与提成结清（确认状态）的商品行独立纳入；同一订单的现货与定制商品行可分别结清、分别进入利润核算。
+              订单级实收、运费、手续费与运费提成按各商品行实收权重分摊，金额按结清汇率统一折算为人民币，归属月份取该商品行两者较晚确认的月份。
               支持按全年或任意月份区间汇总，默认展示本年全年；其他运费、人工工资和其他费用仍按月录入，可直归店铺、分摊到多个店铺或归属公司，形成摊后净利。
             </p>
           </div>
@@ -377,7 +384,7 @@ export default async function FinanceProfitPage({
             <div className="flex items-center gap-2 text-sm text-primary">
               {netLabel}
               <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium">
-                {canManageExpenses ? '扣除月度费用' : '双结清订单'}
+                {canManageExpenses ? '扣除月度费用' : '双结清商品行'}
               </span>
             </div>
             <div className="mt-1 text-xl font-semibold tabular-nums text-primary">{money(netProfit)}</div>
@@ -460,12 +467,12 @@ export default async function FinanceProfitPage({
             <details className="text-xs text-muted-foreground">
               <summary className="cursor-pointer text-primary">计算口径与数据来源</summary>
               <div className="mt-2 space-y-1 leading-6">
-                <p>① 纳入范围：订单未作废，且每个商品行都已完成成本结清和提成结清（确认状态）；美元订单还需已填写结清汇率。</p>
-                <p>② 归属月份：取成本结清月份与提成结清月份中较晚的一个。</p>
-                <p>③ 实收：（订单销售金额 + 有效客户转账分摊）× 结清汇率；运费实收同理。</p>
-                <p>④ 产品成本：Σ(结清单价 × 数量)；运费成本、运费提成率取订单成本页填写值。</p>
-                <p>⑤ 产品提成：商品行实收 × 提成率；运费提成：(运费实收 − 运费成本) × 运费提成率。</p>
-                <p>⑥ 手续费：优先取订单录入的手续费，未填时取利润页手工维护值，均按汇率折算。</p>
+                <p>① 纳入范围：订单未作废，且商品行已完成成本结清和提成结清（确认状态）；美元订单还需已填写结清汇率。同一订单逐商品行判断，未双结清的商品行不进入核算。</p>
+                <p>② 归属月份：逐商品行取成本结清月份与提成结清月份中较晚的一个。</p>
+                <p>③ 实收：订单产品实收与运费实收合计按各商品行实收权重（静态产品实收/行金额 + 有效产品行分摊）分摊；订单实收 =（订单销售金额 + 有效客户转账分摊）× 结清汇率。</p>
+                <p>④ 产品成本：该商品行结清单价 × 数量；运费成本、运费提成与手续费按商品行实收权重分摊。</p>
+                <p>⑤ 产品提成：商品行实收 × 提成率；运费提成：(订单运费实收 − 运费成本) × 运费提成率（有结清快照时优先快照），再按商品行权重分摊。</p>
+                <p>⑥ 手续费：优先取订单录入的手续费，未填时取利润页手工维护值，均按汇率折算后按商品行权重分摊。</p>
                 <p>⑦ 其他费用：按月录入的其他运费、人工工资和其他费用，可直归店铺、分摊到多个店铺或归属公司；公司费用不摊入店铺，全额从总利润扣减；订单明细仍保留分摊前利润。</p>
               </div>
             </details>
@@ -487,7 +494,7 @@ export default async function FinanceProfitPage({
                       </>
                     ) : '。'}
                   </>
-                ) : '所选范围暂无已结清订单。'}
+                ) : '所选范围暂无已双结清商品行。'}
               </p>
             </div>
             {canManageExpenses && (
@@ -513,7 +520,7 @@ export default async function FinanceProfitPage({
             <div>
               <div className="text-xs font-medium text-muted-foreground">提示</div>
               <p className="mt-1 leading-6 text-muted-foreground">
-                本页仅统计已双结清订单；未结清或美元订单缺结清汇率的订单不纳入，避免利润因未确认成本而虚高。
+                本页逐商品行统计已双结清记录；未结清或美元订单缺结清汇率的商品行不纳入，避免利润因未确认成本而虚高。
               </p>
             </div>
           </div>

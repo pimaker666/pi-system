@@ -1052,9 +1052,16 @@ export function PerformanceManager({
       CNY: { orderCount: 0, received: 0, deductions: 0, profit: 0 },
       USD: { orderCount: 0, received: 0, deductions: 0, profit: 0 },
     }
+    const orderIds = {
+      CNY: new Set<string>(),
+      USD: new Set<string>(),
+    }
     return profitRows.reduce((result, row) => {
       const target = result[row.currency]
-      target.orderCount += 1
+      if (!orderIds[row.currency].has(row.order_id)) {
+        orderIds[row.currency].add(row.order_id)
+        target.orderCount += 1
+      }
       target.received += row.received_amount
       target.deductions += row.product_cost + row.freight_cost + row.commission_amount + row.fee_amount
       target.profit += row.profit_amount
@@ -1182,7 +1189,7 @@ export function PerformanceManager({
         <Card>
           <CardContent className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <div className="text-xs text-muted-foreground">双结清订单利润</div>
+              <div className="text-xs text-muted-foreground">双结清商品利润</div>
               {rate ? (
                 <div className="mt-1 text-xl font-semibold tabular-nums">
                   {formatCny(consolidatedProfit ?? 0)}

@@ -5,6 +5,7 @@ import {
   allocateByWeights,
   expenseByShop,
   round2,
+  shopStatsFromRows,
   totalsFromExpenseEntries,
   weightsForBasis,
   type ProfitExpenseEntry,
@@ -14,6 +15,58 @@ import {
 function sum(values: number[]) {
   return round2(values.reduce((total, value) => total + value, 0))
 }
+
+test('同一订单多个双结清商品行按订单去重统计订单数', () => {
+  const rows = [
+    {
+      order_id: 'o1',
+      item_id: 'i1',
+      profit_period: '2026-10',
+      order_date: '2026-10-01',
+      order_number: 'SO-1',
+      external_order_number: null,
+      shop_id: 's1',
+      shop_name: '店铺 A',
+      salesperson_name: '业务',
+      currency: 'CNY' as const,
+      received_amount: 600,
+      product_received_amount: 600,
+      product_cost: 300,
+      freight_cost: 0,
+      commission_amount: 0,
+      product_commission_amount: 0,
+      freight_commission_amount: 0,
+      fee_amount: 12,
+      profit_amount: 288,
+    },
+    {
+      order_id: 'o1',
+      item_id: 'i2',
+      profit_period: '2026-12',
+      order_date: '2026-10-01',
+      order_number: 'SO-1',
+      external_order_number: null,
+      shop_id: 's1',
+      shop_name: '店铺 A',
+      salesperson_name: '业务',
+      currency: 'CNY' as const,
+      received_amount: 200,
+      product_received_amount: 200,
+      product_cost: 100,
+      freight_cost: 0,
+      commission_amount: 0,
+      product_commission_amount: 0,
+      freight_commission_amount: 0,
+      fee_amount: 4,
+      profit_amount: 96,
+    },
+  ]
+  const stats = shopStatsFromRows(rows)
+  assert.equal(stats.length, 1)
+  assert.equal(stats[0].orderCount, 1)
+  assert.equal(stats[0].revenue, 800)
+  assert.equal(stats[0].profit, 384)
+})
 
 function stats(): ShopStat[] {
   return [

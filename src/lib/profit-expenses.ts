@@ -126,6 +126,7 @@ export function expenseByShop(entries: ProfitExpenseEntry[]): Map<string, number
 
 export function shopStatsFromRows(rows: BusinessOrderProfitRow[]): ShopStat[] {
   const map = new Map<string, ShopStat>()
+  const orderIdsByShop = new Map<string, Set<string>>()
   for (const row of rows) {
     const shopId = row.shop_id ?? '__unassigned__'
     const shopName = row.shop_name ?? '未分配店铺'
@@ -136,9 +137,14 @@ export function shopStatsFromRows(rows: BusinessOrderProfitRow[]): ShopStat[] {
       profit: 0,
       orderCount: 0,
     }
+    const orderIds = orderIdsByShop.get(shopId) ?? new Set<string>()
+    if (!orderIds.has(row.order_id)) {
+      orderIds.add(row.order_id)
+      stat.orderCount += 1
+    }
+    orderIdsByShop.set(shopId, orderIds)
     stat.revenue += row.received_amount
     stat.profit += row.profit_amount
-    stat.orderCount += 1
     map.set(shopId, stat)
   }
   return [...map.values()].sort((a, b) => b.revenue - a.revenue)

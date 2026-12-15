@@ -2,13 +2,19 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 export interface BusinessOrderProfitRow {
   order_id: string
+  /** 双结清商品行 ID；同一订单可能返回多行（现货/定制分别结清）。 */
+  item_id?: string
   profit_period: string
   order_date: string
   order_number: string
   external_order_number: string | null
-  shop_id: string | null
   shop_name: string | null
   salesperson_name: string | null
+  product_name?: string | null
+  product_sku?: string | null
+  shipping_category?: string | null
+  quantity?: number
+  shop_id?: string | null
   currency: 'CNY'
   received_amount: number
   product_received_amount: number
@@ -26,6 +32,10 @@ function normalizeProfitRows(data: unknown): BusinessOrderProfitRow[] {
   return rows.map((row) => ({
     ...row,
     shop_id: row.shop_id ?? null,
+    product_name: row.product_name ?? null,
+    product_sku: row.product_sku ?? null,
+    shipping_category: row.shipping_category ?? null,
+    quantity: row.quantity == null ? undefined : Number(row.quantity),
     profit_period: String(row.profit_period).slice(0, 7),
     received_amount: Number(row.received_amount),
     product_received_amount: Number(row.product_received_amount ?? 0),
