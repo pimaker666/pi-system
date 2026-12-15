@@ -636,10 +636,10 @@ function MonthlyPerformanceCard({
   const hasShopGroupScope = shopGroupNames.length > 0
   const groupLabel = hasShopGroupScope
     ? `店铺分组：${shopGroupNames.join('、')}`
-    : '未设置店铺分组，统计全部部门'
+    : '全部部门'
   const scopeDescription = hasShopGroupScope
-    ? `仅统计店铺分组「${shopGroupNames.join('、')}」的订单`
-    : '未设置店铺分组，统计全部部门'
+    ? `仅统计账号所属店铺分组「${shopGroupNames.join('、')}」的订单`
+    : '账号未设置店铺分组，统计全部部门订单'
   return (
     <section className={`${styles.card} ${styles.yearCard}`} aria-label={title}>
       <div className={styles.recentHead}>
@@ -1137,9 +1137,7 @@ export default async function DashboardPage() {
   )
   const salespersonFilter = isSales ? [profile.id] : undefined
   const myShopGroups: DashboardShopGroupScope[] =
-    isManager || isSalesView
-      ? await fetchMyDashboardShopGroups(supabase).catch(() => [])
-      : []
+    isManager || isSalesView ? await fetchMyDashboardShopGroups(supabase) : []
   const shopGroupFilter =
     myShopGroups.length > 0 ? myShopGroups.map((group) => group.id) : undefined
   const shopGroupNames = myShopGroups.map((group) => group.name)

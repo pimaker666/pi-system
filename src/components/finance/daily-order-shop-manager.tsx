@@ -92,7 +92,7 @@ export function DailyOrderShopManager({ shops, groups, salespeople }: Props) {
   }
 
   function deleteGroup(group: DailyOrderShopGroup) {
-    if (!window.confirm(`确定删除分组“${group.name}”吗？分组内店铺会保留并移至未分组。`)) return
+    if (!window.confirm(`确定删除分组“${group.name}”吗？分组内店铺会保留并移至未分组，已关联该分组的账号会自动移除该分组。`)) return
     startTransition(async () => {
       const result = await deleteDailyOrderShopGroup(group.id)
       if (!result.ok) {
@@ -230,7 +230,7 @@ export function DailyOrderShopManager({ shops, groups, salespeople }: Props) {
             </div>
           )}
           <p className="text-xs text-muted-foreground">
-            删除分组不会删除店铺，原分组内店铺会自动移至“未分组”。分组提成方式是默认值，分组内单个店铺可在下方单独覆盖。
+            删除分组不会删除店铺，原分组内店铺会自动移至“未分组”，已关联该分组的账号会自动移除该分组。分组提成方式是默认值，分组内单个店铺可在下方单独覆盖。
           </p>
         </CardContent>
       </Card>

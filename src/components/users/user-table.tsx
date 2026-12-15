@@ -68,10 +68,12 @@ function ShopGroupEditor({
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState<string[]>(selectedIds)
   const [saving, startSaving] = useTransition()
+  const selectedKey = selectedIds.join('\u0000')
 
+  // 仅当已选分组实际发生变化时同步草稿，避免父组件刷新重置未保存的选择。
   useEffect(() => {
-    setDraft(selectedIds)
-  }, [selectedIds])
+    setDraft(selectedKey ? selectedKey.split('\u0000') : [])
+  }, [selectedKey])
 
   const selectedGroups = shopGroups.filter((group) => selectedIds.includes(group.id))
   const draftSet = new Set(draft)
