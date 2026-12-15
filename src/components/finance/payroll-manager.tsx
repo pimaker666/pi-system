@@ -222,6 +222,40 @@ function detailAmount(value: number) {
   return value === 0 ? '—' : formatCny(value)
 }
 
+type AnnualPersonTotals = Pick<
+  PayrollTotals,
+  'base' | 'commission' | 'bonus' | 'attendanceDeduction' | 'gross' | 'deduction' | 'net'
+> & {
+  key: string
+  name: string
+  months: number
+}
+
+const PEOPLE_COLUMNS = [
+  '员工姓名',
+  '月份数',
+  '基本工资',
+  '提成',
+  '奖金',
+  '考勤扣款',
+  '应发工资',
+  '应扣工资',
+  '实发工资',
+] as const
+const PEOPLE_TH = 'whitespace-nowrap py-2 text-xs font-semibold text-[#1e293b]'
+const PEOPLE_TD =
+  'whitespace-nowrap border-t border-[#eef2f6] py-[9px] text-sm tabular-nums group-hover:bg-[#fafbfd]'
+const PEOPLE_TOTAL_TD =
+  'whitespace-nowrap border-t-2 border-[#e2e8f0] bg-[#fbfcfe] py-[9px] text-sm font-bold tabular-nums text-[#0f172a]'
+
+function annualPersonAmountClass(value: number) {
+  return cn(
+    PEOPLE_TD,
+    'px-[14px] text-right',
+    value === 0 ? 'text-[#94a3b8]' : 'text-[#334155]',
+  )
+}
+
 function monthLabel(month: string) {
   return `${Number(month.slice(0, 4))}年${Number(month.slice(5, 7))}月`
 }
@@ -827,6 +861,55 @@ export function PayrollManager({
       draftCount: acc.draftCount + (month.sheet.status === 'draft' ? 1 : 0),
     }),
     { gross: 0, deduction: 0, net: 0, personMonths: 0, publishedCount: 0, draftCount: 0 },
+  )
+
+  // 人员汇总：按员工合并所选年度内各月（含草稿），口径与月度/年度合计一致。
+  const annualPeople = (() => {
+    const map = new Map<string, AnnualPersonTotals>()
+    annualMonths.forEach((month) => {
+      month.details.forEach((detail) => {
+        const key = detail.item.profile_id ?? `name:${detail.item.employee_name}`
+        const current = map.get(key)
+        if (!current) {
+          map.set(key, {
+            key,
+            name: detail.name,
+            months: 1,
+            base: detail.base,
+            commission: detail.commission,
+            bonus: detail.bonus,
+            attendanceDeduction: detail.attendanceDeduction,
+            gross: detail.gross,
+            deduction: detail.deduction,
+            net: detail.net,
+          })
+          return
+        }
+        current.months += 1
+        current.base += detail.base
+        current.commission += detail.commission
+        current.bonus += detail.bonus
+        current.attendanceDeduction += detail.attendanceDeduction
+        current.gross += detail.gross
+        current.deduction += detail.deduction
+        current.net += detail.net
+      })
+    })
+    return [...map.values()].sort(
+      (left, right) => right.net - left.net || left.name.localeCompare(right.name, 'zh-CN'),
+    )
+  })()
+  const annualPeopleTotals = annualPeople.reduce(
+    (acc, person) => ({
+      base: acc.base + person.base,
+      commission: acc.commission + person.commission,
+      bonus: acc.bonus + person.bonus,
+      attendanceDeduction: acc.attendanceDeduction + person.attendanceDeduction,
+      gross: acc.gross + person.gross,
+      deduction: acc.deduction + person.deduction,
+      net: acc.net + person.net,
+    }),
+    { base: 0, commission: 0, bonus: 0, attendanceDeduction: 0, gross: 0, deduction: 0, net: 0 },
   )
 
   return (
@@ -1561,6 +1644,143 @@ export function PayrollManager({
                     含草稿表金额，草稿修改保存后年度合计同步更新。
                   </p>
                 )}
+
+                <div className="mt-[18px] border-t border-[#eef2f6] pt-4">
+                  <div className="mb-2 flex flex-wrap items-baseline justify-between gap-3">
+                    <h4 className="flex items-center gap-2 text-sm font-semibold text-[#0f172a]">
+                      <span className="inline-block h-3.5 w-[3px] rounded-[2px] bg-[#2563eb]" />
+                      人员汇总
+                    </h4>
+                    <span className="text-xs text-[#64748b]">
+                      按员工合并所选年度各月，共 {annualPeople.length} 人 · 按实发工资从高到低
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto rounded-[10px] border border-[#e2e8f0]">
+                    <table className="w-full min-w-[900px] table-fixed border-collapse text-sm">
+                      <colgroup>
+                        <col />
+                        <col style={{ width: 88 }} />
+                        <col style={{ width: 112 }} />
+                        <col style={{ width: 112 }} />
+                        <col style={{ width: 84 }} />
+                        <col style={{ width: 100 }} />
+                        <col style={{ width: 118 }} />
+                        <col style={{ width: 118 }} />
+                        <col style={{ width: 126 }} />
+                      </colgroup>
+                      <thead>
+                        <tr>
+                          {PEOPLE_COLUMNS.map((column, index) => (
+                            <th
+                              key={column}
+                              className={cn(
+                                PEOPLE_TH,
+                                index === 0
+                                  ? 'bg-[#eef2f7] pl-4 pr-[14px] text-left'
+                                  : column === '实发工资'
+                                    ? 'bg-[#e8eef6] px-[14px] text-right'
+                                    : 'bg-[#eef2f7] px-[14px] text-right',
+                              )}
+                            >
+                              {column}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {annualPeople.map((person) => (
+                          <tr key={person.key} className="group">
+                            <td
+                              className={cn(
+                                PEOPLE_TD,
+                                'pl-4 pr-[14px] text-left font-medium text-[#0f172a]',
+                              )}
+                            >
+                              {person.name}
+                            </td>
+                            <td
+                              className={cn(PEOPLE_TD, 'px-[14px] text-right text-[#334155]')}
+                            >
+                              {person.months} 个月
+                            </td>
+                            <td className={annualPersonAmountClass(person.base)}>
+                              {detailAmount(person.base)}
+                            </td>
+                            <td className={annualPersonAmountClass(person.commission)}>
+                              {detailAmount(person.commission)}
+                            </td>
+                            <td className={annualPersonAmountClass(person.bonus)}>
+                              {detailAmount(person.bonus)}
+                            </td>
+                            <td
+                              className={cn(
+                                PEOPLE_TD,
+                                'px-[14px] text-right',
+                                person.attendanceDeduction > 0
+                                  ? 'text-[#b45309]'
+                                  : 'text-[#94a3b8]',
+                              )}
+                            >
+                              {person.attendanceDeduction > 0
+                                ? `-${formatCny(person.attendanceDeduction)}`
+                                : '—'}
+                            </td>
+                            <td
+                              className={cn(PEOPLE_TD, 'px-[14px] text-right text-[#334155]')}
+                            >
+                              {formatCny(person.gross)}
+                            </td>
+                            <td className={annualPersonAmountClass(person.deduction)}>
+                              {detailAmount(person.deduction)}
+                            </td>
+                            <td
+                              className={cn(
+                                PEOPLE_TD,
+                                'border-l border-l-[#eef2f6] bg-[#fbfcfe] px-[14px] text-right font-bold text-[#0f172a]',
+                              )}
+                            >
+                              {formatCny(person.net)}
+                            </td>
+                          </tr>
+                        ))}
+                        <tr className="group">
+                          <td className={cn(PEOPLE_TOTAL_TD, 'pl-4 pr-[14px] text-left')}>合计</td>
+                          <td className={cn(PEOPLE_TOTAL_TD, 'px-[14px] text-right')}>
+                            {annualTotals.personMonths} 人次
+                          </td>
+                          <td className={cn(PEOPLE_TOTAL_TD, 'px-[14px] text-right')}>
+                            {formatCny(annualPeopleTotals.base)}
+                          </td>
+                          <td className={cn(PEOPLE_TOTAL_TD, 'px-[14px] text-right')}>
+                            {formatCny(annualPeopleTotals.commission)}
+                          </td>
+                          <td className={cn(PEOPLE_TOTAL_TD, 'px-[14px] text-right')}>
+                            {formatCny(annualPeopleTotals.bonus)}
+                          </td>
+                          <td className={cn(PEOPLE_TOTAL_TD, 'px-[14px] text-right')}>
+                            {annualPeopleTotals.attendanceDeduction > 0
+                              ? `-${formatCny(annualPeopleTotals.attendanceDeduction)}`
+                              : '¥0.00'}
+                          </td>
+                          <td className={cn(PEOPLE_TOTAL_TD, 'px-[14px] text-right')}>
+                            {formatCny(annualPeopleTotals.gross)}
+                          </td>
+                          <td className={cn(PEOPLE_TOTAL_TD, 'px-[14px] text-right')}>
+                            {formatCny(annualPeopleTotals.deduction)}
+                          </td>
+                          <td
+                            className={cn(
+                              PEOPLE_TOTAL_TD,
+                              'border-l border-l-[#eef2f6] px-[14px] text-right',
+                            )}
+                          >
+                            {formatCny(annualPeopleTotals.net)}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
               </div>
             </div>
           )}
