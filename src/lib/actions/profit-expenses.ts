@@ -104,6 +104,7 @@ export async function getProfitExpenseOverview(period: string): Promise<ProfitEx
     supabase
       .from('finance_daily_order_shops')
       .select('id, name, is_active')
+      .is('deleted_at', null)
       .order('is_active', { ascending: false })
       .order('name'),
     supabase
@@ -204,6 +205,7 @@ export async function getProfitExpenseYearBoard(periodsInput: string[]): Promise
     supabase
       .from('finance_daily_order_shops')
       .select('id, name, is_active')
+      .is('deleted_at', null)
       .order('is_active', { ascending: false })
       .order('name'),
     supabase

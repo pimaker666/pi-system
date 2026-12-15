@@ -77,7 +77,7 @@ export async function fetchDailyOrderOptions(supabase: SupabaseClient) {
   return unstable_cache(
     async () => {
       const [shopsResult, groupsResult, assignmentsResult, salesResult, productsResult, paymentAccountsResult] = await Promise.all([
-        supabase.from('finance_daily_order_shops').select('*').order('name'),
+        supabase.from('finance_daily_order_shops').select('*').is('deleted_at', null).order('name'),
         supabase.from('finance_daily_order_shop_groups').select('*').order('name'),
         supabase.from('finance_daily_order_shop_salespeople').select('*').eq('is_active', true),
         supabase.from('profiles').select('id, full_name, email, chinese_name').in('role', ['sales', 'supervisor', 'admin']).eq('status', 'approved').order('full_name'),

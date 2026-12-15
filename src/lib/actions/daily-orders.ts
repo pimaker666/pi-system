@@ -32,6 +32,10 @@ function mapError(message: string) {
   const errors: Array<[string, string]> = [
     ['Only approved admin or finance', '仅已审核的管理员或财务可操作每日订单'],
     ['Shop does not exist or is inactive', '店铺不存在或已停用'],
+    ['Shop does not exist', '店铺不存在'],
+    ['Shop id is required', '店铺无效'],
+    ['Deleted shop cannot be modified', '已删除的店铺不可修改'],
+    ['Shop is referenced by profit expenses', '该店铺已关联利润核算费用，无法删除'],
     ['Shop group does not exist', '店铺分组不存在'],
     ['Salesperson does not exist or is not approved', '业务员不存在或未审核'],
     ['Salesperson is not assigned to shop', '所选业务员未分配到该店铺'],
@@ -205,6 +209,18 @@ export async function deleteDailyOrderShopGroup(id: string): Promise<ActionResul
   if (!parsed.success || !parsed.data) return { ok: false, error: '分组无效' }
   const supabase = await createClient()
   const { error } = await supabase.rpc('delete_finance_daily_order_shop_group', { p_group_id: parsed.data })
+  if (error) return { ok: false, error: mapError(error.message) }
+  revalidateShopOptions()
+  revalidateDailyOrders()
+  return { ok: true }
+}
+
+export async function deleteDailyOrderShop(id: string): Promise<ActionResult> {
+  await requireFinanceAccess()
+  const parsed = dailyOrderShopSchema.shape.id.safeParse(id)
+  if (!parsed.success || !parsed.data) return { ok: false, error: '店铺无效' }
+  const supabase = await createClient()
+  const { error } = await supabase.rpc('delete_finance_daily_order_shop', { p_shop_id: parsed.data })
   if (error) return { ok: false, error: mapError(error.message) }
   revalidateShopOptions()
   revalidateDailyOrders()

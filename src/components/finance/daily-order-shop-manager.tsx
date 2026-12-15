@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
+  deleteDailyOrderShop,
   deleteDailyOrderShopGroup,
   saveDailyOrderShop,
   saveDailyOrderShopGroup,
@@ -73,6 +74,19 @@ export function DailyOrderShopManager({ shops, groups, salespeople }: Props) {
       }
       toast.success(group ? '分组名称已更新' : '分组已创建')
       if (!group) form.reset()
+      router.refresh()
+    })
+  }
+
+  function deleteShop(shop: ShopRow) {
+    if (!window.confirm(`确定删除店铺“${shop.name}”吗？删除后该店铺不再出现在选项和筛选中，历史订单仍保留店铺归属。`)) return
+    startTransition(async () => {
+      const result = await deleteDailyOrderShop(shop.id)
+      if (!result.ok) {
+        toast.error(result.error ?? '删除失败')
+        return
+      }
+      toast.success('店铺已删除')
       router.refresh()
     })
   }
@@ -151,7 +165,12 @@ export function DailyOrderShopManager({ shops, groups, salespeople }: Props) {
           ))}
         </div>
       </div>
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-2">
+        {shop && (
+          <Button type="button" variant="destructive" disabled={pending} onClick={() => deleteShop(shop)}>
+            删除
+          </Button>
+        )}
         <Button type="submit" disabled={pending}>{pending ? '保存中…' : '保存'}</Button>
       </div>
     </form>
