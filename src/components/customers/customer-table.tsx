@@ -62,8 +62,7 @@ export interface CustomerRow extends Customer {
 }
 
 export interface CustomerOrderStats {
-  lastYearAmountCny: number
-  lastYearAmountUsd: number
+  lastYearAmounts: Array<{ currency: string; amount: number }>
   lastOrderDate: string | null
   customOrderCount: number
   firstOrderDate: string | null
@@ -89,7 +88,7 @@ const NO_GROUP = '__none__'
 
 const WHOLE_AMOUNT_FORMAT = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 })
 
-function formatAmount(amount: number, currency: 'CNY' | 'USD') {
+function formatAmount(amount: number, currency: string) {
   return `${currency} ${WHOLE_AMOUNT_FORMAT.format(amount)}`
 }
 
@@ -390,7 +389,7 @@ export function CustomerTable({
                 <TableHead className="sticky top-0 z-20 w-[72px] bg-background px-2 shadow-sm">国家</TableHead>
                 <TableHead className="sticky top-0 z-20 w-[1%] whitespace-nowrap bg-background text-center shadow-sm">分组</TableHead>
                 <TableHead className="sticky top-0 z-20 w-[1%] whitespace-nowrap bg-background px-2 text-center shadow-sm">联系方式</TableHead>
-                {sortableHeader('近一年下单金额', 'amount', 'right', undefined, 'w-[1%] px-2')}
+                {sortableHeader('近一年下单金额', 'amount', 'right', '近一年有效订单按订单币种分别汇总原币金额（不按汇率折算），不含作废与未审核', 'w-[1%] px-2')}
                 {sortableHeader(twoLineLabel('复购', '频率'), 'yearOrderCount', 'center', '近一年有效下单单数（含首单与样品/打样单，不含作废与未审核）；下方为平均下单间隔，按全部有效单计算，至少 2 单才有值', 'w-[1%] px-2')}
                 {sortableHeader(twoLineLabel('距上次', '下单天数'), 'daysSinceLastOrder', 'center', '按今天（北京时间）与上次下单日期相差的整天数', 'w-[1%] px-2')}
                 {sortableHeader('上次下单时间', 'lastOrder', 'center', undefined, 'w-[1%] px-2')}
@@ -451,14 +450,11 @@ export function CustomerTable({
                     </span>
                   </TableCell>
                   <TableCell className="px-2 text-right tabular-nums">
-                    {stats[c.id]?.lastYearAmountCny || stats[c.id]?.lastYearAmountUsd ? (
+                    {(stats[c.id]?.lastYearAmounts?.length ?? 0) > 0 ? (
                       <div className="space-y-0.5 whitespace-nowrap">
-                        {stats[c.id]?.lastYearAmountCny ? (
-                          <div>{formatAmount(stats[c.id].lastYearAmountCny, 'CNY')}</div>
-                        ) : null}
-                        {stats[c.id]?.lastYearAmountUsd ? (
-                          <div>{formatAmount(stats[c.id].lastYearAmountUsd, 'USD')}</div>
-                        ) : null}
+                        {(stats[c.id]?.lastYearAmounts ?? []).map((item) => (
+                          <div key={item.currency}>{formatAmount(item.amount, item.currency)}</div>
+                        ))}
                       </div>
                     ) : '—'}
                   </TableCell>

@@ -52,8 +52,7 @@ async function fetchCustomerOrderStats(
       const map: CustomerOrderStatsMap = {}
       for (const s of (data ?? []) as {
         customer_id: string
-        last_year_amount_cny: number | string | null
-        last_year_amount_usd: number | string | null
+        last_year_amounts: Record<string, number | string> | null
         last_order_date: string | null
         custom_order_count: number | null
         first_order_date: string | null
@@ -61,9 +60,17 @@ async function fetchCustomerOrderStats(
         last_year_order_count: number | null
         avg_order_interval_days: number | null
       }[]) {
+        const rawAmounts =
+          s.last_year_amounts && typeof s.last_year_amounts === 'object' && !Array.isArray(s.last_year_amounts)
+            ? s.last_year_amounts
+            : {}
+        const lastYearAmounts = Object.entries(rawAmounts)
+          .map(([currency, value]) => ({ currency, amount: Number(value ?? 0) }))
+          .filter((item) => Number.isFinite(item.amount) && item.amount > 0)
+          .sort((left, right) =>
+            right.amount - left.amount || left.currency.localeCompare(right.currency))
         map[s.customer_id] = {
-          lastYearAmountCny: Number(s.last_year_amount_cny ?? 0),
-          lastYearAmountUsd: Number(s.last_year_amount_usd ?? 0),
+          lastYearAmounts,
           lastOrderDate: s.last_order_date,
           customOrderCount: Number(s.custom_order_count ?? 0),
           firstOrderDate: s.first_order_date,
@@ -173,6 +180,8 @@ export default async function CustomersPage({
 
   const minAmount = Number(amountMin)
   const maxAmount = Number(amountMax)
+  const amountTotal = (stats: CustomerOrderStatsMap[string] | undefined) =>
+    stats?.lastYearAmounts.reduce((sum, item) => sum + item.amount, 0) ?? 0
   // 排序时逐对比较，今天基准与天数先按客户算一次，避免反复构建 Intl 格式化器
   const daysSinceLastOrder = new Map<string, number | undefined>()
   if (!isTrash) {
@@ -187,8 +196,8 @@ export default async function CustomersPage({
   if (!isTrash) {
     customers = customers.filter((customer) => {
       const stats = statsMap[customer.id]
-      if (Number.isFinite(minAmount) && minAmount > 0 && (stats?.lastYearAmountCny ?? 0) < minAmount) return false
-      if (Number.isFinite(maxAmount) && maxAmount > 0 && (stats?.lastYearAmountCny ?? 0) > maxAmount) return false
+      if (Number.isFinite(minAmount) && minAmount > 0 && amountTotal(stats) < minAmount) return false
+      if (Number.isFinite(maxAmount) && maxAmount > 0 && amountTotal(stats) > maxAmount) return false
       if (lastOrderFrom && (!stats?.lastOrderDate || stats.lastOrderDate < lastOrderFrom)) return false
       if (lastOrderTo && (!stats?.lastOrderDate || stats.lastOrderDate > lastOrderTo)) return false
       return true
@@ -196,7 +205,7 @@ export default async function CustomersPage({
     customers.sort((left, right) => {
       const sortValue = (customer: CustomerRow): number | string | undefined => {
         const stats = statsMap[customer.id]
-        if (sortBy === 'amount') return stats?.lastYearAmountCny || stats?.lastYearAmountUsd || 0
+        if (sortBy === 'amount') return amountTotal(stats)
         if (sortBy === 'lastOrder') return stats?.lastOrderDate ?? undefined
         if (sortBy === 'createdAt') return customer.created_at
         if (sortBy === 'tenure') return customerTenureMonths(stats?.firstOrderDate)
