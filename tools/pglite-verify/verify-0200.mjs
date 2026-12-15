@@ -53,8 +53,14 @@ console.log(`APPLY PASS ${files.length} migrations`)
 
 const migration = '0200_dashboard_monthly_currency.sql'
 if (!files.includes(migration)) throw new Error(`FAIL missing ${migration}`)
-await apply(migration)
-console.log('PASS 0200 is idempotent')
+if (files.includes('0201_profile_shop_groups.sql')) {
+  // 0201 已用 4 参数签名替换 0200 的 3 参数版本；重放旧迁移会重新产生重载歧义。
+  await apply('0201_profile_shop_groups.sql')
+  console.log('PASS 0200 superseded by 0201 (idempotent)')
+} else {
+  await apply(migration)
+  console.log('PASS 0200 is idempotent')
+}
 
 async function setUser(userId) {
   await db.exec('reset role')
@@ -137,9 +143,9 @@ await db.exec(`
 
 const grants = await db.query(`
   select
-    has_function_privilege('authenticated', 'public.get_business_performance_monthly_currency(date, date, uuid[])', 'execute') as auth_fn,
-    has_function_privilege('anon', 'public.get_business_performance_monthly_currency(date, date, uuid[])', 'execute') as anon_fn,
-    has_function_privilege('service_role', 'public.get_business_performance_monthly_currency(date, date, uuid[])', 'execute') as service_fn
+    has_function_privilege('authenticated', 'public.get_business_performance_monthly_currency(date, date, uuid[], uuid[])', 'execute') as auth_fn,
+    has_function_privilege('anon', 'public.get_business_performance_monthly_currency(date, date, uuid[], uuid[])', 'execute') as anon_fn,
+    has_function_privilege('service_role', 'public.get_business_performance_monthly_currency(date, date, uuid[], uuid[])', 'execute') as service_fn
 `)
 assert.deepEqual(grants.rows[0], { auth_fn: true, anon_fn: false, service_fn: true })
 

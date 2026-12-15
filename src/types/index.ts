@@ -1679,6 +1679,13 @@ export interface BusinessOrderWithDetails extends BusinessOrder {
   business_order_returns?: BusinessOrderReturnWithItems[]
 }
 
+export interface ProfileShopGroup {
+  profile_id: string
+  shop_group_id: string
+  created_by: string | null
+  created_at: string
+}
+
 export interface Profile {
   id: string
   email: string

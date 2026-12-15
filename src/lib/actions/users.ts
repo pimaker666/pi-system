@@ -47,6 +47,44 @@ export async function updateUserChineseName(
   return { ok: true }
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** 设置账号所属店铺分组（多选）。仅已通过审核的管理员可操作。 */
+export async function setUserShopGroups(
+  userId: string,
+  shopGroupIds: string[],
+): Promise<ActionResult> {
+  await requireAdmin()
+
+  if (!userId || !UUID_PATTERN.test(userId)) {
+    return { ok: false, error: '用户无效' }
+  }
+  if (shopGroupIds.some((id) => !UUID_PATTERN.test(id))) {
+    return { ok: false, error: '店铺分组无效' }
+  }
+  const uniqueGroupIds = Array.from(new Set(shopGroupIds))
+
+  const supabase = await createClient()
+  const { error } = await supabase.rpc('admin_set_profile_shop_groups', {
+    p_user_id: userId,
+    p_shop_group_ids: uniqueGroupIds,
+  })
+  if (error) {
+    const message = error.message.includes('User does not exist')
+      ? '用户不存在'
+      : error.message.includes('Shop group does not exist')
+        ? '所选店铺分组不存在或已删除，请刷新后重试'
+        : error.message.includes('Only approved administrators')
+          ? '只有已通过审核的管理员可以设置店铺分组'
+          : error.message
+    return { ok: false, error: message }
+  }
+
+  revalidatePath('/users')
+  revalidatePath('/dashboard')
+  return { ok: true }
+}
+
 /** Promote or demote a user's role through the protected administrator RPC. */
 export async function setUserRole(
   userId: string,

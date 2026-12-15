@@ -36,9 +36,11 @@ import {
   fetchDashboardPerformanceSummary,
   fetchDashboardShipmentStats,
   fetchDashboardTargetSnapshot,
+  fetchMyDashboardShopGroups,
   summarizeDashboardTargetRows,
   type DashboardMonthlyCurrencyPerformance,
   type DashboardPerformanceSummary,
+  type DashboardShopGroupScope,
   type DashboardTargetProgress,
   type DashboardTargetSnapshot,
 } from '@/lib/dashboard-performance-server'
@@ -618,21 +620,37 @@ function MonthlyPerformanceCard({
   yearKey,
   rows,
   currentMonthKey,
+  role,
+  shopGroupNames,
 }: {
   yearKey: string
   rows: DashboardMonthlyCurrencyPerformance[]
   currentMonthKey: string
+  role: UserRole
+  shopGroupNames: string[]
 }) {
+  const isSales = role === 'sales'
+  const isSupervisor = role === 'supervisor'
+  const title = isSales ? '我的每月业绩' : isSupervisor ? '团队每月业绩' : '今年每月业绩'
+  const scopeLabel = isSales ? '仅本人' : isSupervisor ? '团队合计' : '全部账号'
+  const hasShopGroupScope = shopGroupNames.length > 0
+  const groupLabel = hasShopGroupScope
+    ? `店铺分组：${shopGroupNames.join('、')}`
+    : '未设置店铺分组，统计全部部门'
+  const scopeDescription = hasShopGroupScope
+    ? `仅统计店铺分组「${shopGroupNames.join('、')}」的订单`
+    : '未设置店铺分组，统计全部部门'
   return (
-    <section className={`${styles.card} ${styles.yearCard}`} aria-label="今年每月业绩">
+    <section className={`${styles.card} ${styles.yearCard}`} aria-label={title}>
       <div className={styles.recentHead}>
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className={styles.cardTitle}>今年每月业绩</h2>
+            <h2 className={styles.cardTitle}>{title}</h2>
             <span className={styles.tag}>{yearKey} 年</span>
+            <span className={`${styles.tag} ${styles.tagSky}`}>{scopeLabel}</span>
           </div>
           <p className={styles.cardDesc}>
-            按下单日期归属月份 · 按订单总金额统计（作废订单不计入）；1688 人民币与外贸美元分开展示、各自独立刻度
+            按下单日期归属月份 · 按订单总金额统计（作废订单不计入）；{scopeDescription}；人民币与美元分开展示、各自独立刻度
           </p>
         </div>
         <Link href="/finance/performance" className={styles.kpiLink}>
@@ -657,7 +675,7 @@ function MonthlyPerformanceCard({
         />
       </div>
       <div className={styles.yearFoot}>
-        统计口径：订单总金额（人民币取原币合计、美元取原币合计），按下单日期归属月份，作废订单不计入；左右两图分别按各自币种最大值缩放，悬浮月份可查看精确金额与订单数。
+        统计口径：订单总金额（人民币取原币合计、美元取原币合计），按下单日期归属月份，作废订单不计入；左右两图分别按各自币种最大值缩放，悬浮月份可查看精确金额与订单数。当前范围：{scopeLabel} · {groupLabel}。
       </div>
     </section>
   )
@@ -1118,6 +1136,13 @@ export default async function DashboardPage() {
     `${yearKey}-${String(index + 1).padStart(2, '0')}`,
   )
   const salespersonFilter = isSales ? [profile.id] : undefined
+  const myShopGroups: DashboardShopGroupScope[] =
+    isManager || isSalesView
+      ? await fetchMyDashboardShopGroups(supabase).catch(() => [])
+      : []
+  const shopGroupFilter =
+    myShopGroups.length > 0 ? myShopGroups.map((group) => group.id) : undefined
+  const shopGroupNames = myShopGroups.map((group) => group.name)
   const monthLabel = `${monthRange.dateFrom.slice(0, 4)} 年 ${Number(
     monthRange.dateFrom.slice(5, 7),
   )} 月`
@@ -1196,6 +1221,7 @@ export default async function DashboardPage() {
           dateFrom: yearFrom,
           dateTo: yearTo,
           salespersonIds: salespersonFilter,
+          shopGroupIds: shopGroupFilter,
         }).catch(() => [] as DashboardMonthlyCurrencyPerformance[])
       : Promise.resolve<DashboardMonthlyCurrencyPerformance[]>([]),
     isManager || isSalesView
@@ -1552,6 +1578,8 @@ export default async function DashboardPage() {
             yearKey={yearKey}
             rows={yearMonthlyPerformance}
             currentMonthKey={monthKey}
+            role={role}
+            shopGroupNames={shopGroupNames}
           />
 
           <div className={styles.main}>
@@ -1820,6 +1848,8 @@ export default async function DashboardPage() {
             yearKey={yearKey}
             rows={yearMonthlyPerformance}
             currentMonthKey={monthKey}
+            role={role}
+            shopGroupNames={shopGroupNames}
           />
 
           <div className={styles.main}>

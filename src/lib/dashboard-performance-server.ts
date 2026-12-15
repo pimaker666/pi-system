@@ -96,9 +96,29 @@ export interface DashboardMonthlyCurrencyPerformance {
   usdOrderCount: number
 }
 
+export interface DashboardShopGroupScope {
+  id: string
+  name: string
+}
+
+/** 当前账号所属的店铺分组（工作台年度业绩按此过滤；未设置时返回空数组表示不过滤）。 */
+export async function fetchMyDashboardShopGroups(
+  supabase: SupabaseClient,
+): Promise<DashboardShopGroupScope[]> {
+  const { data, error } = await supabase.rpc('get_my_profile_shop_groups')
+  if (error) throw new Error(`店铺分组读取失败：${error.message}`)
+  return ((data ?? []) as Array<Record<string, unknown>>)
+    .map((row) => ({
+      id: String(row.shop_group_id ?? ''),
+      name: String(row.shop_group_name ?? '').trim(),
+    }))
+    .filter((row) => row.id.length > 0 && row.name.length > 0)
+}
+
 /**
  * 工作台「今年每月业绩」：按下单日期归属月份，按币种汇总订单总金额（原币）与订单数。
- * RPC 内按可见范围过滤作废订单，salespersonIds 仅业务员视角传入本人。
+ * RPC 内按可见范围过滤作废订单，salespersonIds 仅业务员视角传入本人；
+ * shopGroupIds 来自账号所属店铺分组，未设置时不限制分组。
  */
 export async function fetchDashboardMonthlyCurrencyPerformance(
   supabase: SupabaseClient,
@@ -106,12 +126,14 @@ export async function fetchDashboardMonthlyCurrencyPerformance(
     dateFrom: string
     dateTo: string
     salespersonIds?: string[]
+    shopGroupIds?: string[]
   },
 ): Promise<DashboardMonthlyCurrencyPerformance[]> {
   const { data, error } = await supabase.rpc('get_business_performance_monthly_currency', {
     p_date_from: filters.dateFrom,
     p_date_to: filters.dateTo,
     p_salesperson_ids: filters.salespersonIds?.length ? filters.salespersonIds : null,
+    p_shop_group_ids: filters.shopGroupIds?.length ? filters.shopGroupIds : null,
   })
   if (error) throw new Error(`月度业绩读取失败：${error.message}`)
   const byMonth = new Map<string, DashboardMonthlyCurrencyPerformance>()

@@ -3,11 +3,12 @@
 import Link from 'next/link'
 import { useEffect, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { Check, Save, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, Save, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
   Select,
   SelectContent,
@@ -29,6 +30,7 @@ import {
   deleteUser,
   setUserManager,
   setUserRole,
+  setUserShopGroups,
   updateUserChineseName,
 } from '@/lib/actions/users'
 import { ResetPasswordDialog } from './reset-password-dialog'
@@ -36,13 +38,139 @@ import { AccountLifecycleActions } from './account-lifecycle-actions'
 import { formatDate } from '@/lib/utils'
 import type { Profile, UserRole } from '@/types'
 
+export interface UserTableShopGroup {
+  id: string
+  name: string
+}
+
 interface UserTableProps {
-  users: Pick<
+  users: (Pick<
     Profile,
     'id' | 'email' | 'full_name' | 'chinese_name' | 'role' | 'status' | 'supervisor_id' | 'created_at'
-  >[]
+  > & { shop_group_ids: string[] })[]
+  shopGroups: UserTableShopGroup[]
   currentUserId: string
   currentUserRole: UserRole
+}
+
+function ShopGroupEditor({
+  userId,
+  shopGroups,
+  selectedIds,
+  disabled,
+}: {
+  userId: string
+  shopGroups: UserTableShopGroup[]
+  selectedIds: string[]
+  disabled: boolean
+}) {
+  const router = useRouter()
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState<string[]>(selectedIds)
+  const [saving, startSaving] = useTransition()
+
+  useEffect(() => {
+    setDraft(selectedIds)
+  }, [selectedIds])
+
+  const selectedGroups = shopGroups.filter((group) => selectedIds.includes(group.id))
+  const draftSet = new Set(draft)
+  const changed =
+    draft.length !== selectedIds.length || draft.some((id) => !selectedIds.includes(id))
+
+  function toggle(groupId: string) {
+    setDraft((current) =>
+      current.includes(groupId)
+        ? current.filter((id) => id !== groupId)
+        : [...current, groupId],
+    )
+  }
+
+  function handleOpenChange(nextOpen: boolean) {
+    if (nextOpen) setDraft(selectedIds)
+    setOpen(nextOpen)
+  }
+
+  function handleSave() {
+    startSaving(async () => {
+      const result = await setUserShopGroups(userId, draft)
+      if (result.ok) {
+        toast.success(draft.length > 0 ? '店铺分组已更新' : '已清空店铺分组')
+        setOpen(false)
+        router.refresh()
+      } else {
+        toast.error(result.error ?? '保存失败')
+      }
+    })
+  }
+
+  return (
+    <Popover open={open} onOpenChange={handleOpenChange}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          disabled={disabled || saving || shopGroups.length === 0}
+          title={
+            shopGroups.length === 0
+              ? '请先在每日订单设置中创建店铺分组'
+              : selectedGroups.map((group) => group.name).join('、') || '选择店铺分组'
+          }
+          className="flex h-9 w-44 items-center justify-between gap-2 rounded-md border border-input bg-background px-3 py-1 text-left text-sm shadow-sm disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <span className="truncate">
+            {selectedGroups.length === 0
+              ? shopGroups.length === 0
+                ? '暂无店铺分组'
+                : '未设置店铺分组'
+              : selectedGroups.map((group) => group.name).join('、')}
+          </span>
+          <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-60 p-1.5" sideOffset={4}>
+        <div className="flex items-center justify-between gap-2 border-b px-2 pb-1.5 text-xs">
+          <span className="text-muted-foreground">可多选，工作台按所属分组统计</span>
+          <button
+            type="button"
+            className="shrink-0 text-muted-foreground hover:underline"
+            onClick={() => setDraft([])}
+          >
+            清空
+          </button>
+        </div>
+        <div className="max-h-64 space-y-0.5 overflow-y-auto pt-1">
+          {shopGroups.map((group) => (
+            <label
+              key={group.id}
+              className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted"
+            >
+              <input
+                type="checkbox"
+                checked={draftSet.has(group.id)}
+                onChange={() => toggle(group.id)}
+                className="h-4 w-4 shrink-0 accent-primary"
+              />
+              <span className="truncate">{group.name}</span>
+            </label>
+          ))}
+        </div>
+        <div className="mt-1 flex items-center justify-end gap-2 border-t px-2 pt-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={saving}
+            onClick={() => setOpen(false)}
+          >
+            取消
+          </Button>
+          <Button type="button" size="sm" disabled={saving || !changed} onClick={handleSave}>
+            {saving ? '保存中…' : '保存'}
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
 }
 
 function ChineseNameEditor({ userId, initialValue }: { userId: string; initialValue: string | null }) {
@@ -97,12 +225,18 @@ function ChineseNameEditor({ userId, initialValue }: { userId: string; initialVa
   )
 }
 
-export function UserTable({ users, currentUserId, currentUserRole }: UserTableProps) {
+export function UserTable({
+  users,
+  shopGroups,
+  currentUserId,
+  currentUserRole,
+}: UserTableProps) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
 
   const canAdministerUsers = currentUserRole === 'admin'
   const adminCount = users.filter((u) => u.role === 'admin' && u.status === 'approved').length
+  const shopGroupNameById = new Map(shopGroups.map((group) => [group.id, group.name]))
   const roleLabels: Record<UserRole, string> = {
     admin: '管理员',
     finance: '财务',
@@ -183,6 +317,7 @@ export function UserTable({ users, currentUserId, currentUserRole }: UserTablePr
               <TableHead>中文名</TableHead>
               <TableHead>角色</TableHead>
               <TableHead>上级</TableHead>
+              <TableHead>店铺分组</TableHead>
               <TableHead>状态</TableHead>
               <TableHead>注册时间</TableHead>
               <TableHead className="text-right">操作</TableHead>
@@ -259,6 +394,26 @@ export function UserTable({ users, currentUserId, currentUserRole }: UserTablePr
                     )}
                   </TableCell>
                   <TableCell>
+                    {canAdministerUsers ? (
+                      <ShopGroupEditor
+                        userId={u.id}
+                        shopGroups={shopGroups}
+                        selectedIds={u.shop_group_ids}
+                        disabled={pending || isPending}
+                      />
+                    ) : u.shop_group_ids.length > 0 ? (
+                      <div className="flex flex-wrap gap-1">
+                        {u.shop_group_ids.map((groupId) => (
+                          <Badge key={groupId} variant="outline">
+                            {shopGroupNameById.get(groupId) ?? groupId}
+                          </Badge>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </TableCell>
+                  <TableCell>
                     {isPending ? (
                       <Badge variant="destructive">待审核</Badge>
                     ) : isDisabled ? (
@@ -324,7 +479,7 @@ export function UserTable({ users, currentUserId, currentUserRole }: UserTablePr
             })}
             {users.length === 0 && (
               <TableRow>
-                <TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
+                <TableCell colSpan={9} className="py-10 text-center text-muted-foreground">
                   暂无注册用户
                 </TableCell>
               </TableRow>
