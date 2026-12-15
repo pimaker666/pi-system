@@ -1919,7 +1919,7 @@ export function CommissionManager({
           )}
           {!readOnly && canManageCategoryRates && (
             <>
-              <CommissionBatchDialog filters={filters} selectedItemIds={[...selectedItemIds]} />
+              <CommissionBatchDialog filters={filters} selectedItemIds={[...selectedItemIds]} selectedRowCount={selectedCount} />
               <SalespersonCommissionDialog />
               <SupervisorCommissionDialog />
             </>

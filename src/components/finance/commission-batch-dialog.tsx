@@ -46,6 +46,8 @@ type AllocationBase = 'order_total' | 'product_received'
 interface Props {
   filters: BusinessOrderCommissionFilters
   selectedItemIds: string[]
+  /** 界面上已勾选的合并产品行数；一张合并行可能对应多条明细 item_id，不能用 itemIds 长度直接展示。 */
+  selectedRowCount: number
 }
 
 function excludedText(result: CommissionBatchPreviewResult | null) {
@@ -59,7 +61,7 @@ function excludedText(result: CommissionBatchPreviewResult | null) {
   return parts.length > 0 ? `已排除：${parts.join('、')}` : null
 }
 
-export function CommissionBatchDialog({ filters, selectedItemIds }: Props) {
+export function CommissionBatchDialog({ filters, selectedItemIds, selectedRowCount }: Props) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [scopeMode, setScopeMode] = useState<ScopeMode>('filters')
@@ -77,7 +79,7 @@ export function CommissionBatchDialog({ filters, selectedItemIds }: Props) {
     () => businessOrderCommissionFilterQuery({ ...filters, page: 1 }),
     [filters],
   )
-  const selectedCount = selectedItemIds.length
+  const selectedItemCount = selectedItemIds.length
   const parsedAmount = Number(amount)
   const amountValid = Number.isFinite(parsedAmount) && parsedAmount > 0
 
@@ -103,7 +105,7 @@ export function CommissionBatchDialog({ filters, selectedItemIds }: Props) {
       toast.error('请输入大于 0 的提成总额')
       return
     }
-    if (scopeMode === 'selection' && selectedCount === 0) {
+    if (scopeMode === 'selection' && selectedItemCount === 0) {
       toast.error('请先在表格中勾选产品行')
       return
     }
@@ -210,13 +212,13 @@ export function CommissionBatchDialog({ filters, selectedItemIds }: Props) {
                     type="button"
                     size="sm"
                     variant={scopeMode === 'selection' ? 'default' : 'outline'}
-                    disabled={selectedCount === 0}
+                    disabled={selectedItemCount === 0}
                     onClick={() => {
                       setScopeMode('selection')
                       resetPreview()
                     }}
                   >
-                    已勾选 {selectedCount} 个产品行
+                    已勾选 {selectedRowCount} 个产品行
                   </Button>
                 </div>
               </div>
