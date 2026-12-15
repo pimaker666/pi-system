@@ -144,7 +144,7 @@ export function CommissionBatchDialog({ filters, selectedItemIds, selectedRowCou
         return
       }
       toast.success(
-        `已把 ${formatCommissionAmount(result.totalAmount ?? parsedAmount)} 分摊到 ${result.orderCount ?? 0} 个订单、${result.itemCount ?? 0} 个产品行`,
+        `已把 ${formatCommissionAmount(result.totalAmount ?? parsedAmount)} 分摊到 ${result.orderCount ?? 0} 个订单、${result.rowCount ?? result.itemCount ?? 0} 个产品行`,
       )
       setAmount('')
       setNote('')
@@ -287,7 +287,10 @@ export function CommissionBatchDialog({ filters, selectedItemIds, selectedRowCou
                   <>
                     <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
                       <span>订单：<strong>{preview.orderCount ?? 0}</strong></span>
-                      <span>产品行：<strong>{preview.itemCount ?? 0}</strong></span>
+                      <span>产品行：<strong>{preview.rowCount ?? preview.itemCount ?? 0}</strong></span>
+                      {(preview.rowCount != null && preview.itemCount != null && preview.rowCount !== preview.itemCount) && (
+                        <span>产品明细：<strong>{preview.itemCount}</strong></span>
+                      )}
                       <span>分摊总额：<strong>{formatCommissionAmount(preview.totalAmount ?? 0)}</strong></span>
                       <span>权重合计：<strong>{formatCommissionAmount(preview.totalWeight ?? 0)}</strong></span>
                     </div>
@@ -350,7 +353,7 @@ export function CommissionBatchDialog({ filters, selectedItemIds, selectedRowCou
                       <TableRow>
                         <TableHead>创建时间</TableHead>
                         <TableHead className="text-right">总额</TableHead>
-                        <TableHead className="text-right">订单/行</TableHead>
+                        <TableHead className="text-right">订单/明细</TableHead>
                         <TableHead>基数</TableHead>
                         <TableHead>备注</TableHead>
                         <TableHead>创建人</TableHead>

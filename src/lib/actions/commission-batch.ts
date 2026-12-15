@@ -69,6 +69,9 @@ export interface CommissionBatchExcluded {
 export interface CommissionBatchPreviewResult extends ActionResult {
   orders?: CommissionBatchPreviewOrder[]
   orderCount?: number
+  /** 分摊到的合并产品行数（界面展示行）。 */
+  rowCount?: number
+  /** 分摊到的底层订单明细行数；同一合并产品行可能包含多条明细。 */
   itemCount?: number
   totalWeight?: number
   totalAmount?: number
@@ -109,6 +112,7 @@ interface AllocationPlan {
   orderAmounts: number[]
   rowAmounts: Map<BusinessOrderCommissionRow, number>
   itemAmounts: Array<{ itemId: string; orderId: string; orderWeight: number; itemWeight: number; amount: number }>
+  rowCount: number
   itemCount: number
   totalWeight: number
   excluded: CommissionBatchExcluded
@@ -253,6 +257,7 @@ function buildPlan(
     orderAmounts,
     rowAmounts,
     itemAmounts,
+    rowCount: orders.reduce((sum, order) => sum + order.rows.length, 0),
     itemCount,
     totalWeight: roundCommission(orders.reduce((sum, order) => sum + order.weight, 0)),
     excluded,
@@ -313,6 +318,7 @@ export async function previewCommissionBatch(raw: unknown): Promise<CommissionBa
       itemCount: order.rows.reduce((sum, candidate) => sum + candidate.itemIds.length, 0),
     })),
     orderCount: plan.orders.length,
+    rowCount: plan.rowCount,
     itemCount: plan.itemCount,
     totalWeight: plan.totalWeight,
     totalAmount: resolved.totalAmount,
@@ -437,6 +443,7 @@ export async function createCommissionBatch(raw: unknown): Promise<CommissionBat
   return {
     ok: true,
     orderCount: plan.orders.length,
+    rowCount: plan.rowCount,
     itemCount: plan.itemCount,
     totalAmount,
     totalWeight: plan.totalWeight,
