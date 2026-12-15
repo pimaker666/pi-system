@@ -19,6 +19,7 @@ import {
   type ProfitExpenseOverview,
   type ProfitExpenseScope,
   type ProfitExpenseShop,
+  type ProfitExpenseYearBoard,
 } from '@/lib/profit-expenses'
 import { createClient } from '@/lib/supabase/server'
 
@@ -171,6 +172,115 @@ export async function getProfitExpenseOverview(period: string): Promise<ProfitEx
     locked_at: active ? lock?.locked_at ?? null : null,
     shops: (shopsResult.data ?? []) as ProfitExpenseShop[],
     categories,
+  }
+}
+
+/** 利润页年度看板：一次取回全年费用、店铺、科目和各月锁定状态，月份切换在浏览器本地完成。 */
+export async function getProfitExpenseYearBoard(periodsInput: string[]): Promise<ProfitExpenseYearBoard> {
+  await requireFinancePage('profit')
+  const normalized = [
+    ...new Set(
+      periodsInput
+        .filter((period) => periodSchema.safeParse(period).success)
+        .slice(0, 24),
+    ),
+  ].sort()
+  if (normalized.length === 0) {
+    return { entries: [], shops: [], categories: [], locks: {} }
+  }
+
+  const periodDates = normalized.map((period) => `${period}-01`)
+  const supabase = await createClient()
+  const [entriesResult, shopsResult, categoriesResult, locksResult] = await Promise.all([
+    supabase
+      .from('finance_profit_expense_entries')
+      .select(
+        'id, period, category, title, amount_cny, scope, direct_shop_id, allocation_basis, note, voided_at, created_at, updated_at, allocations:finance_profit_expense_allocations(shop_id, shop_name_snapshot, ratio, amount_cny, sort_order)',
+      )
+      .in('period', periodDates)
+      .is('voided_at', null)
+      .order('period', { ascending: true })
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('finance_daily_order_shops')
+      .select('id, name, is_active')
+      .order('is_active', { ascending: false })
+      .order('name'),
+    supabase
+      .from('finance_profit_expense_categories')
+      .select('code, name, sort_order, is_active')
+      .order('is_active', { ascending: false })
+      .order('sort_order')
+      .order('name'),
+    supabase
+      .from('finance_profit_period_locks')
+      .select('period, locked_at, unlocked_at')
+      .in('period', periodDates),
+  ])
+
+  if (entriesResult.error) {
+    throw new Error(`利润费用读取失败：${entriesResult.error.message}`)
+  }
+  if (shopsResult.error) {
+    throw new Error(`店铺列表读取失败：${shopsResult.error.message}`)
+  }
+  if (categoriesResult.error) {
+    throw new Error(`费用科目读取失败：${categoriesResult.error.message}`)
+  }
+  if (locksResult.error) {
+    throw new Error(`利润费用锁定状态读取失败：${locksResult.error.message}`)
+  }
+
+  const categories = (categoriesResult.data ?? []) as ProfitExpenseCategoryOption[]
+  const categoryNames = new Map(categories.map((category) => [category.code, category.name]))
+
+  const entries: ProfitExpenseEntry[] = (entriesResult.data ?? []).map((row) => {
+    const record = row as unknown as ProfitExpenseEntry & {
+      allocations: Array<{
+        shop_id: string | null
+        shop_name_snapshot: string
+        ratio: number | string
+        amount_cny: number | string
+        sort_order: number | null
+      }>
+    }
+    return {
+      id: record.id,
+      period: String(record.period).slice(0, 7),
+      category: record.category,
+      category_name: categoryNames.get(record.category) ?? record.category,
+      title: record.title,
+      amount_cny: Number(record.amount_cny),
+      scope: record.scope,
+      direct_shop_id: record.direct_shop_id,
+      allocation_basis: record.allocation_basis,
+      note: record.note,
+      voided_at: record.voided_at,
+      created_at: record.created_at,
+      updated_at: record.updated_at,
+      allocations: normalizeAllocations(record.allocations ?? []),
+    }
+  })
+
+  const locks: ProfitExpenseYearBoard['locks'] = {}
+  for (const row of (locksResult.data ?? []) as Array<{
+    period: string
+    locked_at: string | null
+    unlocked_at: string | null
+  }>) {
+    const period = String(row.period).slice(0, 7)
+    const active = Boolean(row.locked_at && !row.unlocked_at)
+    locks[period] = {
+      locked: active,
+      locked_at: active ? row.locked_at : null,
+    }
+  }
+
+  return {
+    entries,
+    shops: (shopsResult.data ?? []) as ProfitExpenseShop[],
+    categories,
+    locks,
   }
 }
 

@@ -14,6 +14,8 @@ interface ProfitRangeFilterProps {
   year: string
   monthCodes: string[]
   yearOptions: string[]
+  /** 传入后由父级接管范围切换，同一自然年可直接本地筛选，避免整页服务端跳转。 */
+  onRangeChange?: (year: string, monthCodes: string[]) => void
 }
 
 const selectClass =
@@ -23,6 +25,7 @@ export function ProfitRangeFilter({
   year,
   monthCodes,
   yearOptions,
+  onRangeChange,
 }: ProfitRangeFilterProps) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -46,7 +49,11 @@ export function ProfitRangeFilter({
       params.set('months', nextMonths.join(','))
     }
     startTransition(() => {
-      router.push(`/finance/profit?${params.toString()}`)
+      if (onRangeChange) {
+        onRangeChange(nextYear, nextMonths)
+      } else {
+        router.push(`/finance/profit?${params.toString()}`)
+      }
     })
   }
 

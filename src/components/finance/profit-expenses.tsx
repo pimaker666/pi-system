@@ -101,6 +101,8 @@ interface ProfitExpensesProps {
   rangeQuery: string
   overview: ProfitExpenseOverview
   stats: ShopStat[]
+  /** 传入后切换费用月份只更新本地状态与地址栏，不再触发整页服务端导航。 */
+  onPeriodChange?: (period: string) => void
 }
 
 interface FormState {
@@ -137,6 +139,7 @@ export function ProfitExpenses({
   rangeQuery,
   overview,
   stats,
+  onPeriodChange,
 }: ProfitExpensesProps) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -413,9 +416,14 @@ export function ProfitExpenses({
       setOpen(false)
       reset()
       if (moved) {
-        const params = new URLSearchParams(rangeQuery)
-        params.set('expensePeriod', targetPeriod)
-        router.push(`/finance/profit?${params.toString()}`)
+        if (onPeriodChange) {
+          onPeriodChange(targetPeriod)
+          router.refresh()
+        } else {
+          const params = new URLSearchParams(rangeQuery)
+          params.set('expensePeriod', targetPeriod)
+          router.push(`/finance/profit?${params.toString()}`)
+        }
       } else {
         router.refresh()
       }
@@ -531,6 +539,10 @@ export function ProfitExpenses({
 
   function changePeriod(nextPeriod: string) {
     if (nextPeriod === period) return
+    if (onPeriodChange) {
+      onPeriodChange(nextPeriod)
+      return
+    }
     const params = new URLSearchParams(rangeQuery)
     params.set('expensePeriod', nextPeriod)
     startTransition(() => {

@@ -49,6 +49,18 @@ export interface ProfitExpenseOverview {
   categories: ProfitExpenseCategoryOption[]
 }
 
+export interface ProfitExpensePeriodLock {
+  locked: boolean
+  locked_at: string | null
+}
+
+export interface ProfitExpenseYearBoard {
+  entries: ProfitExpenseEntry[]
+  shops: ProfitExpenseShop[]
+  categories: ProfitExpenseCategoryOption[]
+  locks: Record<string, ProfitExpensePeriodLock>
+}
+
 export interface ShopStat {
   shop_id: string
   shop_name: string
