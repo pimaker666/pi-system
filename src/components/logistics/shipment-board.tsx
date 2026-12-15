@@ -77,6 +77,7 @@ import {
   setShipmentTrackFreightCost,
   setShipmentTrackOrder,
   setShipmentTrackOwner,
+  updateShipmentTrackNumber,
 } from '@/lib/actions/logistics'
 import {
   LogisticsShipmentDialog,
@@ -258,6 +259,7 @@ export function ShipmentBoard({
   const [query, setQuery] = useState('')
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [linkTrack, setLinkTrack] = useState<ShipmentTrackView | null>(null)
+  const [numberTrack, setNumberTrack] = useState<ShipmentTrackView | null>(null)
   const [freightTracks, setFreightTracks] = useState<ShipmentTrackView[] | null>(null)
   const [addOpen, setAddOpen] = useState(false)
   const [addText, setAddText] = useState('')
@@ -776,6 +778,18 @@ export function ShipmentBoard({
                             <TableCell>
                               <div className="flex items-center gap-2">
                                 <span className="font-medium">{track.tracking_number}</span>
+                                <button
+                                  type="button"
+                                  aria-label="调整运单号"
+                                  title="调整运单号"
+                                  className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                                  onClick={(event) => {
+                                    event.stopPropagation()
+                                    setNumberTrack(track)
+                                  }}
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
                                 <Badge variant="outline">{carrier}</Badge>
                               </div>
                               {track.local_note ? (
@@ -1230,6 +1244,11 @@ export function ShipmentBoard({
         }}
       />
 
+      <TrackingNumberDialog
+        track={numberTrack}
+        onClose={() => setNumberTrack(null)}
+      />
+
       <FreightCostDialog
         tracks={freightTracks}
         onClose={() => setFreightTracks(null)}
@@ -1241,6 +1260,123 @@ export function ShipmentBoard({
         onClose={() => setShipmentTarget(null)}
       />
     </div>
+  )
+}
+
+function TrackingNumberDialog({
+  track,
+  onClose,
+}: {
+  track: ShipmentTrackView | null
+  onClose: () => void
+}) {
+  const router = useRouter()
+  const [value, setValue] = useState('')
+  const [saving, setSaving] = useState(false)
+  const trackId = track?.id
+  const trackNumber = track?.tracking_number
+
+  useEffect(() => {
+    if (trackId) setValue(trackNumber ?? '')
+  }, [trackId, trackNumber])
+
+  const normalized = normalizeNumber(value)
+  const unchanged = !track || normalized === track.tracking_number
+
+  async function handleSave() {
+    if (!track || saving) return
+    if (!normalized) {
+      toast.error('请输入运单号')
+      return
+    }
+    if (!/^[A-Z0-9]{6,64}$/.test(normalized)) {
+      toast.error('单号只能包含字母和数字，长度 6-64 位')
+      return
+    }
+    if (unchanged) return
+
+    setSaving(true)
+    try {
+      const result = await updateShipmentTrackNumber({
+        id: track.id,
+        tracking_number: normalized,
+        expected_updated_at: track.updated_at,
+      })
+      if (!result.ok) {
+        if (result.conflict) {
+          toast.warning(result.error ?? '这票刚被别人修改过')
+          onClose()
+          router.refresh()
+          return
+        }
+        if (result.missing) {
+          toast.error(result.error ?? '这票已被删除')
+          onClose()
+          router.refresh()
+          return
+        }
+        const firstFieldError = Object.values(result.fieldErrors ?? {}).flat()[0]
+        toast.error(firstFieldError ?? result.error ?? '运单号保存失败')
+        return
+      }
+      toast.success('运单号已更新，正在按新单号重新抓取轨迹')
+      onClose()
+      router.refresh()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '运单号保存失败')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Dialog
+      open={Boolean(track)}
+      onOpenChange={(open) => {
+        if (!open && !saving) onClose()
+      }}
+    >
+      <DialogContent className="sm:max-w-lg">
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            void handleSave()
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>调整运单号</DialogTitle>
+            <DialogDescription>
+              修改后会按新单号重新抓取轨迹；备注、面单原图、运费成本、归属业务和手动关联的订单保持不变。自动匹配的订单会按新单号重新匹配。
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 py-2">
+            <label className="text-sm font-medium" htmlFor="shipment-number-edit">
+              运单号
+            </label>
+            <Input
+              id="shipment-number-edit"
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+              placeholder="请输入运单号"
+              maxLength={80}
+              autoFocus
+              disabled={saving}
+            />
+            <p className="text-xs text-muted-foreground">
+              只能包含字母和数字，长度 6-64 位；空格和短横线会自动去除并转为大写。
+            </p>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
+              取消
+            </Button>
+            <Button type="submit" disabled={saving || unchanged}>
+              {saving ? '保存中…' : '保存并重新抓取'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 

@@ -54,6 +54,23 @@ const shipmentNoteSchema = z
   })
   .strict()
 
+const shipmentTrackingNumberSchema = z
+  .object({
+    id: z.string().uuid('记录不存在'),
+    tracking_number: z
+      .string()
+      .trim()
+      .min(1, '请输入运单号')
+      .max(80, '运单号过长')
+      .transform(normalizeTrackingNumber)
+      .refine(
+        (value) => /^[A-Z0-9]{6,64}$/.test(value),
+        '单号只能包含字母和数字，长度 6-64 位',
+      ),
+    expected_updated_at: z.string().datetime({ offset: true }),
+  })
+  .strict()
+
 const labelImageSchema = z
   .object({
     number: z.string().trim().min(1),
@@ -395,6 +412,55 @@ export async function saveShipmentTrackNote(input: {
 
   revalidatePath('/logistics')
   return { ok: true }
+}
+
+export async function updateShipmentTrackNumber(input: {
+  id: string
+  tracking_number: string
+  expected_updated_at: string
+}): Promise<ActionResult & { conflict?: boolean; missing?: boolean; tracking_number?: string }> {
+  const profile = await requireProfile()
+  if (profile.status !== 'approved') {
+    return { ok: false, error: '账号未通过审核' }
+  }
+
+  const parsed = shipmentTrackingNumberSchema.safeParse(input)
+  if (!parsed.success) {
+    return { ok: false, fieldErrors: parsed.error.flatten().fieldErrors }
+  }
+
+  const supabase = await createClient()
+  const { data: updatedNumber, error } = await supabase.rpc('update_shipment_track_number', {
+    p_id: parsed.data.id,
+    p_tracking_number: parsed.data.tracking_number,
+    p_expected_updated_at: parsed.data.expected_updated_at,
+  })
+  if (error) {
+    if (error.code === '40001') {
+      return { ok: false, conflict: true, error: '这票刚被别人修改过，已载入最新内容' }
+    }
+    if (error.code === 'P0002') {
+      return { ok: false, missing: true, error: '这票已被删除或不在你的可见范围' }
+    }
+    if (error.code === '23505') {
+      return { ok: false, error: '该运单号已被其他运单使用，请确认单号是否正确' }
+    }
+    if (error.code === '22023') {
+      return { ok: false, error: '单号只能包含字母和数字，长度 6-64 位' }
+    }
+    if (error.code === '42501') {
+      return { ok: false, error: '你没有修改该运单的权限' }
+    }
+    return { ok: false, error: error.message }
+  }
+
+  const trackingNumber =
+    typeof updatedNumber === 'string' && updatedNumber
+      ? updatedNumber
+      : parsed.data.tracking_number
+  await refreshShipmentTrack(parsed.data.id, trackingNumber)
+  revalidatePath('/logistics')
+  return { ok: true, tracking_number: trackingNumber }
 }
 
 export async function setShipmentTrackOrder(
