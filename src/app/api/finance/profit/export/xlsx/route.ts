@@ -38,7 +38,9 @@ const COLUMNS = [
   '实收',
   '产品成本',
   '运费成本',
-  '产品提成',
+  '产品提成（业务员）',
+  '主管分成',
+  '主管归属',
   '运费提成',
   '手续费',
   '利润',
@@ -46,7 +48,7 @@ const COLUMNS = [
   '产品利润率',
 ] as const
 
-const WIDTHS = [10, 24, 30, 18, 12, 20, 14, 14, 14, 14, 14, 14, 12, 14, 10, 12]
+const WIDTHS = [10, 24, 30, 18, 12, 20, 14, 14, 14, 14, 14, 14, 14, 12, 14, 10, 12, 12]
 
 function styleHeader(row: ExcelJS.Row) {
   row.height = 26
@@ -119,6 +121,8 @@ export async function GET(request: Request) {
     let totalProductCost = 0
     let totalFreightCost = 0
     let totalProductCommission = 0
+    let totalSalespersonCommission = 0
+    let totalSupervisorCommission = 0
     let totalFreightCommission = 0
     let totalFee = 0
     let totalProfit = 0
@@ -135,6 +139,8 @@ export async function GET(request: Request) {
       totalProductCost += row.product_cost
       totalFreightCost += row.freight_cost
       totalProductCommission += row.product_commission_amount
+      totalSalespersonCommission += row.salesperson_commission_amount
+      totalSupervisorCommission += row.supervisor_commission_amount
       totalFreightCommission += row.freight_commission_amount
       totalFee += row.fee_amount
       totalProfit += row.profit_amount
@@ -151,7 +157,9 @@ export async function GET(request: Request) {
         row.received_amount,
         row.product_cost,
         row.freight_cost,
-        row.product_commission_amount,
+        row.salesperson_commission_amount,
+        row.supervisor_commission_amount,
+        row.supervisor_commission_amount > 0 ? row.supervisor_commission_name ?? '' : '',
         row.freight_commission_amount,
         row.fee_amount,
         row.profit_amount,
@@ -159,11 +167,11 @@ export async function GET(request: Request) {
         productProfitRate,
       ])
       styleBody(excelRow)
-      for (let column = 8; column <= 14; column += 1) {
+      for (let column = 8; column <= 16; column += 1) {
         excelRow.getCell(column).numFmt = MONEY_FORMAT
       }
-      excelRow.getCell(15).numFmt = PERCENT_FORMAT
-      excelRow.getCell(16).numFmt = PERCENT_FORMAT
+      excelRow.getCell(17).numFmt = PERCENT_FORMAT
+      excelRow.getCell(18).numFmt = PERCENT_FORMAT
     }
 
     if (sortedRows.length > 0) {
@@ -178,7 +186,9 @@ export async function GET(request: Request) {
         totalReceived,
         totalProductCost,
         totalFreightCost,
-        totalProductCommission,
+        totalSalespersonCommission,
+        totalSupervisorCommission,
+        '',
         totalFreightCommission,
         totalFee,
         totalProfit,
@@ -192,11 +202,11 @@ export async function GET(request: Request) {
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } }
         cell.border = { top: { style: 'thin', color: { argb: 'FFCBD5E1' } } }
       })
-      for (let column = 8; column <= 14; column += 1) {
+      for (let column = 8; column <= 16; column += 1) {
         totalRow.getCell(column).numFmt = MONEY_FORMAT
       }
-      totalRow.getCell(15).numFmt = PERCENT_FORMAT
-      totalRow.getCell(16).numFmt = PERCENT_FORMAT
+      totalRow.getCell(17).numFmt = PERCENT_FORMAT
+      totalRow.getCell(18).numFmt = PERCENT_FORMAT
       sheet.autoFilter = {
         from: { row: 1, column: 1 },
         to: { row: 1 + sortedRows.length, column: COLUMNS.length },

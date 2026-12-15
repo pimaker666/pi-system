@@ -144,7 +144,7 @@ export function ProfitRowsTable({
           )}
         </div>
       </div>
-      <Table className="min-w-[1680px]" containerClassName="max-h-[560px]">
+      <Table className="min-w-[1780px]" containerClassName="max-h-[560px]">
         <TableHeader>
           <TableRow>
             <TableHead className="sticky top-0 z-20 bg-background shadow-sm">归属月</TableHead>
@@ -157,8 +157,14 @@ export function ProfitRowsTable({
             <SortableHead label="产品成本" sortKey="product_cost" sort={sort} onSort={toggleSort} />
             <SortableHead label="运费成本" sortKey="freight_cost" sort={sort} onSort={toggleSort} />
             <SortableHead
-              label="产品提成"
-              sortKey="product_commission_amount"
+              label="产品提成（业务员）"
+              sortKey="salesperson_commission_amount"
+              sort={sort}
+              onSort={toggleSort}
+            />
+            <SortableHead
+              label="主管分成"
+              sortKey="supervisor_commission_amount"
               sort={sort}
               onSort={toggleSort}
             />
@@ -202,7 +208,21 @@ export function ProfitRowsTable({
               <TableCell className="text-right tabular-nums">{money(row.received_amount)}</TableCell>
               <TableCell className="text-right tabular-nums">{money(row.product_cost)}</TableCell>
               <TableCell className="text-right tabular-nums">{money(row.freight_cost)}</TableCell>
-              <TableCell className="text-right tabular-nums">{money(row.product_commission_amount)}</TableCell>
+              <TableCell className="text-right tabular-nums">
+                {money(row.salesperson_commission_amount)}
+              </TableCell>
+              <TableCell className="text-right tabular-nums">
+                {row.supervisor_commission_amount > 0 ? (
+                  <>
+                    <div>{money(row.supervisor_commission_amount)}</div>
+                    <div className="text-[11px] text-muted-foreground">
+                      归属 {row.supervisor_commission_name || '主管'}
+                    </div>
+                  </>
+                ) : (
+                  <span className="text-muted-foreground">—</span>
+                )}
+              </TableCell>
               <TableCell className="text-right tabular-nums">{money(row.freight_commission_amount)}</TableCell>
               <TableCell className="text-right tabular-nums">{money(row.fee_amount)}</TableCell>
               <TableCell className="text-right font-medium tabular-nums text-emerald-600">
@@ -218,7 +238,7 @@ export function ProfitRowsTable({
           ))}
           {rows.length === 0 && (
             <TableRow>
-              <TableCell colSpan={15} className="py-12 text-center text-muted-foreground">
+              <TableCell colSpan={16} className="py-12 text-center text-muted-foreground">
                 所选范围暂无双结清商品行
               </TableCell>
             </TableRow>

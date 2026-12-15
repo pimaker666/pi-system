@@ -21,7 +21,14 @@ export interface BusinessOrderProfitRow {
   product_cost: number
   freight_cost: number
   commission_amount: number
+  /** 产品提成总成本（业务员实得 + 主管分成），用于利润与利润率计算。 */
   product_commission_amount: number
+  /** 产品提成中业务员实得部分（主管 split 分成后）。 */
+  salesperson_commission_amount: number
+  /** 主管分成归属人名称；无主管分成时为 null。 */
+  supervisor_commission_name: string | null
+  /** 主管分成金额。 */
+  supervisor_commission_amount: number
   freight_commission_amount: number
   fee_amount: number
   profit_amount: number
@@ -29,24 +36,83 @@ export interface BusinessOrderProfitRow {
 
 function normalizeProfitRows(data: unknown): BusinessOrderProfitRow[] {
   const rows = (data ?? []) as BusinessOrderProfitRow[]
-  return rows.map((row) => ({
-    ...row,
-    shop_id: row.shop_id ?? null,
-    product_name: row.product_name ?? null,
-    product_sku: row.product_sku ?? null,
-    shipping_category: row.shipping_category ?? null,
-    quantity: row.quantity == null ? undefined : Number(row.quantity),
-    profit_period: String(row.profit_period).slice(0, 7),
-    received_amount: Number(row.received_amount),
-    product_received_amount: Number(row.product_received_amount ?? 0),
-    product_cost: Number(row.product_cost),
-    freight_cost: Number(row.freight_cost),
-    commission_amount: Number(row.commission_amount),
-    product_commission_amount: Number(row.product_commission_amount ?? 0),
-    freight_commission_amount: Number(row.freight_commission_amount ?? 0),
-    fee_amount: Number(row.fee_amount),
-    profit_amount: Number(row.profit_amount),
-  }))
+  return rows.map((row) => {
+    const productCommission = Number(row.product_commission_amount ?? 0)
+    return {
+      ...row,
+      shop_id: row.shop_id ?? null,
+      product_name: row.product_name ?? null,
+      product_sku: row.product_sku ?? null,
+      shipping_category: row.shipping_category ?? null,
+      quantity: row.quantity == null ? undefined : Number(row.quantity),
+      profit_period: String(row.profit_period).slice(0, 7),
+      received_amount: Number(row.received_amount),
+      product_received_amount: Number(row.product_received_amount ?? 0),
+      product_cost: Number(row.product_cost),
+      freight_cost: Number(row.freight_cost),
+      commission_amount: Number(row.commission_amount),
+      product_commission_amount: productCommission,
+      salesperson_commission_amount:
+        row.salesperson_commission_amount == null
+          ? productCommission
+          : Number(row.salesperson_commission_amount),
+      supervisor_commission_name: row.supervisor_commission_name ?? null,
+      supervisor_commission_amount: Number(row.supervisor_commission_amount ?? 0),
+      freight_commission_amount: Number(row.freight_commission_amount ?? 0),
+      fee_amount: Number(row.fee_amount),
+      profit_amount: Number(row.profit_amount),
+    }
+  })
+}
+
+interface CommissionAttributionRow {
+  item_id: string
+  salesperson_commission_amount: number | string
+  supervisor_commission_name: string | null
+  supervisor_commission_amount: number | string
+}
+
+/** 用结清快照里的主管分成补全产品提成归属；无快照行默认整笔归业务员。 */
+async function attachCommissionAttributions(
+  supabase: SupabaseClient,
+  rows: BusinessOrderProfitRow[],
+): Promise<BusinessOrderProfitRow[]> {
+  const itemIds = [
+    ...new Set(rows.map((row) => row.item_id).filter((id): id is string => Boolean(id))),
+  ]
+  if (itemIds.length === 0) return rows
+
+  const attrMap = new Map<string, CommissionAttributionRow>()
+  for (let index = 0; index < itemIds.length; index += 200) {
+    const batch = itemIds.slice(index, index + 200)
+    const { data, error } = await supabase.rpc(
+      'get_business_order_profit_commission_attributions',
+      { p_item_ids: batch },
+    )
+    if (error) throw new Error(`利润核算提成归属读取失败：${error.message}`)
+    for (const attr of (data ?? []) as CommissionAttributionRow[]) {
+      attrMap.set(attr.item_id, attr)
+    }
+  }
+
+  return rows.map((row) => {
+    const attr = row.item_id ? attrMap.get(row.item_id) : undefined
+    if (!attr) return row
+    const supervisorCommission = Number(attr.supervisor_commission_amount ?? 0)
+    const salespersonCommission = Number(
+      attr.salesperson_commission_amount ?? row.product_commission_amount - supervisorCommission,
+    )
+    return {
+      ...row,
+      salesperson_commission_amount: Number.isFinite(salespersonCommission)
+        ? salespersonCommission
+        : row.product_commission_amount,
+      supervisor_commission_name: attr.supervisor_commission_name ?? null,
+      supervisor_commission_amount: Number.isFinite(supervisorCommission)
+        ? supervisorCommission
+        : 0,
+    }
+  })
 }
 
 /** 利润 RPC 只返回店铺名，这里补上 shop_id，供月度费用按店铺分摊使用。 */
@@ -101,7 +167,8 @@ export async function queryBusinessOrderProfitRows(
     p_shop_ids: input.shopIds?.length ? input.shopIds : null,
   })
   if (error) throw new Error(`利润核算读取失败：${error.message}`)
-  return attachShopIds(supabase, normalizeProfitRows(data))
+  const rows = await attachCommissionAttributions(supabase, normalizeProfitRows(data))
+  return attachShopIds(supabase, rows)
 }
 
 export async function queryBusinessOrderProfitRowsFiltered(
@@ -128,6 +195,6 @@ export async function queryBusinessOrderProfitRowsFiltered(
     p_shipping_categories: input.shippingCategories?.length ? input.shippingCategories : null,
   })
   if (error) throw new Error(`利润核算读取失败：${error.message}`)
-  const rows = normalizeProfitRows(data)
+  const rows = await attachCommissionAttributions(supabase, normalizeProfitRows(data))
   return options?.attachShopIds ? attachShopIds(supabase, rows) : rows
 }

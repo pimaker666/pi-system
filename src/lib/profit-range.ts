@@ -218,6 +218,8 @@ export const PROFIT_SORT_KEYS = [
   'product_cost',
   'freight_cost',
   'product_commission_amount',
+  'salesperson_commission_amount',
+  'supervisor_commission_amount',
   'freight_commission_amount',
   'fee_amount',
   'profit_amount',

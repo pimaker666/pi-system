@@ -74,7 +74,10 @@ type GroupRow = {
   profit: number
   productReceived: number
   productCost: number
+  /** 订单产品提成成本（全额，用于产品利润率）。 */
   productCommission: number
+  /** 按实际归属人统计的产品提成：业务员实得 + 主管分成。 */
+  attributedCommission: number
 }
 
 const DIMENSIONS: {
@@ -94,22 +97,28 @@ const DIMENSIONS: {
   },
 ]
 
+function emptyGroup(key: string, label: string): GroupRow {
+  return {
+    key,
+    label,
+    count: 0,
+    received: 0,
+    profit: 0,
+    productReceived: 0,
+    productCost: 0,
+    productCommission: 0,
+    attributedCommission: 0,
+  }
+}
+
 function summarize(rows: BusinessOrderProfitRow[], dimension: (typeof DIMENSIONS)[number]): GroupRow[] {
   const groups = new Map<string, GroupRow>()
   const orderIdsByKey = new Map<string, Set<string>>()
+  const bySalesperson = dimension.label === '业务员'
   for (const row of rows) {
     const label = dimension.value(row)
     const key = dimension.key(row)
-    const group = groups.get(key) ?? {
-      key,
-      label,
-      count: 0,
-      received: 0,
-      profit: 0,
-      productReceived: 0,
-      productCost: 0,
-      productCommission: 0,
-    }
+    const group = groups.get(key) ?? emptyGroup(key, label)
     const orderIds = orderIdsByKey.get(key) ?? new Set<string>()
     if (!orderIds.has(row.order_id)) {
       orderIds.add(row.order_id)
@@ -121,7 +130,23 @@ function summarize(rows: BusinessOrderProfitRow[], dimension: (typeof DIMENSIONS
     group.productReceived += row.product_received_amount
     group.productCost += row.product_cost
     group.productCommission += row.product_commission_amount
+    group.attributedCommission += bySalesperson
+      ? row.salesperson_commission_amount
+      : row.product_commission_amount
     groups.set(key, group)
+
+    // 主管分成按实际归属主管单独累计，不改变订单业务员的订单数/利润。
+    if (
+      bySalesperson &&
+      row.supervisor_commission_amount > 0 &&
+      row.supervisor_commission_name
+    ) {
+      const supervisorKey = row.supervisor_commission_name
+      const supervisorGroup =
+        groups.get(supervisorKey) ?? emptyGroup(supervisorKey, row.supervisor_commission_name)
+      supervisorGroup.attributedCommission += row.supervisor_commission_amount
+      groups.set(supervisorKey, supervisorGroup)
+    }
   }
   return [...groups.values()].sort((a, b) => b.profit - a.profit)
 }
@@ -152,6 +177,9 @@ function GroupSummaryCard({
             <TableHead>{summary.label}</TableHead>
             <TableHead className="text-right">订单数</TableHead>
             <TableHead className="text-right">实收</TableHead>
+            <TableHead className="text-right" title="按实际归属人统计：业务员实得 + 主管分成">
+              产品提成
+            </TableHead>
             <TableHead className="text-right">订单利润</TableHead>
             <TableHead className="text-right">产品利润率</TableHead>
             <TableHead className="text-right">订单利润率</TableHead>
@@ -193,6 +221,9 @@ function GroupSummaryCard({
                 </TableCell>
                 <TableCell className="text-right tabular-nums">{row.count}</TableCell>
                 <TableCell className="text-right tabular-nums">{wholeMoney(row.received)}</TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {money(row.attributedCommission)}
+                </TableCell>
                 <TableCell className="text-right tabular-nums">{wholeMoney(row.profit)}</TableCell>
                 <TableCell className="text-right tabular-nums text-muted-foreground">
                   {wholePercent(productProfitRate)}
@@ -220,7 +251,7 @@ function GroupSummaryCard({
           {summary.rows.length === 0 && (
             <TableRow>
               <TableCell
-                colSpan={expenseByKey ? 8 : 6}
+                colSpan={expenseByKey ? 9 : 7}
                 className="py-6 text-center text-muted-foreground"
               >
                 暂无数据
@@ -517,7 +548,7 @@ export function ProfitDashboard({
                 <p>② 归属月份：逐商品行取成本结清月份与提成结清月份中较晚的一个。</p>
                 <p>③ 实收：订单产品实收与运费实收合计按各商品行实收权重（静态产品实收/行金额 + 有效产品行分摊）分摊；订单实收 =（订单销售金额 + 有效客户转账分摊）× 结清汇率。</p>
                 <p>④ 产品成本：该商品行结清单价 × 数量；运费成本、运费提成与手续费按商品行实收权重分摊。</p>
-                <p>⑤ 产品提成：优先取提成结清时锁定的产品提成快照（按订单结清汇率折算）；历史空快照行按商品行覆盖提点或业务提成规则回退计算（业务员不提成/固定提点/整批分摊以结清快照为准）。运费提成：(订单运费实收 − 运费成本) × 运费提成率（有结清快照时优先快照），再按商品行权重分摊。</p>
+                <p>⑤ 产品提成：优先取提成结清时锁定的产品提成快照（按订单结清汇率折算）；历史空快照行按商品行覆盖提点或业务提成规则回退计算（业务员不提成/固定提点/整批分摊以结清快照为准）。主管按 split 模式分成的部分，明细与导出拆分列示为「产品提成（业务员）」和「主管分成」，按业务员汇总时按实际归属人计入（业务员实得计入本人、主管分成计入主管）；整体产品提成成本与订单利润仍按全额扣减。运费提成：(订单运费实收 − 运费成本) × 运费提成率（有结清快照时优先快照），再按商品行权重分摊。</p>
                 <p>⑥ 手续费：优先取订单录入的手续费，未填时取利润页手工维护值，均按汇率折算后按商品行权重分摊。</p>
                 <p>⑦ 其他费用：按月录入的其他运费、人工工资和其他费用，可直归店铺、分摊到多个店铺或归属公司；公司费用不摊入店铺，全额从总利润扣减；订单明细仍保留分摊前利润。</p>
               </div>
