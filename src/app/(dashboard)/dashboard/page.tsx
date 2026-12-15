@@ -1116,9 +1116,11 @@ interface RawPi {
 const EMPTY_TARGET_SNAPSHOT: DashboardTargetSnapshot = { ok: false, rows: [] }
 
 export default async function DashboardPage() {
-  const profile = await requireApproved()
   const supabase = await createClient()
-  const financeAccess = await getFinancePageAccess()
+  const [profile, financeAccess] = await Promise.all([
+    requireApproved(),
+    getFinancePageAccess(),
+  ])
   const role = profile.role
   const isManager = role === 'admin' || role === 'finance'
   const isSales = role === 'sales'
@@ -1136,11 +1138,11 @@ export default async function DashboardPage() {
     `${yearKey}-${String(index + 1).padStart(2, '0')}`,
   )
   const salespersonFilter = isSales ? [profile.id] : undefined
-  const myShopGroups: DashboardShopGroupScope[] =
-    isManager || isSalesView ? await fetchMyDashboardShopGroups(supabase) : []
-  const shopGroupFilter =
-    myShopGroups.length > 0 ? myShopGroups.map((group) => group.id) : undefined
-  const shopGroupNames = myShopGroups.map((group) => group.name)
+  // 店铺分组只影响年每月业绩的筛选，并入主批次并行取回，不再阻塞其他查询发起。
+  const myShopGroupsPromise: Promise<DashboardShopGroupScope[]> =
+    isManager || isSalesView
+      ? fetchMyDashboardShopGroups(supabase)
+      : Promise.resolve<DashboardShopGroupScope[]>([])
   const monthLabel = `${monthRange.dateFrom.slice(0, 4)} 年 ${Number(
     monthRange.dateFrom.slice(5, 7),
   )} 月`
@@ -1191,6 +1193,7 @@ export default async function DashboardPage() {
         .limit(8)
 
   const results = await Promise.all([
+    myShopGroupsPromise,
     getDashboardStats(),
     ordersQuery,
     pisQuery,
@@ -1215,12 +1218,16 @@ export default async function DashboardPage() {
         }).catch(() => null)
       : Promise.resolve<DashboardPerformanceSummary | null>(null),
     isManager || isSalesView
-      ? fetchDashboardMonthlyCurrencyPerformance(supabase, {
-          dateFrom: yearFrom,
-          dateTo: yearTo,
-          salespersonIds: salespersonFilter,
-          shopGroupIds: shopGroupFilter,
-        }).catch(() => [] as DashboardMonthlyCurrencyPerformance[])
+      ? myShopGroupsPromise
+          .then((groups) =>
+            fetchDashboardMonthlyCurrencyPerformance(supabase, {
+              dateFrom: yearFrom,
+              dateTo: yearTo,
+              salespersonIds: salespersonFilter,
+              shopGroupIds: groups.length > 0 ? groups.map((group) => group.id) : undefined,
+            }),
+          )
+          .catch(() => [] as DashboardMonthlyCurrencyPerformance[])
       : Promise.resolve<DashboardMonthlyCurrencyPerformance[]>([]),
     isManager || isSalesView
       ? fetchDashboardTargetSnapshot(supabase, 'month', monthKey)
@@ -1250,6 +1257,7 @@ export default async function DashboardPage() {
   ])
 
   const [
+    myShopGroups,
     stats,
     ordersResult,
     pisResult,
@@ -1268,6 +1276,7 @@ export default async function DashboardPage() {
     profitRows,
   ] = results
 
+  const shopGroupNames = myShopGroups.map((group) => group.name)
   const summary = summaryResult ?? EMPTY_DASHBOARD_PERFORMANCE_SUMMARY
   const shipment = shipmentStats ?? EMPTY_DASHBOARD_SHIPMENT_STATS
   const monthProgress = summarizeDashboardTargetRows(monthTargetSnap.rows, targetScopeId)

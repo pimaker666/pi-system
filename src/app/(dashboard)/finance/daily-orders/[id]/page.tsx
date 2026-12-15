@@ -110,18 +110,21 @@ export default async function BusinessOrderDetailPage({
 }) {
   const { id } = await params
   const { fromCustomer } = await searchParams
-  const profile = await requireApproved()
-  const canShip = await hasCurrentPermission('orders.ship')
   const supabase = await createClient()
-  const { data, error } = await supabase
-    .from('business_orders')
-    .select(
-      '*, business_order_items(*), business_order_attachments(*), business_order_payments(*), business_order_shipments(*, business_order_shipment_items(*)), business_order_returns(*, business_order_return_items(*)), salesperson:profiles!salesperson_id(id, chinese_name, full_name, email)',
-    )
-    .eq('id', id)
-    // 只取有效截图；内嵌过滤只筛子行，不会影响订单本身是否返回。
-    .eq('business_order_attachments.status', 'active')
-    .single()
+  // 权限校验与订单主查询互不依赖，先并行发出，避免多等一轮权限 RPC。
+  const [profile, canShip, { data, error }] = await Promise.all([
+    requireApproved(),
+    hasCurrentPermission('orders.ship'),
+    supabase
+      .from('business_orders')
+      .select(
+        '*, business_order_items(*), business_order_attachments(*), business_order_payments(*), business_order_shipments(*, business_order_shipment_items(*)), business_order_returns(*, business_order_return_items(*)), salesperson:profiles!salesperson_id(id, chinese_name, full_name, email)',
+      )
+      .eq('id', id)
+      // 只取有效截图；内嵌过滤只筛子行，不会影响订单本身是否返回。
+      .eq('business_order_attachments.status', 'active')
+      .single(),
+  ])
 
   if (error || !data) notFound()
   const order = data as BusinessOrderWithDetails & {
