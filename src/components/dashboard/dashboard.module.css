@@ -149,24 +149,58 @@
 .perfMetricStrong { font-size: 20px; line-height: 1.15; font-weight: 750; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: #0f172a; word-break: break-word; }
 .perfMetricStrong small { font-size: 11px; font-weight: 500; color: #64748b; margin-left: 4px; letter-spacing: 0; }
 .perfMetricSub { font-size: 10.5px; color: #94a3b8; line-height: 1.35; }
+.perfDual { display: grid; grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr); gap: 10px; align-items: stretch; }
+.perfDualSep { background: #eef2f8; }
+.perfCur { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.perfCurLabel { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; line-height: 1.2; white-space: nowrap; }
+.perfCurLabel b { display: inline-block; width: 5px; height: 5px; border-radius: 50%; }
+.perfCurCny .perfCurLabel { color: #ea580c; }
+.perfCurCny .perfCurLabel b { background: #ea580c; }
+.perfCurUsd .perfCurLabel { color: #1d4ed8; }
+.perfCurUsd .perfCurLabel b { background: #1d4ed8; }
+.perfCurValue { font-size: 19px; line-height: 1.18; font-weight: 750; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: #0f172a; white-space: nowrap; }
+.perfCurMeta { font-size: 11px; color: #94a3b8; line-height: 1.25; }
 .perfGoal { border-color: #cfddf5; background: linear-gradient(180deg, #fbfdff, #f4f8ff); }
 .perfGoal .perfMetricLabel { color: #1d4ed8; }
 .perfGoal .perfMetricLabel i { background: #1d4ed8; }
+.goalTop { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.goalBasis { font-size: 11px; font-weight: 600; color: #64748b; background: #fff; border: 1px solid #dbe5f3; padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
 .goalTrack { height: 6px; border-radius: 999px; background: #e4ecfb; overflow: hidden; margin: 1px 0 2px; }
 .goalTrack i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #6f9bf1, #1d4ed8); }
 .goalYear { margin-left: auto; font-size: 10px; font-weight: 600; color: #64748b; background: #fff; border: 1px solid #dbe5f3; padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
 .rank { border-left: 1px solid #eef2f7; padding-left: 16px; display: flex; flex-direction: column; min-width: 0; }
-.rankHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; font-weight: 600; color: #64748b; margin-bottom: 10px; }
-.rankList { display: flex; flex-direction: column; gap: 9px; justify-content: center; flex: 1; }
-.rankRow { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.rankNo { width: 16px; height: 16px; border-radius: 5px; background: #eef3fb; color: #64748b; font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
-.rankRow:first-child .rankNo { background: #dbe7ff; color: #1d4ed8; }
-.rankName { width: 46px; flex: 0 0 auto; font-size: 11.5px; font-weight: 550; color: #334155; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rankTrack { flex: 1 1 auto; height: 7px; border-radius: 999px; background: #eef2f7; overflow: hidden; min-width: 28px; }
-.rankTrack i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #7da5f4, #1d4ed8); }
-.rankAmt { width: 82px; flex: 0 0 auto; text-align: right; font-size: 11px; font-weight: 600; color: #334155; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rankHead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.rankHead > span:first-child { font-size: 13px; font-weight: 700; color: #334155; }
+.rankHead > span:last-child { font-size: 11px; color: #94a3b8; white-space: nowrap; }
+.rankBoards { display: flex; flex-direction: column; gap: 10px; flex: 1; }
+.rankBoard { border: 1px solid #e3eaf5; border-radius: 11px; padding: 10px 11px 9px; background: #f8fafd; min-width: 0; }
+.rankBoardCny { border-color: #fbdcbf; background: #fffaf5; }
+.rankBoardUsd { border-color: #cfddf7; background: #f8fbff; }
+.rankBoardHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.rankDept { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; line-height: 1.2; }
+.rankDept i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; }
+.rankDeptCny { color: #ea580c; }
+.rankDeptCny i { background: #ea580c; }
+.rankDeptUsd { color: #1d4ed8; }
+.rankDeptUsd i { background: #1d4ed8; }
+.rankBoardUnit { font-size: 11px; color: #94a3b8; white-space: nowrap; }
+.rankRows { display: flex; flex-direction: column; gap: 7px; }
+.rankBoardEmpty { padding: 8px 0 4px; text-align: center; font-size: 11px; color: #94a3b8; }
+.rankRow { display: grid; grid-template-columns: 18px minmax(42px, auto) minmax(34px, 1fr) minmax(76px, auto); align-items: center; gap: 7px; min-width: 0; }
+.rankNo { width: 18px; height: 18px; border-radius: 5px; background: #eef2f8; color: #64748b; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.rankBoardCny .rankRow:first-child .rankNo { background: #ffe8d4; color: #c2410c; }
+.rankBoardUsd .rankRow:first-child .rankNo { background: #dbe7ff; color: #1d4ed8; }
+.rankNameWrap { min-width: 0; display: flex; align-items: baseline; gap: 4px; }
+.rankName { font-size: 12px; font-weight: 600; color: #334155; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rankCount { font-size: 11px; color: #94a3b8; white-space: nowrap; }
+.rankTrack { height: 7px; border-radius: 999px; background: #e8edf5; overflow: hidden; min-width: 30px; }
+.rankBoardCny .rankTrack { background: #f6e4d5; }
+.rankBoardUsd .rankTrack { background: #e1ebf9; }
+.rankTrack i { display: block; height: 100%; border-radius: 999px; }
+.rankBoardCny .rankTrack i { background: linear-gradient(90deg, #fb923c, #ea580c); }
+.rankBoardUsd .rankTrack i { background: linear-gradient(90deg, #60a5fa, #1d4ed8); }
+.rankAmt { text-align: right; font-size: 12px; font-weight: 650; color: #0f172a; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rankFoot { margin-top: 10px; padding-top: 8px; border-top: 1px dashed #e9eef6; font-size: 10.5px; color: #94a3b8; line-height: 1.4; }
-.rankEmpty { display: flex; align-items: center; justify-content: center; flex: 1; min-height: 90px; font-size: 11.5px; color: #94a3b8; }
 .inlineLinks { display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .inlineLinkSoft { color: #64748b; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 2px; }
 .inlineLinkSoft:hover { color: #1d4ed8; }
@@ -204,5 +238,6 @@
   .todoNum { margin-left: 48px; text-align: left; }
   .todoBtn { margin-left: auto; }
   .perfMetrics { grid-template-columns: minmax(0, 1fr); }
+  .perfCurValue { font-size: 17px; }
   .statStrip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }

@@ -9,6 +9,8 @@ import type {
 
 export interface DashboardPerformanceSummary {
   orderCount: number
+  orderCountCny: number
+  orderCountUsd: number
   orderTotalCny: number
   orderTotalUsd: number
   receivedCny: number
@@ -20,6 +22,8 @@ export interface DashboardPerformanceSummary {
 
 export const EMPTY_DASHBOARD_PERFORMANCE_SUMMARY: DashboardPerformanceSummary = {
   orderCount: 0,
+  orderCountCny: 0,
+  orderCountUsd: 0,
   orderTotalCny: 0,
   orderTotalUsd: 0,
   receivedCny: 0,
@@ -67,13 +71,18 @@ export async function fetchDashboardPerformanceSummary(
   if (error) throw new Error(`业绩汇总读取失败：${error.message}`)
   const row = firstRpcRow(data)
   if (!row) return EMPTY_DASHBOARD_PERFORMANCE_SUMMARY
+  const orderCount = toNumber(row.order_count)
+  const hasCurrencyOrderCounts = row.order_count_cny != null || row.order_count_usd != null
   return {
-    orderCount: toNumber(row.order_count),
-    orderTotalCny: toNumber(row.order_total_cny),
+    orderCount,
+    orderCountCny: hasCurrencyOrderCounts ? toNumber(row.order_count_cny) : orderCount,
+    orderCountUsd: hasCurrencyOrderCounts ? toNumber(row.order_count_usd) : 0,
+    // 工作台按币种等权展示：人民币列取原币口径，美元列取原币口径，不混入折算。
+    orderTotalCny: toNumber(row.order_total_cny_native),
     orderTotalUsd: toNumber(row.order_total_usd),
-    receivedCny: toNumber(row.received_cny),
+    receivedCny: toNumber(row.received_cny_native),
     receivedUsd: toNumber(row.received_usd),
-    outstandingCny: toNumber(row.outstanding_cny),
+    outstandingCny: toNumber(row.outstanding_cny_native),
     outstandingUsd: toNumber(row.outstanding_usd),
     overdueCount: toNumber(row.overdue_count),
   }

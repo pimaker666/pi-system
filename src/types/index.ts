@@ -261,14 +261,21 @@ export interface BusinessPerformanceNewCustomerFirstYearRow {
 
 export type BusinessTargetPeriodType = 'month' | 'quarter' | 'year'
 
-/** 业绩目标进度行：目标按人民币金额维护，实际值为周期内订单金额（total_cny）累计。 */
+/** 业绩目标进度行：目标按人民币金额维护；实际值同时提供人民币累计与美元原币累计。 */
 export interface BusinessPerformanceTargetRow {
   salesperson_id: string
   salesperson_name: string
   salesperson_role: string
   target_amount_cny: number
+  /** 周期内订单金额人民币累计（total_cny，目标完成率口径）。 */
   actual_amount_cny: number
+  /** 周期内人民币订单原币金额累计（currency = CNY 的 total_amount）。 */
+  actual_amount_cny_native: number
+  /** 周期内美元订单原币金额累计（currency = USD 的 total_amount）。 */
+  actual_amount_usd: number
   order_count: number
+  order_count_cny: number
+  order_count_usd: number
 }
 
 export type BusinessOrderItemSourceType = 'catalog' | 'custom' | 'legacy'

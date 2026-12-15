@@ -231,6 +231,10 @@ export async function fetchBusinessPerformanceTargetRows(
     salesperson_role: String(row.salesperson_role ?? 'sales'),
     target_amount_cny: Number(row.target_amount_cny ?? 0),
     actual_amount_cny: Number(row.actual_amount_cny ?? 0),
+    actual_amount_cny_native: Number(row.actual_amount_cny_native ?? 0),
+    actual_amount_usd: Number(row.actual_amount_usd ?? 0),
     order_count: Number(row.order_count ?? 0),
+    order_count_cny: Number(row.order_count_cny ?? 0),
+    order_count_usd: Number(row.order_count_usd ?? 0),
   }))
 }

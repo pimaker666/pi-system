@@ -362,14 +362,42 @@ function QuickAccessCard({
   )
 }
 
-function PerfMetric({
+function PerfCurrencyBlock({
+  currency,
+  amount,
+  count,
+}: {
+  currency: 'CNY' | 'USD'
+  amount: number
+  count?: number
+}) {
+  const isCny = currency === 'CNY'
+  return (
+    <div className={`${styles.perfCur} ${isCny ? styles.perfCurCny : styles.perfCurUsd}`}>
+      <span className={styles.perfCurLabel}>
+        <b />
+        {isCny ? '1688 · 人民币' : '外贸 · 美元'}
+      </span>
+      <span className={styles.perfCurValue}>{formatMetricCurrency(amount, currency)}</span>
+      {count !== undefined ? <span className={styles.perfCurMeta}>{count} 笔</span> : null}
+    </div>
+  )
+}
+
+function DualPerfMetric({
   label,
-  strong,
+  cny,
+  usd,
+  cnyCount,
+  usdCount,
   sub,
   warn = false,
 }: {
   label: React.ReactNode
-  strong: React.ReactNode
+  cny: number
+  usd: number
+  cnyCount?: number
+  usdCount?: number
   sub: React.ReactNode
   warn?: boolean
 }) {
@@ -379,7 +407,11 @@ function PerfMetric({
         <i />
         {label}
       </div>
-      <div className={styles.perfMetricStrong}>{strong}</div>
+      <div className={styles.perfDual}>
+        <PerfCurrencyBlock currency="CNY" amount={cny} count={cnyCount} />
+        <span className={styles.perfDualSep} aria-hidden="true" />
+        <PerfCurrencyBlock currency="USD" amount={usd} count={usdCount} />
+      </div>
       <div className={styles.perfMetricSub}>{sub}</div>
     </div>
   )
@@ -435,13 +467,73 @@ function GoalMetric({
           季 {quarterText} · 年 {yearText}
         </span>
       </div>
-      <div className={styles.perfMetricStrong}>{strong}</div>
+      <div className={styles.goalTop}>
+        <div className={styles.perfMetricStrong}>{strong}</div>
+        <span className={styles.goalBasis}>目标口径：人民币</span>
+      </div>
       <div className={styles.goalTrack}>
         <i style={{ width: `${barWidth}%` }} />
       </div>
       <div className={styles.perfMetricSub}>
         {targetGoalSubtitle(monthProgress, monthOk, { team })}
       </div>
+    </div>
+  )
+}
+
+function RankBoard({
+  title,
+  tone,
+  rows,
+  emptyText,
+  getValue,
+}: {
+  title: string
+  tone: 'CNY' | 'USD'
+  rows: BusinessPerformanceTargetRow[]
+  emptyText: string
+  getValue: (row: BusinessPerformanceTargetRow) => { amount: number; count: number }
+}) {
+  const isCny = tone === 'CNY'
+  const maxValue = rows.reduce((max, row) => Math.max(max, getValue(row).amount), 0)
+  return (
+    <div className={`${styles.rankBoard} ${isCny ? styles.rankBoardCny : styles.rankBoardUsd}`}>
+      <div className={styles.rankBoardHead}>
+        <span className={`${styles.rankDept} ${isCny ? styles.rankDeptCny : styles.rankDeptUsd}`}>
+          <i />
+          {title}
+        </span>
+        <span className={styles.rankBoardUnit}>本月订单额</span>
+      </div>
+      {rows.length === 0 ? (
+        <div className={styles.rankBoardEmpty}>{emptyText}</div>
+      ) : (
+        <div className={styles.rankRows}>
+          {rows.map((row, index) => {
+            const { amount, count } = getValue(row)
+            const width = maxValue > 0
+              ? Math.min(100, Math.max(4, (amount / maxValue) * 100))
+              : 0
+            return (
+              <div key={row.salesperson_id} className={styles.rankRow}>
+                <span className={styles.rankNo}>{index + 1}</span>
+                <span className={styles.rankNameWrap}>
+                  <span className={styles.rankName} title={row.salesperson_name || '—'}>
+                    {row.salesperson_name || '—'}
+                  </span>
+                  <span className={styles.rankCount}>{count} 单</span>
+                </span>
+                <span className={styles.rankTrack}>
+                  <i style={{ width: `${width}%` }} />
+                </span>
+                <span className={styles.rankAmt}>
+                  {isCny ? formatWholeCny(amount) : formatCurrency(amount, 'USD')}
+                </span>
+              </div>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }
@@ -477,11 +569,14 @@ function ManagerPerformanceCard({
 }) {
   const receivedRatio =
     summary.orderTotalCny > 0 ? (summary.receivedCny / summary.orderTotalCny) * 100 : null
-  const rankRows = [...monthTargetRows]
-    .filter((row) => row.actual_amount_cny > 0)
-    .sort((a, b) => b.actual_amount_cny - a.actual_amount_cny)
+  const rankCnyRows = [...monthTargetRows]
+    .filter((row) => (Number(row.actual_amount_cny_native) || 0) > 0)
+    .sort((a, b) => (Number(b.actual_amount_cny_native) || 0) - (Number(a.actual_amount_cny_native) || 0))
     .slice(0, 5)
-  const maxRankActual = rankRows.reduce((max, row) => Math.max(max, row.actual_amount_cny), 0)
+  const rankUsdRows = [...monthTargetRows]
+    .filter((row) => (Number(row.actual_amount_usd) || 0) > 0)
+    .sort((a, b) => (Number(b.actual_amount_usd) || 0) - (Number(a.actual_amount_usd) || 0))
+    .slice(0, 5)
 
   let profitFooter: string | null = null
   if (showProfit) {
@@ -517,7 +612,7 @@ function ManagerPerformanceCard({
             <span className={styles.tag}>{monthLabel}</span>
           </div>
           <p className={styles.cardDesc}>
-            当月业绩 · 包含全部业务员订单；订单额与目标完成率按人民币订单金额统计，原币金额一并展示
+            当月业绩 · 人民币（1688）与美元（外贸）等权展示；排行按部门分榜、各自以原币金额比较；目标完成率按人民币订单金额统计
           </p>
         </div>
         <span className={styles.inlineLinks}>
@@ -535,35 +630,25 @@ function ManagerPerformanceCard({
       </div>
       <div className={styles.perfBody}>
         <div className={styles.perfMetrics}>
-          <PerfMetric
+          <DualPerfMetric
             label="本月订单额"
-            strong={
-              <>
-                {formatMetricCurrency(summary.orderTotalCny, 'CNY')}
-                <small>/ {formatMetricCurrency(summary.orderTotalUsd, 'USD')}</small>
-              </>
-            }
+            cny={summary.orderTotalCny}
+            usd={summary.orderTotalUsd}
+            cnyCount={summary.orderCountCny}
+            usdCount={summary.orderCountUsd}
             sub={`${summary.orderCount} 笔订单 · 已收占比 ${formatPercentValue(receivedRatio)}`}
           />
-          <PerfMetric
+          <DualPerfMetric
             label="本月已收"
-            strong={
-              <>
-                {formatMetricCurrency(summary.receivedCny, 'CNY')}
-                <small>/ {formatMetricCurrency(summary.receivedUsd, 'USD')}</small>
-              </>
-            }
+            cny={summary.receivedCny}
+            usd={summary.receivedUsd}
             sub="本月订单累计已收"
           />
-          <PerfMetric
+          <DualPerfMetric
             label="本月未收"
+            cny={summary.outstandingCny}
+            usd={summary.outstandingUsd}
             warn
-            strong={
-              <>
-                {formatMetricCurrency(summary.outstandingCny, 'CNY')}
-                <small>/ {formatMetricCurrency(summary.outstandingUsd, 'USD')}</small>
-              </>
-            }
             sub={unsettledSub}
           />
           <GoalMetric
@@ -580,33 +665,30 @@ function ManagerPerformanceCard({
         <div className={styles.rank}>
           <div className={styles.rankHead}>
             <span>本月业务员业绩排行</span>
-            <span>本月订单额</span>
+            <span>按部门分榜 · 原币展示</span>
           </div>
-          {rankRows.length === 0 ? (
-            <div className={styles.rankEmpty}>本月暂无订单业绩</div>
-          ) : (
-            <div className={styles.rankList}>
-              {rankRows.map((row, index) => {
-                const width = maxRankActual > 0
-                  ? Math.min(100, Math.max(4, (row.actual_amount_cny / maxRankActual) * 100))
-                  : 0
-                return (
-                  <div key={row.salesperson_id} className={styles.rankRow}>
-                    <span className={styles.rankNo}>{index + 1}</span>
-                    <span className={styles.rankName} title={row.salesperson_name || '—'}>
-                      {row.salesperson_name || '—'}
-                    </span>
-                    <span className={styles.rankTrack}>
-                      <i style={{ width: `${width}%` }} />
-                    </span>
-                    <span className={styles.rankAmt}>
-                      {formatWholeCny(row.actual_amount_cny)}
-                    </span>
-                  </div>
-                )
+          <div className={styles.rankBoards}>
+            <RankBoard
+              title="1688 部 · 人民币榜"
+              tone="CNY"
+              rows={rankCnyRows}
+              emptyText="本月暂无人民币订单"
+              getValue={(row) => ({
+                amount: Number(row.actual_amount_cny_native) || 0,
+                count: Number(row.order_count_cny) || 0,
               })}
-            </div>
-          )}
+            />
+            <RankBoard
+              title="外贸部 · 美元榜"
+              tone="USD"
+              rows={rankUsdRows}
+              emptyText="本月暂无美元订单"
+              getValue={(row) => ({
+                amount: Number(row.actual_amount_usd) || 0,
+                count: Number(row.order_count_usd) || 0,
+              })}
+            />
+          </div>
           {profitFooter ? (
             <div className={styles.rankFoot} title="按利润结算周期（本月）汇总，仅含可结算订单">
               {profitFooter}
@@ -669,7 +751,7 @@ function SalesPerformanceCard({
             <span className={styles.tag}>{monthLabel}</span>
           </div>
           <p className={styles.cardDesc}>
-            当月业绩 · {isSupervisor ? '统计本人及下属订单' : '仅统计本人名下订单'}；金额按原币种展示，目标完成率按人民币订单金额统计
+            当月业绩 · {isSupervisor ? '统计本人及下属订单' : '仅统计本人名下订单'}；人民币（1688）与美元（外贸）等权展示，目标完成率按人民币订单金额统计
           </p>
         </div>
         <span className={styles.inlineLinks}>
@@ -681,35 +763,25 @@ function SalesPerformanceCard({
       </div>
       <div className={styles.perfBody}>
         <div className={styles.perfMetrics}>
-          <PerfMetric
+          <DualPerfMetric
             label={isSupervisor ? '团队订单额' : '我的订单额'}
-            strong={
-              <>
-                {formatMetricCurrency(summary.orderTotalCny, 'CNY')}
-                <small>/ {formatMetricCurrency(summary.orderTotalUsd, 'USD')}</small>
-              </>
-            }
+            cny={summary.orderTotalCny}
+            usd={summary.orderTotalUsd}
+            cnyCount={summary.orderCountCny}
+            usdCount={summary.orderCountUsd}
             sub={`${summary.orderCount} 笔订单 · 当月${isSupervisor ? '团队' : '个人'}业绩`}
           />
-          <PerfMetric
+          <DualPerfMetric
             label="已收金额"
-            strong={
-              <>
-                {formatMetricCurrency(summary.receivedCny, 'CNY')}
-                <small>/ {formatMetricCurrency(summary.receivedUsd, 'USD')}</small>
-              </>
-            }
+            cny={summary.receivedCny}
+            usd={summary.receivedUsd}
             sub={`本月订单回款进度 ${formatPercentValue(receivedRatio)}`}
           />
-          <PerfMetric
+          <DualPerfMetric
             label="未收金额"
+            cny={summary.outstandingCny}
+            usd={summary.outstandingUsd}
             warn
-            strong={
-              <>
-                {formatMetricCurrency(summary.outstandingCny, 'CNY')}
-                <small>/ {formatMetricCurrency(summary.outstandingUsd, 'USD')}</small>
-              </>
-            }
             sub={unsettledSub}
           />
           <GoalMetric
@@ -725,7 +797,7 @@ function SalesPerformanceCard({
         </div>
         <div className={styles.trend}>
           <div className={styles.trendHead}>
-            <span>近 6 个月已收金额</span>
+            <span>近 6 个月已收金额（折人民币）</span>
             <span>单位：万元</span>
           </div>
           <div className={styles.bars}>

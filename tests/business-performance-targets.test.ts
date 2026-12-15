@@ -125,7 +125,11 @@ test('团队目标合计统计已设置人数与达标人数', () => {
       salesperson_role: 'sales',
       target_amount_cny: 240000,
       actual_amount_cny: 142600,
+      actual_amount_cny_native: 142600,
+      actual_amount_usd: 0,
       order_count: 3,
+      order_count_cny: 3,
+      order_count_usd: 0,
     },
     {
       salesperson_id: 'b',
@@ -133,7 +137,11 @@ test('团队目标合计统计已设置人数与达标人数', () => {
       salesperson_role: 'sales',
       target_amount_cny: 60000,
       actual_amount_cny: 62500,
+      actual_amount_cny_native: 62500,
+      actual_amount_usd: 0,
       order_count: 2,
+      order_count_cny: 2,
+      order_count_usd: 0,
     },
     {
       salesperson_id: 'c',
@@ -141,7 +149,11 @@ test('团队目标合计统计已设置人数与达标人数', () => {
       salesperson_role: 'supervisor',
       target_amount_cny: 0,
       actual_amount_cny: 10000,
+      actual_amount_cny_native: 0,
+      actual_amount_usd: 1500,
       order_count: 1,
+      order_count_cny: 0,
+      order_count_usd: 1,
     },
   ]
   assert.deepEqual(aggregateBusinessTargetRows(rows), {
