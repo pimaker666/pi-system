@@ -11,13 +11,12 @@ import { getBusinessDateKey } from '@/lib/business-orders'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NewCustomerButton } from '@/components/customers/new-customer-button'
-import { CustomerFilters } from '@/components/customers/customer-filters'
+import { CustomerListClient } from '@/components/customers/customer-list-client'
 import { CustomerRecycleBin } from '@/components/customers/customer-recycle-bin'
-import {
-  CustomerTable,
-  type CustomerOrderStatsMap,
-  type CustomerRow,
-  type CustomerSortField,
+import type {
+  CustomerOrderStatsMap,
+  CustomerRow,
+  CustomerSortField,
 } from '@/components/customers/customer-table'
 import type { OwnerOption } from '@/components/shared/owner-filter'
 import type { CustomerCommissionTag, CustomerGroup, Profile } from '@/types'
@@ -291,10 +290,12 @@ export default async function CustomersPage({
         </>
       ) : (
         <>
-          <CustomerFilters
+          <CustomerListClient
+            customers={customers}
             groups={groups}
             countries={countries}
             owners={owners}
+            transferOwners={transferOwners}
             isAdmin={isAdmin}
             q={q ?? ''}
             group={groupValues}
@@ -304,14 +305,6 @@ export default async function CustomersPage({
             amountMax={amountMax ?? ''}
             lastOrderFrom={lastOrderFrom ?? ''}
             lastOrderTo={lastOrderTo ?? ''}
-          />
-
-          <CustomerTable
-            customers={customers}
-            groups={groups}
-            owners={owners}
-            transferOwners={transferOwners}
-            isAdmin={isAdmin}
             stats={statsMap}
             customerTags={customerTags}
             sortBy={sortBy}

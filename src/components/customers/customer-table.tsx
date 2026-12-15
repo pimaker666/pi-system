@@ -92,6 +92,26 @@ function formatAmount(amount: number, currency: string) {
   return `${currency} ${WHOLE_AMOUNT_FORMAT.format(amount)}`
 }
 
+function convertAmounts(
+  amounts: Array<{ currency: string; amount: number }>,
+  usdCnyRate: number | null,
+) {
+  if (!usdCnyRate) return amounts
+  let cny = 0
+  const others: Array<{ currency: string; amount: number }> = []
+  for (const item of amounts) {
+    if (item.currency === 'CNY') {
+      cny += item.amount
+    } else if (item.currency === 'USD') {
+      cny += item.amount * usdCnyRate
+    } else {
+      others.push(item)
+    }
+  }
+  const result = cny > 0 ? [{ currency: 'CNY', amount: cny }, ...others] : others
+  return result.sort((left, right) => right.amount - left.amount)
+}
+
 function twoLineLabel(first: string, second: string) {
   return (
     <span className="block text-center leading-tight">
@@ -112,6 +132,7 @@ export function CustomerTable({
   customerTags = [],
   sortBy,
   sortDirection,
+  usdCnyRate = null,
 }: {
   customers: CustomerRow[]
   groups: CustomerGroup[]
@@ -122,6 +143,7 @@ export function CustomerTable({
   customerTags?: CustomerCommissionTag[]
   sortBy: CustomerSortField
   sortDirection: CustomerSortDirection
+  usdCnyRate?: number | null
 }) {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -159,6 +181,19 @@ export function CustomerTable({
     return map
   }, [customers, stats])
   const colCount = isAdmin ? 16 : 15
+  const rate = usdCnyRate && Number.isFinite(usdCnyRate) && usdCnyRate > 0 ? usdCnyRate : null
+  const displayedCustomers = useMemo(() => {
+    if (!rate || sortBy !== 'amount') return customers
+    const score = (customer: CustomerRow) =>
+      (stats[customer.id]?.lastYearAmounts ?? []).reduce(
+        (sum, item) => sum + (item.currency === 'USD' ? item.amount * rate : item.amount),
+        0,
+      )
+    return [...customers].sort((left, right) => {
+      const difference = score(left) - score(right)
+      return sortDirection === 'asc' ? difference : -difference
+    })
+  }, [customers, rate, sortBy, sortDirection, stats])
 
   function toggleAll() {
     setSelected(allChecked ? new Set() : new Set(customers.map((c) => c.id)))
@@ -389,7 +424,7 @@ export function CustomerTable({
                 <TableHead className="sticky top-0 z-20 w-[72px] bg-background px-2 shadow-sm">国家</TableHead>
                 <TableHead className="sticky top-0 z-20 w-[1%] whitespace-nowrap bg-background text-center shadow-sm">分组</TableHead>
                 <TableHead className="sticky top-0 z-20 w-[1%] whitespace-nowrap bg-background px-2 text-center shadow-sm">联系方式</TableHead>
-                {sortableHeader('近一年下单金额', 'amount', 'right', '近一年有效订单按订单币种分别汇总原币金额（不按汇率折算），不含作废与未审核', 'w-[1%] px-2')}
+                {sortableHeader('近一年下单金额', 'amount', 'right', rate ? `近一年有效订单金额，美元已按当前填写汇率 ${rate} 折算为人民币（仅当前页面查看，不保存），不含作废与未审核` : '近一年有效订单按订单币种分别汇总原币金额（不按汇率折算），不含作废与未审核', 'w-[1%] px-2')}
                 {sortableHeader(twoLineLabel('复购', '频率'), 'yearOrderCount', 'center', '近一年有效下单单数（含首单与样品/打样单，不含作废与未审核）；下方为平均下单间隔，按全部有效单计算，至少 2 单才有值', 'w-[1%] px-2')}
                 {sortableHeader(twoLineLabel('距上次', '下单天数'), 'daysSinceLastOrder', 'center', '按今天（北京时间）与上次下单日期相差的整天数', 'w-[1%] px-2')}
                 {sortableHeader('上次下单时间', 'lastOrder', 'center', undefined, 'w-[1%] px-2')}
@@ -402,7 +437,7 @@ export function CustomerTable({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {customers.map((c) => (
+              {displayedCustomers.map((c) => (
                 <TableRow key={c.id} data-state={selected.has(c.id) ? 'selected' : undefined}>
                   <TableCell>
                     <input
@@ -452,7 +487,7 @@ export function CustomerTable({
                   <TableCell className="px-2 text-right tabular-nums">
                     {(stats[c.id]?.lastYearAmounts?.length ?? 0) > 0 ? (
                       <div className="space-y-0.5 whitespace-nowrap">
-                        {(stats[c.id]?.lastYearAmounts ?? []).map((item) => (
+                        {convertAmounts(stats[c.id]?.lastYearAmounts ?? [], rate).map((item) => (
                           <div key={item.currency}>{formatAmount(item.amount, item.currency)}</div>
                         ))}
                       </div>
@@ -504,7 +539,7 @@ export function CustomerTable({
                   </TableCell>
                 </TableRow>
               ))}
-              {customers.length === 0 && (
+              {displayedCustomers.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={colCount} className="py-10 text-center text-muted-foreground">
                     没有符合条件的客户

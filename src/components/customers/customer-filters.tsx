@@ -27,6 +27,8 @@ export function CustomerFilters({
   amountMax,
   lastOrderFrom,
   lastOrderTo,
+  exchangeRate,
+  onExchangeRateChange,
 }: {
   groups: CustomerGroup[]
   countries: string[]
@@ -40,6 +42,8 @@ export function CustomerFilters({
   amountMax: string
   lastOrderFrom: string
   lastOrderTo: string
+  exchangeRate: string
+  onExchangeRateChange: (value: string) => void
 }) {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -117,6 +121,7 @@ export function CustomerFilters({
         to={lastOrderTo}
         nameFrom="lastOrderFrom"
         nameTo="lastOrderTo"
+        label="上次下单时间"
         className="w-64"
         onChange={({ from, to }) => pushParams((params) => {
           if (from) params.set('lastOrderFrom', from)
@@ -149,6 +154,29 @@ export function CustomerFilters({
           清除筛选
         </Button>
       )}
+
+      <div className="flex items-center gap-2">
+        <label
+          htmlFor="customer-usd-cny-rate"
+          className="whitespace-nowrap text-sm font-medium text-muted-foreground"
+        >
+          USD→CNY 汇率
+        </label>
+        <Input
+          id="customer-usd-cny-rate"
+          type="number"
+          step="0.0001"
+          min="0"
+          inputMode="decimal"
+          placeholder="填写后美金按此汇率折算为人民币"
+          value={exchangeRate}
+          onChange={(event) => onExchangeRateChange(event.target.value)}
+          className="w-[250px] border-amber-300 bg-amber-50 font-semibold text-amber-950 focus-visible:ring-amber-400"
+        />
+        <span className="whitespace-nowrap text-xs text-muted-foreground">
+          仅当前页面查看，不保存
+        </span>
+      </div>
     </div>
   )
 }
