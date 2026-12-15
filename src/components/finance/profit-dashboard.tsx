@@ -2,12 +2,20 @@
 
 import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { Eye, EyeOff } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { BusinessOrderProfitRow } from '@/lib/actions/business-order-profit'
 import { ProfitExpenses } from '@/components/finance/profit-expenses'
 import { ProfitRangeFilter } from '@/components/finance/profit-range-filter'
 import { ProfitRowsTable } from '@/components/finance/profit-rows-table'
+import {
+  maskCountText,
+  maskMoneyText,
+  maskPercentText,
+  ProfitPrivacyProvider,
+  useProfitHidden,
+} from '@/components/finance/profit-privacy'
 import {
   expenseByShop,
   shopStatsFromRows,
@@ -151,11 +159,18 @@ function summarize(rows: BusinessOrderProfitRow[], dimension: (typeof DIMENSIONS
   return [...groups.values()].sort((a, b) => b.profit - a.profit)
 }
 
-function RankBar({ value, max }: { value: number; max: number }) {
+function RankBar({ value, max, hidden }: { value: number; max: number; hidden: boolean }) {
   const width = max > 0 ? Math.max(2, (value / max) * 100) : 0
   return (
     <span className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-muted sm:inline-block">
-      <span className="block h-full rounded-full bg-emerald-500" style={{ width: `${width}%` }} />
+      <span
+        className={
+          hidden
+            ? 'block h-full w-full rounded-full bg-muted-foreground/15'
+            : 'block h-full rounded-full bg-emerald-500'
+        }
+        style={hidden ? undefined : { width: `${width}%` }}
+      />
     </span>
   )
 }
@@ -167,6 +182,7 @@ function GroupSummaryCard({
   summary: { label: string; rows: GroupRow[] }
   expenseByKey?: Map<string, number>
 }) {
+  const hidden = useProfitHidden()
   const maxProfit = summary.rows[0]?.profit ?? 0
   return (
     <section className="overflow-hidden rounded-xl border bg-card">
@@ -216,24 +232,30 @@ function GroupSummaryCard({
                       {index + 1}
                     </span>
                     <span className="truncate">{row.label}</span>
-                    <RankBar value={row.profit} max={maxProfit} />
+                    <RankBar value={row.profit} max={maxProfit} hidden={hidden} />
                   </span>
                 </TableCell>
-                <TableCell className="text-right tabular-nums">{row.count}</TableCell>
-                <TableCell className="text-right tabular-nums">{wholeMoney(row.received)}</TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {money(row.attributedCommission)}
+                  {maskCountText(hidden, row.count)}
                 </TableCell>
-                <TableCell className="text-right tabular-nums">{wholeMoney(row.profit)}</TableCell>
-                <TableCell className="text-right tabular-nums text-muted-foreground">
-                  {wholePercent(productProfitRate)}
+                <TableCell className="text-right tabular-nums">
+                  {maskMoneyText(hidden, wholeMoney(row.received))}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {maskMoneyText(hidden, money(row.attributedCommission))}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {maskMoneyText(hidden, wholeMoney(row.profit))}
                 </TableCell>
                 <TableCell className="text-right tabular-nums text-muted-foreground">
-                  {wholePercent(orderProfitRate)}
+                  {maskPercentText(hidden, wholePercent(productProfitRate))}
+                </TableCell>
+                <TableCell className="text-right tabular-nums text-muted-foreground">
+                  {maskPercentText(hidden, wholePercent(orderProfitRate))}
                 </TableCell>
                 {expenseByKey && (
                   <TableCell className="text-right tabular-nums text-rose-600">
-                    {expense > 0 ? wholeMoney(expense) : '—'}
+                    {expense > 0 ? maskMoneyText(hidden, wholeMoney(expense)) : '—'}
                   </TableCell>
                 )}
                 {expenseByKey && (
@@ -242,7 +264,7 @@ function GroupSummaryCard({
                       netProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'
                     }`}
                   >
-                    {wholeMoney(netProfit)}
+                    {maskMoneyText(hidden, wholeMoney(netProfit))}
                   </TableCell>
                 )}
               </TableRow>
@@ -310,6 +332,9 @@ export function ProfitDashboard({
   const [year, setYear] = useState(initialYear)
   const [monthCodes, setMonthCodes] = useState(initialMonthCodes)
   const [expensePeriod, setExpensePeriod] = useState(initialExpensePeriod)
+  // 每次进入页面默认先隐藏全部金额/比例/数量，点击右上角小眼睛后再显示。
+  const [dataVisible, setDataVisible] = useState(false)
+  const hidden = !dataVisible
 
   if (serverKey !== syncedKey) {
     setSyncedKey(serverKey)
@@ -431,294 +456,369 @@ export function ProfitDashboard({
   const netLabel = canManageExpenses ? '摊后净利' : '净利润'
 
   return (
-    <div className="space-y-4">
-      <section className="rounded-xl border bg-card p-5 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
-        <div className="min-w-0 space-y-2">
-          <div className="inline-flex rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
-            利润分析
-          </div>
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight">利润核算</h1>
-            <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
-              按已完成成本结清与提成结清（确认状态）的商品行独立纳入；同一订单的现货与定制商品行可分别结清、分别进入利润核算。
-              订单级实收、运费、手续费与运费提成按各商品行实收权重分摊，金额按结清汇率统一折算为人民币，归属月份取该商品行两者较晚确认的月份。
-              支持按全年或任意月份区间汇总，默认展示本年全年；其他运费、人工工资和其他费用仍按月录入，可直归店铺、分摊到多个店铺或归属公司，形成摊后净利。
-            </p>
-          </div>
-        </div>
-      </section>
-
-      <ProfitRangeFilter
-        year={range.year}
-        monthCodes={range.monthCodes}
-        yearOptions={profitYearOptions(currentYear, range.year)}
-        onRangeChange={handleRangeChange}
-      />
-
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Card className="border-primary/25 bg-primary/[0.04]">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-2 text-sm text-primary">
-              {netLabel}
-              <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium">
-                {canManageExpenses ? '扣除月度费用' : '双结清商品行'}
-              </span>
+    <ProfitPrivacyProvider hidden={hidden}>
+      <div className="space-y-4">
+        <section className="relative rounded-xl border bg-card p-5 pr-16 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
+          <button
+            type="button"
+            onClick={() => setDataVisible((visible) => !visible)}
+            aria-label={dataVisible ? '隐藏数据' : '显示数据'}
+            aria-pressed={dataVisible}
+            title={dataVisible ? '点击隐藏数据' : '点击显示数据'}
+            className="absolute right-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-full border bg-background text-slate-600 shadow-sm transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {dataVisible ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+          </button>
+          <div className="min-w-0 space-y-2">
+            <div className="inline-flex rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
+              利润分析
             </div>
-            <div className="mt-1 text-xl font-semibold tabular-nums text-primary">{money(netProfit)}</div>
-            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
-                净利率 {percentText(profitRate)}
-              </span>
-              <span>订单利润 {money(profit)}（{percentText(grossProfitRate)}）</span>
-              {canManageExpenses && <span>其他费用 {money(expenseTotal)}</span>}
+            <div>
+              <h1 className="text-2xl font-semibold tracking-tight">利润核算</h1>
+              <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
+                按已完成成本结清与提成结清（确认状态）的商品行独立纳入；同一订单的现货与定制商品行可分别结清、分别进入利润核算。
+                订单级实收、运费、手续费与运费提成按各商品行实收权重分摊，金额按结清汇率统一折算为人民币，归属月份取该商品行两者较晚确认的月份。
+                支持按全年或任意月份区间汇总，默认展示本年全年；其他运费、人工工资和其他费用仍按月录入，可直归店铺、分摊到多个店铺或归属公司，形成摊后净利。
+              </p>
             </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <div className="text-sm text-muted-foreground">实收总额</div>
-            <div className="mt-1 text-xl font-semibold tabular-nums">{money(received)}</div>
-            <div className="mt-1 text-xs text-muted-foreground">所选范围 · 含客户转账分摊 · 按结清汇率折算</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <div className="text-sm text-muted-foreground">商品与运费成本</div>
-            <div className="mt-1 text-xl font-semibold tabular-nums">{money(costTotal)}</div>
-            <div className="mt-1 text-xs text-muted-foreground">
-              产品成本 {money(productCost)} · 运费 {money(freightCost)}
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <div className="text-sm text-muted-foreground">提成与手续费</div>
-            <div className="mt-1 text-xl font-semibold tabular-nums">{money(commission + fee)}</div>
-            <div className="mt-1 text-xs text-muted-foreground">
-              产品提成 {money(productCommission)} · 运费提成 {money(freightCommission)} · 手续费 {money(fee)}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      <div className="grid gap-4 xl:grid-cols-[1.55fr_1fr]">
-        <section className="rounded-xl border bg-card">
-          <div className="flex items-center justify-between border-b px-5 py-3">
-            <h2 className="text-sm font-medium">利润构成</h2>
-            <span className="text-xs text-muted-foreground">占实收比例 · {range.label}</span>
-          </div>
-          <div className="space-y-4 p-5">
-            <div className="flex h-8 overflow-hidden rounded-lg bg-muted/40">
-              {segments.map((segment) => (
-                <div
-                  key={segment.label}
-                  className={`${segment.color} h-full`}
-                  style={{ width: `${sharePercent(segment.value, received)}%` }}
-                  title={`${segment.label} ${money(segment.value)}`}
-                />
-              ))}
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {segments.map((segment) => (
-                <div key={segment.label} className="flex items-center gap-2 text-sm">
-                  <span className={`h-2.5 w-2.5 rounded-sm ${segment.color}`} />
-                  <span className="text-muted-foreground">{segment.label}</span>
-                  <span className="ml-auto tabular-nums">{money(segment.value)}</span>
-                  <span className="w-14 text-right tabular-nums text-muted-foreground">
-                    {percentText(ratePercent(segment.value, received))}
-                  </span>
-                </div>
-              ))}
-            </div>
-            <div className="rounded-lg border border-dashed bg-muted/20 px-4 py-3 text-sm tabular-nums text-muted-foreground">
-              实收 {money(received)} − 商品与运费成本 {money(costTotal)} − 提成 {money(commission)} − 手续费 {money(fee)} ={' '}
-              {canManageExpenses ? (
-                <>
-                  订单利润 {money(profit)}；再减月度其他费用 {money(expenseTotal)} ={' '}
-                  <b className="text-emerald-600">摊后净利 {money(netProfit)}</b>
-                </>
-              ) : (
-                <b className="text-emerald-600">净利润 {money(profit)}</b>
-              )}
-            </div>
-            <details className="text-xs text-muted-foreground">
-              <summary className="cursor-pointer text-primary">计算口径与数据来源</summary>
-              <div className="mt-2 space-y-1 leading-6">
-                <p>① 纳入范围：订单未作废，且商品行已完成成本结清和提成结清（确认状态）；美元订单还需已填写结清汇率。同一订单逐商品行判断，未双结清的商品行不进入核算。</p>
-                <p>② 归属月份：逐商品行取成本结清月份与提成结清月份中较晚的一个。</p>
-                <p>③ 实收：订单产品实收与运费实收合计按各商品行实收权重（静态产品实收/行金额 + 有效产品行分摊）分摊；订单实收 =（订单销售金额 + 有效客户转账分摊）× 结清汇率。</p>
-                <p>④ 产品成本：该商品行结清单价 × 数量；运费成本、运费提成与手续费按商品行实收权重分摊。</p>
-                <p>⑤ 产品提成：优先取提成结清时锁定的产品提成快照（按订单结清汇率折算）；历史空快照行按商品行覆盖提点或业务提成规则回退计算（业务员不提成/固定提点/整批分摊以结清快照为准）。主管按 split 模式分成的部分，明细与导出拆分列示为「产品提成（业务员）」和「主管分成」，按业务员汇总时按实际归属人计入（业务员实得计入本人、主管分成计入主管）；整体产品提成成本与订单利润仍按全额扣减。运费提成：(订单运费实收 − 运费成本) × 运费提成率（有结清快照时优先快照），再按商品行权重分摊。</p>
-                <p>⑥ 手续费：优先取订单录入的手续费，未填时取利润页手工维护值，均按汇率折算后按商品行权重分摊。</p>
-                <p>⑦ 其他费用：按月录入的其他运费、人工工资和其他费用，可直归店铺、分摊到多个店铺或归属公司；公司费用不摊入店铺，全额从总利润扣减；订单明细仍保留分摊前利润。</p>
-              </div>
-            </details>
           </div>
         </section>
 
-        <section className="rounded-xl border bg-card p-5">
-          <h2 className="text-sm font-medium">区间看点</h2>
-          <div className="mt-3 space-y-4 text-sm">
-            <div>
-              <div className="text-xs font-medium text-muted-foreground">订单利润集中度</div>
-              <p className="mt-1 leading-6">
-                {topShop ? (
-                  <>
-                    <span className="font-medium text-primary">{topShop.label}</span> 贡献 {percentText(shopShare)} 的订单利润
-                    {topSalesperson ? (
-                      <>
-                        ；<span className="font-medium text-primary">{topSalesperson.label}</span> 贡献 {percentText(salespersonShare)}。
-                      </>
-                    ) : '。'}
-                  </>
-                ) : '所选范围暂无已双结清商品行。'}
-              </p>
+        <ProfitRangeFilter
+          year={range.year}
+          monthCodes={range.monthCodes}
+          yearOptions={profitYearOptions(currentYear, range.year)}
+          onRangeChange={handleRangeChange}
+        />
+
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <Card className="border-primary/25 bg-primary/[0.04]">
+            <CardContent className="p-4">
+              <div className="flex items-center gap-2 text-sm text-primary">
+                {netLabel}
+                <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium">
+                  {canManageExpenses ? '扣除月度费用' : '双结清商品行'}
+                </span>
+              </div>
+              <div className="mt-1 text-xl font-semibold tabular-nums text-primary">
+                {maskMoneyText(hidden, money(netProfit))}
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
+                  净利率 {maskPercentText(hidden, percentText(profitRate))}
+                </span>
+                <span>
+                  订单利润 {maskMoneyText(hidden, money(profit))}（
+                  {maskPercentText(hidden, percentText(grossProfitRate))}）
+                </span>
+                {canManageExpenses && (
+                  <span>其他费用 {maskMoneyText(hidden, money(expenseTotal))}</span>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <div className="text-sm text-muted-foreground">实收总额</div>
+              <div className="mt-1 text-xl font-semibold tabular-nums">
+                {maskMoneyText(hidden, money(received))}
+              </div>
+              <div className="mt-1 text-xs text-muted-foreground">所选范围 · 含客户转账分摊 · 按结清汇率折算</div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <div className="text-sm text-muted-foreground">商品与运费成本</div>
+              <div className="mt-1 text-xl font-semibold tabular-nums">
+                {maskMoneyText(hidden, money(costTotal))}
+              </div>
+              <div className="mt-1 text-xs text-muted-foreground">
+                产品成本 {maskMoneyText(hidden, money(productCost))} · 运费{' '}
+                {maskMoneyText(hidden, money(freightCost))}
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <div className="text-sm text-muted-foreground">提成与手续费</div>
+              <div className="mt-1 text-xl font-semibold tabular-nums">
+                {maskMoneyText(hidden, money(commission + fee))}
+              </div>
+              <div className="mt-1 text-xs text-muted-foreground">
+                产品提成 {maskMoneyText(hidden, money(productCommission))} · 运费提成{' '}
+                {maskMoneyText(hidden, money(freightCommission))} · 手续费{' '}
+                {maskMoneyText(hidden, money(fee))}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        <div className="grid gap-4 xl:grid-cols-[1.55fr_1fr]">
+          <section className="rounded-xl border bg-card">
+            <div className="flex items-center justify-between border-b px-5 py-3">
+              <h2 className="text-sm font-medium">利润构成</h2>
+              <span className="text-xs text-muted-foreground">占实收比例 · {range.label}</span>
             </div>
-            {canManageExpenses && (
+            <div className="space-y-4 p-5">
+              <div className="relative flex h-8 overflow-hidden rounded-lg bg-muted/40">
+                {hidden ? (
+                  <div
+                    className="flex h-full w-full items-center justify-center text-xs font-medium tracking-wide text-muted-foreground"
+                    style={{
+                      backgroundImage:
+                        'repeating-linear-gradient(135deg, #eef2f7 0, #eef2f7 10px, #e5eaf2 10px, #e5eaf2 20px)',
+                    }}
+                  >
+                    数据已隐藏
+                  </div>
+                ) : (
+                  segments.map((segment) => (
+                    <div
+                      key={segment.label}
+                      className={`${segment.color} h-full`}
+                      style={{ width: `${sharePercent(segment.value, received)}%` }}
+                      title={`${segment.label} ${money(segment.value)}`}
+                    />
+                  ))
+                )}
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {segments.map((segment) => (
+                  <div key={segment.label} className="flex items-center gap-2 text-sm">
+                    <span className={`h-2.5 w-2.5 rounded-sm ${segment.color}`} />
+                    <span className="text-muted-foreground">{segment.label}</span>
+                    <span className="ml-auto tabular-nums">
+                      {maskMoneyText(hidden, money(segment.value))}
+                    </span>
+                    <span className="w-14 text-right tabular-nums text-muted-foreground">
+                      {maskPercentText(hidden, percentText(ratePercent(segment.value, received)))}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div className="rounded-lg border border-dashed bg-muted/20 px-4 py-3 text-sm tabular-nums text-muted-foreground">
+                实收 {maskMoneyText(hidden, money(received))} − 商品与运费成本{' '}
+                {maskMoneyText(hidden, money(costTotal))} − 提成{' '}
+                {maskMoneyText(hidden, money(commission))} − 手续费 {maskMoneyText(hidden, money(fee))} ={' '}
+                {canManageExpenses ? (
+                  <>
+                    订单利润 {maskMoneyText(hidden, money(profit))}；再减月度其他费用{' '}
+                    {maskMoneyText(hidden, money(expenseTotal))} ={' '}
+                    <b className="text-emerald-600">
+                      摊后净利 {maskMoneyText(hidden, money(netProfit))}
+                    </b>
+                  </>
+                ) : (
+                  <b className="text-emerald-600">
+                    净利润 {maskMoneyText(hidden, money(profit))}
+                  </b>
+                )}
+              </div>
+              <details className="text-xs text-muted-foreground">
+                <summary className="cursor-pointer text-primary">计算口径与数据来源</summary>
+                <div className="mt-2 space-y-1 leading-6">
+                  <p>① 纳入范围：订单未作废，且商品行已完成成本结清和提成结清（确认状态）；美元订单还需已填写结清汇率。同一订单逐商品行判断，未双结清的商品行不进入核算。</p>
+                  <p>② 归属月份：逐商品行取成本结清月份与提成结清月份中较晚的一个。</p>
+                  <p>③ 实收：订单产品实收与运费实收合计按各商品行实收权重（静态产品实收/行金额 + 有效产品行分摊）分摊；订单实收 =（订单销售金额 + 有效客户转账分摊）× 结清汇率。</p>
+                  <p>④ 产品成本：该商品行结清单价 × 数量；运费成本、运费提成与手续费按商品行实收权重分摊。</p>
+                  <p>⑤ 产品提成：优先取提成结清时锁定的产品提成快照（按订单结清汇率折算）；历史空快照行按商品行覆盖提点或业务提成规则回退计算（业务员不提成/固定提点/整批分摊以结清快照为准）。主管按 split 模式分成的部分，明细与导出拆分列示为「产品提成（业务员）」和「主管分成」，按业务员汇总时按实际归属人计入（业务员实得计入本人、主管分成计入主管）；整体产品提成成本与订单利润仍按全额扣减。运费提成：(订单运费实收 − 运费成本) × 运费提成率（有结清快照时优先快照），再按商品行权重分摊。</p>
+                  <p>⑥ 手续费：优先取订单录入的手续费，未填时取利润页手工维护值，均按汇率折算后按商品行权重分摊。</p>
+                  <p>⑦ 其他费用：按月录入的其他运费、人工工资和其他费用，可直归店铺、分摊到多个店铺或归属公司；公司费用不摊入店铺，全额从总利润扣减；订单明细仍保留分摊前利润。</p>
+                </div>
+              </details>
+            </div>
+          </section>
+
+          <section className="rounded-xl border bg-card p-5">
+            <h2 className="text-sm font-medium">区间看点</h2>
+            <div className="mt-3 space-y-4 text-sm">
               <div>
-                <div className="text-xs font-medium text-muted-foreground">费用影响</div>
+                <div className="text-xs font-medium text-muted-foreground">订单利润集中度</div>
                 <p className="mt-1 leading-6">
-                  {range.label}其他费用 {money(expenseTotal)}，占实收 {percentText(sharePercent(expenseTotal, received))}；扣除后净利率 {percentText(profitRate)}。
-                  {expenseTotals.company > 0.005 && (
-                    <> 其中公司承担 {money(expenseTotals.company)}。</>
-                  )}
-                  {expenseTotals.unallocated > 0.005 && (
-                    <> 另有 {money(expenseTotals.unallocated)} 未分摊到店铺。</>
-                  )}
+                  {topShop ? (
+                    <>
+                      <span className="font-medium text-primary">{topShop.label}</span> 贡献{' '}
+                      {maskPercentText(hidden, percentText(shopShare))} 的订单利润
+                      {topSalesperson ? (
+                        <>
+                          ；<span className="font-medium text-primary">{topSalesperson.label}</span> 贡献{' '}
+                          {maskPercentText(hidden, percentText(salespersonShare))}。
+                        </>
+                      ) : '。'}
+                    </>
+                  ) : '所选范围暂无已双结清商品行。'}
                 </p>
               </div>
-            )}
-            <div>
-              <div className="text-xs font-medium text-muted-foreground">成本占比</div>
-              <p className="mt-1 leading-6">
-                产品成本占实收 {percentText(sharePercent(productCost, received))}，总扣减{canManageExpenses ? '（含其他费用）' : ''}占实收 {percentText(sharePercent(deduction, received))}，剩余净利率 {percentText(profitRate)}。
-              </p>
-            </div>
-            <div>
-              <div className="text-xs font-medium text-muted-foreground">提示</div>
-              <p className="mt-1 leading-6 text-muted-foreground">
-                本页逐商品行统计已双结清记录；未结清或美元订单缺结清汇率的商品行不纳入，避免利润因未确认成本而虚高。
-              </p>
-            </div>
-          </div>
-        </section>
-      </div>
-
-      <section className="overflow-hidden rounded-xl border bg-card">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3">
-          <h2 className="text-sm font-medium">月度趋势</h2>
-          <span className="text-xs text-muted-foreground">
-            {range.isFullYear ? '全年各月' : '所选月份'} · 含无订单月份 · {netLabel} = 订单利润{canManageExpenses ? ' − 其他费用' : ''}
-          </span>
-        </div>
-        <Table className="min-w-[860px]">
-          <TableHeader>
-            <TableRow>
-              <TableHead>月份</TableHead>
-              <TableHead className="text-right">订单数</TableHead>
-              <TableHead className="text-right">实收</TableHead>
-              <TableHead className="text-right">订单利润</TableHead>
-              {canManageExpenses && <TableHead className="text-right">其他费用</TableHead>}
-              <TableHead className="text-right">{netLabel}</TableHead>
-              <TableHead className="text-right">净利率</TableHead>
-              <TableHead className="w-28">趋势</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {monthlySeries.map((month) => {
-              const barWidth =
-                maxAbsNetProfit > 0
-                  ? Math.max(2, (Math.abs(month.netProfit) / maxAbsNetProfit) * 100)
-                  : 0
-              return (
-                <TableRow key={month.period}>
-                  <TableCell className="font-medium">{month.label}</TableCell>
-                  <TableCell className="text-right tabular-nums">{month.orderCount}</TableCell>
-                  <TableCell className="text-right tabular-nums">{money(month.received)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{money(month.profit)}</TableCell>
-                  {canManageExpenses && (
-                    <TableCell className="text-right tabular-nums text-rose-600">
-                      {month.expense > 0 ? money(month.expense) : '—'}
-                    </TableCell>
-                  )}
-                  <TableCell
-                    className={`text-right font-medium tabular-nums ${
-                      month.netProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'
-                    }`}
-                  >
-                    {money(month.netProfit)}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums text-muted-foreground">
-                    {month.netMargin === null ? '—' : percentText(month.netMargin * 100)}
-                  </TableCell>
-                  <TableCell>
-                    <span className="flex h-2 items-center overflow-hidden rounded-full bg-muted/50">
-                      <span
-                        className={`h-full rounded-full ${
-                          month.netProfit >= 0 ? 'bg-emerald-500' : 'bg-rose-500'
-                        }`}
-                        style={{ width: `${barWidth}%` }}
-                      />
-                    </span>
-                  </TableCell>
-                </TableRow>
-              )
-            })}
-            <TableRow className="bg-muted/30 font-medium">
-              <TableCell>合计</TableCell>
-              <TableCell className="text-right tabular-nums">
-                {monthlySeries.reduce((sum, month) => sum + month.orderCount, 0)}
-              </TableCell>
-              <TableCell className="text-right tabular-nums">{money(received)}</TableCell>
-              <TableCell className="text-right tabular-nums">{money(profit)}</TableCell>
               {canManageExpenses && (
-                <TableCell className="text-right tabular-nums text-rose-600">
-                  {expenseTotal > 0 ? money(expenseTotal) : '—'}
-                </TableCell>
+                <div>
+                  <div className="text-xs font-medium text-muted-foreground">费用影响</div>
+                  <p className="mt-1 leading-6">
+                    {range.label}其他费用 {maskMoneyText(hidden, money(expenseTotal))}，占实收{' '}
+                    {maskPercentText(hidden, percentText(sharePercent(expenseTotal, received)))}；扣除后净利率{' '}
+                    {maskPercentText(hidden, percentText(profitRate))}。
+                    {expenseTotals.company > 0.005 && (
+                      <> 其中公司承担 {maskMoneyText(hidden, money(expenseTotals.company))}。</>
+                    )}
+                    {expenseTotals.unallocated > 0.005 && (
+                      <> 另有 {maskMoneyText(hidden, money(expenseTotals.unallocated))} 未分摊到店铺。</>
+                    )}
+                  </p>
+                </div>
               )}
-              <TableCell
-                className={`text-right tabular-nums ${
-                  netProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'
-                }`}
-              >
-                {money(netProfit)}
-              </TableCell>
-              <TableCell className="text-right tabular-nums text-muted-foreground">
-                {received > 0 ? percentText(profitRate) : '—'}
-              </TableCell>
-              <TableCell />
-            </TableRow>
-          </TableBody>
-        </Table>
-      </section>
+              <div>
+                <div className="text-xs font-medium text-muted-foreground">成本占比</div>
+                <p className="mt-1 leading-6">
+                  产品成本占实收 {maskPercentText(hidden, percentText(sharePercent(productCost, received)))}，总扣减
+                  {canManageExpenses ? '（含其他费用）' : ''}占实收{' '}
+                  {maskPercentText(hidden, percentText(sharePercent(deduction, received)))}，剩余净利率{' '}
+                  {maskPercentText(hidden, percentText(profitRate))}。
+                </p>
+              </div>
+              <div>
+                <div className="text-xs font-medium text-muted-foreground">提示</div>
+                <p className="mt-1 leading-6 text-muted-foreground">
+                  本页逐商品行统计已双结清记录；未结清或美元订单缺结清汇率的商品行不纳入，避免利润因未确认成本而虚高。
+                </p>
+              </div>
+            </div>
+          </section>
+        </div>
 
-      <div className="grid gap-4 xl:grid-cols-2">
-        {groupSummaries.map((summary) => (
-          <GroupSummaryCard
-            key={summary.label}
-            summary={summary}
-            expenseByKey={summary.label === '店铺' && canManageExpenses ? shopExpenseMap : undefined}
+        <section className="overflow-hidden rounded-xl border bg-card">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3">
+            <h2 className="text-sm font-medium">月度趋势</h2>
+            <span className="text-xs text-muted-foreground">
+              {range.isFullYear ? '全年各月' : '所选月份'} · 含无订单月份 · {netLabel} = 订单利润{canManageExpenses ? ' − 其他费用' : ''}
+            </span>
+          </div>
+          <Table className="min-w-[860px]">
+            <TableHeader>
+              <TableRow>
+                <TableHead>月份</TableHead>
+                <TableHead className="text-right">订单数</TableHead>
+                <TableHead className="text-right">实收</TableHead>
+                <TableHead className="text-right">订单利润</TableHead>
+                {canManageExpenses && <TableHead className="text-right">其他费用</TableHead>}
+                <TableHead className="text-right">{netLabel}</TableHead>
+                <TableHead className="text-right">净利率</TableHead>
+                <TableHead className="w-28">趋势</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {monthlySeries.map((month) => {
+                const barWidth =
+                  maxAbsNetProfit > 0
+                    ? Math.max(2, (Math.abs(month.netProfit) / maxAbsNetProfit) * 100)
+                    : 0
+                return (
+                  <TableRow key={month.period}>
+                    <TableCell className="font-medium">{month.label}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {maskCountText(hidden, month.orderCount)}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {maskMoneyText(hidden, money(month.received))}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {maskMoneyText(hidden, money(month.profit))}
+                    </TableCell>
+                    {canManageExpenses && (
+                      <TableCell className="text-right tabular-nums text-rose-600">
+                        {month.expense > 0 ? maskMoneyText(hidden, money(month.expense)) : '—'}
+                      </TableCell>
+                    )}
+                    <TableCell
+                      className={`text-right font-medium tabular-nums ${
+                        month.netProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'
+                      }`}
+                    >
+                      {maskMoneyText(hidden, money(month.netProfit))}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums text-muted-foreground">
+                      {month.netMargin === null
+                        ? '—'
+                        : maskPercentText(hidden, percentText(month.netMargin * 100))}
+                    </TableCell>
+                    <TableCell>
+                      <span className="flex h-2 items-center overflow-hidden rounded-full bg-muted/50">
+                        <span
+                          className={`h-full rounded-full ${
+                            hidden
+                              ? 'w-full bg-muted-foreground/15'
+                              : month.netProfit >= 0
+                                ? 'bg-emerald-500'
+                                : 'bg-rose-500'
+                          }`}
+                          style={hidden ? undefined : { width: `${barWidth}%` }}
+                        />
+                      </span>
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
+              <TableRow className="bg-muted/30 font-medium">
+                <TableCell>合计</TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {maskCountText(
+                    hidden,
+                    monthlySeries.reduce((sum, month) => sum + month.orderCount, 0),
+                  )}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {maskMoneyText(hidden, money(received))}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {maskMoneyText(hidden, money(profit))}
+                </TableCell>
+                {canManageExpenses && (
+                  <TableCell className="text-right tabular-nums text-rose-600">
+                    {expenseTotal > 0 ? maskMoneyText(hidden, money(expenseTotal)) : '—'}
+                  </TableCell>
+                )}
+                <TableCell
+                  className={`text-right tabular-nums ${
+                    netProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'
+                  }`}
+                >
+                  {maskMoneyText(hidden, money(netProfit))}
+                </TableCell>
+                <TableCell className="text-right tabular-nums text-muted-foreground">
+                  {received > 0 ? maskPercentText(hidden, percentText(profitRate)) : '—'}
+                </TableCell>
+                <TableCell />
+              </TableRow>
+            </TableBody>
+          </Table>
+        </section>
+
+        <div className="grid gap-4 xl:grid-cols-2">
+          {groupSummaries.map((summary) => (
+            <GroupSummaryCard
+              key={summary.label}
+              summary={summary}
+              expenseByKey={summary.label === '店铺' && canManageExpenses ? shopExpenseMap : undefined}
+            />
+          ))}
+        </div>
+
+        {canManageExpenses && (
+          <ProfitExpenses
+            key={expensePeriod}
+            period={expensePeriod}
+            periodOptions={profitPeriodsForRange(range.year, [])}
+            rangeQuery={rangeQuery}
+            overview={expenseOverview}
+            stats={shopStats}
+            onPeriodChange={handleExpensePeriodChange}
           />
-        ))}
-      </div>
+        )}
 
-      {canManageExpenses && (
-        <ProfitExpenses
-          key={expensePeriod}
-          period={expensePeriod}
-          periodOptions={profitPeriodsForRange(range.year, [])}
-          rangeQuery={rangeQuery}
-          overview={expenseOverview}
-          stats={shopStats}
-          onPeriodChange={handleExpensePeriodChange}
+        <ProfitRowsTable
+          rows={rows}
+          rangeLabel={profitRangeLabel(range.year, range.monthCodes)}
+          exportHref={exportHref}
         />
-      )}
-
-      <ProfitRowsTable
-        rows={rows}
-        rangeLabel={profitRangeLabel(range.year, range.monthCodes)}
-        exportHref={exportHref}
-      />
-    </div>
+      </div>
+    </ProfitPrivacyProvider>
   )
 }

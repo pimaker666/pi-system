@@ -14,6 +14,12 @@ import {
 } from '@/components/ui/table'
 import type { BusinessOrderProfitRow } from '@/lib/actions/business-order-profit'
 import {
+  maskCountText,
+  maskMoneyText,
+  maskPercentText,
+  useProfitHidden,
+} from '@/components/finance/profit-privacy'
+import {
   productProfitRatePercent,
   profitRatePercent,
   sortProfitRows,
@@ -98,6 +104,7 @@ export function ProfitRowsTable({
   rangeLabel: string
   exportHref: string
 }) {
+  const hidden = useProfitHidden()
   const [sort, setSort] = useState<ProfitSortState | null>(null)
 
   const sortedRows = useMemo(
@@ -132,7 +139,8 @@ export function ProfitRowsTable({
         </div>
         <div className="flex items-center gap-3">
           <span className="text-xs text-muted-foreground">
-            共 {rows.length} 个商品行{orderCount > 0 ? `（${orderCount} 单）` : ''}
+            共 {maskCountText(hidden, rows.length)} 个商品行
+            {orderCount > 0 ? `（${maskCountText(hidden, orderCount)} 单）` : ''}
           </span>
           {rows.length > 0 && (
             <Button asChild type="button" variant="outline" size="sm">
@@ -205,25 +213,31 @@ export function ProfitRowsTable({
               </TableCell>
               <TableCell>{row.shop_name || '—'}</TableCell>
               <TableCell>{row.salesperson_name || '—'}</TableCell>
-              <TableCell className="text-right tabular-nums">{money(row.received_amount)}</TableCell>
-              <TableCell className="text-right tabular-nums">{money(row.product_cost)}</TableCell>
-              <TableCell className="text-right tabular-nums">{money(row.freight_cost)}</TableCell>
-              <TableCell className="text-right font-medium tabular-nums text-emerald-600">
-                {money(row.profit_amount)}
-              </TableCell>
-              <TableCell className="text-right tabular-nums text-muted-foreground">
-                {percentText(profitRatePercent(row))}
-              </TableCell>
-              <TableCell className="text-right tabular-nums text-muted-foreground">
-                {percentText(productProfitRatePercent(row))}
+              <TableCell className="text-right tabular-nums">
+                {maskMoneyText(hidden, money(row.received_amount))}
               </TableCell>
               <TableCell className="text-right tabular-nums">
-                {money(row.salesperson_commission_amount)}
+                {maskMoneyText(hidden, money(row.product_cost))}
+              </TableCell>
+              <TableCell className="text-right tabular-nums">
+                {maskMoneyText(hidden, money(row.freight_cost))}
+              </TableCell>
+              <TableCell className="text-right font-medium tabular-nums text-emerald-600">
+                {maskMoneyText(hidden, money(row.profit_amount))}
+              </TableCell>
+              <TableCell className="text-right tabular-nums text-muted-foreground">
+                {maskPercentText(hidden, percentText(profitRatePercent(row)))}
+              </TableCell>
+              <TableCell className="text-right tabular-nums text-muted-foreground">
+                {maskPercentText(hidden, percentText(productProfitRatePercent(row)))}
+              </TableCell>
+              <TableCell className="text-right tabular-nums">
+                {maskMoneyText(hidden, money(row.salesperson_commission_amount))}
               </TableCell>
               <TableCell className="text-right tabular-nums">
                 {row.supervisor_commission_amount > 0 ? (
                   <>
-                    <div>{money(row.supervisor_commission_amount)}</div>
+                    <div>{maskMoneyText(hidden, money(row.supervisor_commission_amount))}</div>
                     <div className="text-[11px] text-muted-foreground">
                       归属 {row.supervisor_commission_name || '主管'}
                     </div>
@@ -232,8 +246,12 @@ export function ProfitRowsTable({
                   <span className="text-muted-foreground">—</span>
                 )}
               </TableCell>
-              <TableCell className="text-right tabular-nums">{money(row.freight_commission_amount)}</TableCell>
-              <TableCell className="text-right tabular-nums">{money(row.fee_amount)}</TableCell>
+              <TableCell className="text-right tabular-nums">
+                {maskMoneyText(hidden, money(row.freight_commission_amount))}
+              </TableCell>
+              <TableCell className="text-right tabular-nums">
+                {maskMoneyText(hidden, money(row.fee_amount))}
+              </TableCell>
             </TableRow>
           ))}
           {rows.length === 0 && (

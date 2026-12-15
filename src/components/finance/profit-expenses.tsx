@@ -25,6 +25,12 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import {
+  maskCountText,
+  maskMoneyText,
+  maskPercentText,
+  useProfitHidden,
+} from '@/components/finance/profit-privacy'
+import {
   deleteProfitExpenseCategory,
   saveProfitExpenseCategory,
   setProfitPeriodLock,
@@ -142,6 +148,7 @@ export function ProfitExpenses({
   onPeriodChange,
 }: ProfitExpensesProps) {
   const router = useRouter()
+  const hidden = useProfitHidden()
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<ProfitExpenseEntry | null>(null)
   const defaultCategory =
@@ -382,7 +389,9 @@ export function ProfitExpenses({
     }
     const total = round2(allocations.reduce((sum, allocation) => sum + allocation.amount_cny, 0))
     if (Math.abs(total - amountNumber) > 0.005) {
-      toast.error(`分摊合计 ${money(total)} 与费用金额 ${money(amountNumber)} 不一致`)
+      toast.error(
+        `分摊合计 ${maskMoneyText(hidden, money(total))} 与费用金额 ${maskMoneyText(hidden, money(amountNumber))} 不一致`,
+      )
       return
     }
 
@@ -604,10 +613,12 @@ export function ProfitExpenses({
       <div className="grid gap-3 border-b px-5 py-4 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-lg border bg-muted/20 px-3 py-2">
           <div className="text-xs text-muted-foreground">费用合计</div>
-          <div className="mt-0.5 text-lg font-semibold tabular-nums">{money(totals.total)}</div>
+          <div className="mt-0.5 text-lg font-semibold tabular-nums">
+            {maskMoneyText(hidden, money(totals.total))}
+          </div>
           {totals.company > 0 && (
             <div className="mt-0.5 text-[11px] text-muted-foreground">
-              其中公司费用 {money(totals.company)}
+              其中公司费用 {maskMoneyText(hidden, money(totals.company))}
             </div>
           )}
         </div>
@@ -618,7 +629,7 @@ export function ProfitExpenses({
               {!category.is_active && <span className="shrink-0 text-[10px]">（已停用）</span>}
             </div>
             <div className="mt-0.5 text-lg font-semibold tabular-nums">
-              {money(totals.byCategory[category.code] ?? 0)}
+              {maskMoneyText(hidden, money(totals.byCategory[category.code] ?? 0))}
             </div>
           </div>
         ))}
@@ -626,7 +637,8 @@ export function ProfitExpenses({
 
       {totals.unallocated > 0.005 && (
         <div className="border-b bg-amber-50/60 px-5 py-2 text-xs text-amber-700">
-          未分摊余额 {money(totals.unallocated)}：该部分不会计入任何店铺的摊后净利。
+          未分摊余额 {maskMoneyText(hidden, money(totals.unallocated))}
+          ：该部分不会计入任何店铺的摊后净利。
         </div>
       )}
 
@@ -667,7 +679,7 @@ export function ProfitExpenses({
                   )}
                 </TableCell>
                 <TableCell className="text-right font-medium tabular-nums">
-                  {money(entry.amount_cny)}
+                  {maskMoneyText(hidden, money(entry.amount_cny))}
                 </TableCell>
                 <TableCell className="min-w-[220px] text-sm">
                   {entry.scope === 'company' ? (
@@ -683,7 +695,7 @@ export function ProfitExpenses({
                   ) : (
                     <details className="group">
                       <summary className="flex cursor-pointer list-none items-center gap-1 text-primary">
-                        分摊至 {allocated.length} 个店铺
+                        分摊至 {maskCountText(hidden, allocated.length)} 个店铺
                         <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
                       </summary>
                       <div className="mt-1 space-y-0.5 text-xs text-muted-foreground">
@@ -691,7 +703,8 @@ export function ProfitExpenses({
                           <div key={allocation.shop_id} className="flex justify-between gap-3">
                             <span className="truncate">{allocation.shop_name}</span>
                             <span className="whitespace-nowrap tabular-nums">
-                              {money(allocation.amount_cny)} · {percent(allocation.ratio)}
+                              {maskMoneyText(hidden, money(allocation.amount_cny))} ·{' '}
+                              {maskPercentText(hidden, percent(allocation.ratio))}
                             </span>
                           </div>
                         ))}
@@ -699,7 +712,7 @@ export function ProfitExpenses({
                           <div key="unallocated" className="flex justify-between gap-3 text-amber-700">
                             <span>未分摊</span>
                             <span className="whitespace-nowrap tabular-nums">
-                              {money(allocation.amount_cny)}
+                              {maskMoneyText(hidden, money(allocation.amount_cny))}
                             </span>
                           </div>
                         ))}
@@ -707,7 +720,9 @@ export function ProfitExpenses({
                     </details>
                   )}
                   {entry.scope === 'direct' && allocated[0] && (
-                    <div className="mt-0.5 text-xs text-muted-foreground">{percent(allocated[0].ratio)}</div>
+                    <div className="mt-0.5 text-xs text-muted-foreground">
+                      {maskPercentText(hidden, percent(allocated[0].ratio))}
+                    </div>
                   )}
                 </TableCell>
                 <TableCell className="max-w-[200px] truncate text-sm text-muted-foreground">
@@ -814,6 +829,8 @@ export function ProfitExpenses({
                 <Label htmlFor="expense-amount">金额（人民币）</Label>
                 <Input
                   id="expense-amount"
+                  type={hidden ? 'password' : 'text'}
+                  autoComplete="off"
                   inputMode="decimal"
                   placeholder="0.00"
                   value={form.amount}
@@ -916,7 +933,8 @@ export function ProfitExpenses({
                     {form.basis === 'manual' ? (
                       <div className="flex items-center gap-2">
                         <span className={`text-xs tabular-nums ${Math.abs(manualRemainder) > 0.005 ? 'text-amber-700' : 'text-emerald-700'}`}>
-                          已分配 {money(manualTotal)} / 剩余 {money(manualRemainder)}
+                          已分配 {maskMoneyText(hidden, money(manualTotal))} / 剩余{' '}
+                          {maskMoneyText(hidden, money(manualRemainder))}
                         </span>
                         <Button type="button" variant="outline" size="sm" onClick={fillEvenly}>
                           平均分配
@@ -948,6 +966,8 @@ export function ProfitExpenses({
                           {form.basis === 'manual' && checked && (
                             <Input
                               className="h-8 w-28 text-right"
+                              type={hidden ? 'password' : 'text'}
+                              autoComplete="off"
                               inputMode="decimal"
                               placeholder="0.00"
                               value={form.manualAmounts[shop.id] ?? ''}
@@ -981,7 +1001,7 @@ export function ProfitExpenses({
                 <div className="rounded-lg border border-dashed bg-muted/20 px-3 py-2">
                   <div className="mb-1 flex items-center justify-between text-xs text-muted-foreground">
                     <span>分摊预览</span>
-                    <span>合计 {money(amountNumber)}</span>
+                    <span>合计 {maskMoneyText(hidden, money(amountNumber))}</span>
                   </div>
                   <div className="space-y-0.5 text-sm">
                     {periodChanged && form.basis !== 'manual' ? (
@@ -995,7 +1015,8 @@ export function ProfitExpenses({
                           <div key={allocation.shop_id ?? `unallocated-${index}`} className="flex justify-between gap-3">
                             <span className="truncate">{allocation.shop_name}</span>
                             <span className="whitespace-nowrap tabular-nums">
-                              {money(allocation.amount_cny)} · {percent(allocation.ratio)}
+                              {maskMoneyText(hidden, money(allocation.amount_cny))} ·{' '}
+                              {maskPercentText(hidden, percent(allocation.ratio))}
                             </span>
                           </div>
                         ))}
