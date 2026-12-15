@@ -153,6 +153,28 @@ export interface BusinessPerformanceSummary {
   /** CNY 订单的未收金额（CNY 原币）。 */
   outstanding_cny_native: number
   overdue_count: number
+  /** 人民币订单数（按下单日期）。 */
+  order_count_cny?: number
+  /** 美元订单数（按下单日期）。 */
+  order_count_usd?: number
+}
+
+/** 业绩页店铺分组选项（部门），currency 为部门推断币种。 */
+export interface BusinessPerformanceShopGroup {
+  shop_group_id: string
+  shop_group_name: string
+  currency: string
+}
+
+/** 业绩页年度每月订单额/收款额（按店铺分组、月份、币种）。 */
+export interface BusinessPerformanceMonthlyOverviewRow {
+  shop_group_id: string | null
+  shop_group_name: string
+  month_key: string
+  currency: string
+  order_count: number
+  order_total_amount: number
+  received_amount: number
 }
 
 export interface BusinessPerformanceGroupRow {

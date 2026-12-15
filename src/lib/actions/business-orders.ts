@@ -60,9 +60,11 @@ import type {
   BusinessPerformanceNewCustomerFirstYearRow,
   BusinessPerformanceGroupBy,
   BusinessPerformanceGroupRow,
+  BusinessPerformanceMonthlyOverviewRow,
   BusinessPerformanceMultiDimensionRow,
   BusinessPerformanceProductRow,
   BusinessPerformanceProductSource,
+  BusinessPerformanceShopGroup,
   BusinessPerformanceSummary,
   DailyOrderShippingCategory,
   Product,
@@ -131,6 +133,14 @@ export interface BusinessPerformanceGroupResult extends ActionResult {
 
 export interface BusinessPerformanceMultiDimensionResult extends ActionResult {
   data?: BusinessPerformanceMultiDimensionRow[]
+}
+
+export interface BusinessPerformanceShopGroupsResult extends ActionResult {
+  data?: BusinessPerformanceShopGroup[]
+}
+
+export interface BusinessPerformanceMonthlyOverviewResult extends ActionResult {
+  data?: BusinessPerformanceMonthlyOverviewRow[]
 }
 
 interface BusinessOrderRpcRow {
@@ -1559,6 +1569,7 @@ export interface BusinessPerformanceFilters {
   createdTo?: string
   salespersonIds?: string[]
   shopIds?: string[]
+  shopGroupIds?: string[]
   productGroupIds?: string[]
   shippingCategories?: DailyOrderShippingCategory[]
 }
@@ -1577,6 +1588,7 @@ export async function getBusinessPerformanceSummary(
     p_created_to: filters.createdTo ?? null,
     p_salesperson_ids: filters.salespersonIds ?? null,
     p_shop_ids: filters.shopIds ?? null,
+    p_shop_group_ids: filters.shopGroupIds ?? null,
     p_product_group_ids: filters.productGroupIds ?? null,
     p_shipping_categories: filters.shippingCategories ?? null,
   })
@@ -1603,6 +1615,7 @@ export async function getBusinessPerformanceByProduct(
     p_created_to: filters.createdTo ?? null,
     p_salesperson_ids: filters.salespersonIds ?? null,
     p_shop_ids: filters.shopIds ?? null,
+    p_shop_group_ids: filters.shopGroupIds ?? null,
     p_product_group_ids: filters.productGroupIds ?? null,
     p_shipping_categories: filters.shippingCategories ?? null,
   })
@@ -1646,6 +1659,7 @@ export async function getBusinessPerformanceMultiDimension(
     p_created_to: filters.createdTo ?? null,
     p_salesperson_ids: filters.salespersonIds ?? null,
     p_shop_ids: filters.shopIds ?? null,
+    p_shop_group_ids: filters.shopGroupIds ?? null,
     p_product_group_ids: filters.productGroupIds ?? null,
     p_shipping_categories: filters.shippingCategories ?? null,
   })
@@ -1677,6 +1691,7 @@ export async function getBusinessPerformanceCustomerCohorts(
     p_created_to: filters.createdTo ?? null,
     p_salesperson_ids: filters.salespersonIds ?? null,
     p_shop_ids: filters.shopIds ?? null,
+    p_shop_group_ids: filters.shopGroupIds ?? null,
     p_product_group_ids: filters.productGroupIds ?? null,
     p_shipping_categories: filters.shippingCategories ?? null,
   })
@@ -1736,6 +1751,7 @@ export async function getBusinessPerformanceNewCustomerFirstYear(
     p_window_to: window.to,
     p_salesperson_ids: filters.salespersonIds ?? null,
     p_shop_ids: filters.shopIds ?? null,
+    p_shop_group_ids: filters.shopGroupIds ?? null,
     p_product_group_ids: filters.productGroupIds ?? null,
     p_shipping_categories: filters.shippingCategories ?? null,
   })
@@ -1771,6 +1787,46 @@ export async function getBusinessPerformanceNewCustomerFirstYear(
   }
 }
 
+export async function getBusinessPerformanceShopGroups(): Promise<BusinessPerformanceShopGroupsResult> {
+  await requireApproved()
+  const supabase = await createClient()
+  const { data, error } = await supabase.rpc('get_business_performance_shop_groups')
+  if (error) return { ok: false, error: businessOrderError(error.message, '读取店铺分组失败') }
+  return { ok: true, data: (data ?? []) as BusinessPerformanceShopGroup[] }
+}
+
+export async function getBusinessPerformanceMonthlyOverview(
+  filters: BusinessPerformanceFilters,
+  range: { from: string; to: string },
+): Promise<BusinessPerformanceMonthlyOverviewResult> {
+  await requireApproved()
+  const supabase = await createClient()
+  const { data, error } = await supabase.rpc('get_business_performance_monthly_overview', {
+    p_date_from: range.from,
+    p_date_to: range.to,
+    p_salesperson_ids: filters.salespersonIds ?? null,
+    p_shop_group_ids: filters.shopGroupIds ?? null,
+  })
+  if (error) {
+    return { ok: false, error: businessOrderError(error.message, '读取年度每月业绩失败') }
+  }
+  return {
+    ok: true,
+    data: ((data ?? []) as Array<
+      BusinessPerformanceMonthlyOverviewRow & {
+        order_count: number | string
+        order_total_amount: number | string
+        received_amount: number | string
+      }
+    >).map((row) => ({
+      ...row,
+      order_count: Number(row.order_count ?? 0),
+      order_total_amount: Number(row.order_total_amount ?? 0),
+      received_amount: Number(row.received_amount ?? 0),
+    })),
+  }
+}
+
 export async function getBusinessPerformanceByGroup(
   groupBy: BusinessPerformanceGroupBy,
   filters: BusinessPerformanceFilters,
@@ -1787,6 +1843,7 @@ export async function getBusinessPerformanceByGroup(
     p_created_to: filters.createdTo ?? null,
     p_salesperson_ids: filters.salespersonIds ?? null,
     p_shop_ids: filters.shopIds ?? null,
+    p_shop_group_ids: filters.shopGroupIds ?? null,
     p_product_group_ids: filters.productGroupIds ?? null,
     p_shipping_categories: filters.shippingCategories ?? null,
   })

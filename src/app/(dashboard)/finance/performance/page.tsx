@@ -4,11 +4,12 @@ import {
   getBusinessPerformanceByGroup,
   getBusinessPerformanceByProduct,
   getBusinessPerformanceCustomerCohorts,
+  getBusinessPerformanceMonthlyOverview,
   getBusinessPerformanceMultiDimension,
   getBusinessPerformanceNewCustomerFirstYear,
+  getBusinessPerformanceShopGroups,
   getBusinessPerformanceSummary,
 } from '@/lib/actions/business-orders'
-import { getBusinessOrderProfitRowsForPerformance } from '@/lib/actions/business-order-profit'
 import { getBusinessDateKey } from '@/lib/business-orders'
 import {
   getBusinessTargetPeriodKey,
@@ -72,6 +73,7 @@ function parseSearchParams(raw: Record<string, string | string[] | undefined>) {
   const rawDateTo = scalar('dateTo')
   const rawReceivedFrom = scalar('receivedFrom')
   const rawReceivedTo = scalar('receivedTo')
+  const rawShopGroup = scalar('shopGroup')?.trim() || undefined
   // 两个日期筛选互相独立：只有显式传了日期才限制；全都没传时只给收款日期默认本月，下单日期不限。
   const useDefaultMonth =
     scalar('allDates') !== '1' &&
@@ -135,6 +137,7 @@ function parseSearchParams(raw: Record<string, string | string[] | undefined>) {
     receivedRangeExplicit: Boolean(rawReceivedFrom || rawReceivedTo),
     salespersonIds: parseListParam(raw, 'salesperson'),
     shopIds: parseListParam(raw, 'shop'),
+    shopGroupId: rawShopGroup,
     productGroupIds: parseListParam(raw, 'productGroup'),
     shippingCategories: parseListParam(raw, 'shipping') as
       | DailyOrderShippingCategory[]
@@ -169,6 +172,7 @@ export default async function FinancePerformancePage({
     receivedRangeExplicit,
     salespersonIds,
     shopIds,
+    shopGroupId: rawShopGroupId,
     productGroupIds,
     shippingCategories,
     groupBy,
@@ -180,10 +184,11 @@ export default async function FinancePerformancePage({
     !canViewProfit && (groupBy === 'catalog_product' || groupBy === 'custom_product')
       ? 'salesperson'
       : groupBy
-  const [options, productGroupsResult, performanceSalespeopleResult] = await Promise.all([
+  const [options, productGroupsResult, performanceSalespeopleResult, shopGroupsResult] = await Promise.all([
     fetchDailyOrderOptions(supabase),
     supabase.from('product_groups').select('id, name, sort_order').order('sort_order'),
     supabase.rpc('get_business_performance_salespeople'),
+    getBusinessPerformanceShopGroups(),
   ])
 
   if (productGroupsResult.error) {
@@ -192,6 +197,13 @@ export default async function FinancePerformancePage({
   if (performanceSalespeopleResult.error) {
     throw new Error(`业务员范围读取失败：${performanceSalespeopleResult.error.message}`)
   }
+  if (!shopGroupsResult.ok || !shopGroupsResult.data) {
+    throw new Error(shopGroupsResult.error || '店铺分组读取失败')
+  }
+  const shopGroups = shopGroupsResult.data
+  const selectedShopGroupId = rawShopGroupId && shopGroups.some((group) => group.shop_group_id === rawShopGroupId)
+    ? rawShopGroupId
+    : undefined
 
   const performanceSalespeople = (performanceSalespeopleResult.data ?? []) as Pick<
     Profile,
@@ -210,11 +222,14 @@ export default async function FinancePerformancePage({
         ? restrictedSalespersonIds
         : performanceSalespeople.map((item) => item.id),
     shopIds,
+    shopGroupIds: selectedShopGroupId ? [selectedShopGroupId] : undefined,
     productGroupIds,
     shippingCategories,
   }
-  // 新客首单区间：显式选了下单日期就按所选，否则默认今年年初至今。
   const todayKey = getBusinessDateKey()
+  const yearKey = todayKey.slice(0, 4)
+  const yearRange = { from: `${yearKey}-01-01`, to: `${yearKey}-12-31` }
+  // 新客首单区间：显式选了下单日期就按所选，否则默认今年年初至今。
   const newCustomerWindow = {
     from: dateFrom ?? `${todayKey.slice(0, 4)}-01-01`,
     to: dateTo ?? todayKey,
@@ -228,7 +243,7 @@ export default async function FinancePerformancePage({
     multiDimensionResult,
     cohortResult,
     newCustomerResult,
-    profitRows,
+    monthlyOverviewResult,
   ] = await Promise.all([
     getBusinessPerformanceSummary(filters),
     Promise.all(GROUP_BY_KEYS.map((key) => getBusinessPerformanceByGroup(key, filters))),
@@ -241,9 +256,7 @@ export default async function FinancePerformancePage({
     getBusinessPerformanceMultiDimension(multiDimensions, filters),
     getBusinessPerformanceCustomerCohorts(filters),
     getBusinessPerformanceNewCustomerFirstYear(filters, newCustomerWindow),
-    canViewProfit
-      ? getBusinessOrderProfitRowsForPerformance(filters)
-      : Promise.resolve([]),
+    getBusinessPerformanceMonthlyOverview(filters, yearRange),
   ])
 
   if (!summaryResult.ok || !summaryResult.data) {
@@ -257,6 +270,9 @@ export default async function FinancePerformancePage({
   }
   if (!newCustomerResult.ok || !newCustomerResult.data) {
     throw new Error(newCustomerResult.error || '新客户首年成交读取失败')
+  }
+  if (!monthlyOverviewResult.ok || !monthlyOverviewResult.data) {
+    throw new Error(monthlyOverviewResult.error || '年度每月业绩读取失败')
   }
 
   const groupRowsByGroupBy: Partial<
@@ -336,7 +352,10 @@ export default async function FinancePerformancePage({
         salespeople={salespeople}
         shops={shops}
         productGroups={productGroups}
-        profitRows={profitRows}
+        shopGroups={shopGroups}
+        selectedShopGroupId={selectedShopGroupId}
+        monthlyOverviewRows={monthlyOverviewResult.data}
+        yearKey={yearKey}
         canViewProfit={canViewProfit}
       />
     </div>

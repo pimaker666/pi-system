@@ -1,6 +1,5 @@
 'use client'
 
-import Link from 'next/link'
 import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Check, ChevronDown, ChevronRight, ChevronsUpDown, Download } from 'lucide-react'
@@ -13,6 +12,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { DateRangePicker } from '@/components/shared/date-range-picker'
 import { CustomerCohortDashboard } from '@/components/finance/customer-cohort-dashboard'
+import { ShopGroupYearCharts } from '@/components/finance/performance-shop-group-year-charts'
 import {
   Table,
   TableBody,
@@ -24,7 +24,6 @@ import {
 } from '@/components/ui/table'
 import { SHIPPING_LABELS } from '@/lib/daily-orders'
 import { formatCny } from '@/lib/finance'
-import type { BusinessOrderProfitRow } from '@/lib/actions/business-order-profit'
 import { cn, formatCurrency } from '@/lib/utils'
 import {
   getBusinessPerformanceMultiDimension,
@@ -35,10 +34,12 @@ import type {
   BusinessPerformanceDimension,
   BusinessPerformanceGroupBy,
   BusinessPerformanceGroupRow,
+  BusinessPerformanceMonthlyOverviewRow,
   BusinessPerformanceMultiDimensionRow,
   BusinessPerformanceNewCustomerFirstYearRow,
   BusinessPerformanceProductRow,
   BusinessPerformanceProductSource,
+  BusinessPerformanceShopGroup,
   BusinessPerformanceSummary,
   DailyOrderShippingCategory,
 } from '@/types'
@@ -65,7 +66,10 @@ interface PerformanceManagerProps {
   salespeople: Option[]
   shops: Option[]
   productGroups: Option[]
-  profitRows: BusinessOrderProfitRow[]
+  shopGroups: BusinessPerformanceShopGroup[]
+  selectedShopGroupId?: string
+  monthlyOverviewRows: BusinessPerformanceMonthlyOverviewRow[]
+  yearKey: string
   canViewProfit: boolean
 }
 
@@ -133,6 +137,57 @@ function formatUsdWhole(value: number) {
 
 function formatQuantityWhole(value: number) {
   return Number.isFinite(value) ? wholeNumberFormat.format(Math.round(value)) : '—'
+}
+
+function normalizeCurrency(currency?: string | null): 'CNY' | 'USD' {
+  return currency?.toUpperCase() === 'USD' ? 'USD' : 'CNY'
+}
+
+function currencyLabel(currency?: string | null) {
+  return normalizeCurrency(currency) === 'USD' ? '美元' : '人民币'
+}
+
+function ratioPercentText(received: number, total: number) {
+  if (!Number.isFinite(received) || !Number.isFinite(total) || total <= 0) return '—'
+  return `${((received / total) * 100).toFixed(1)}%`
+}
+
+function ratioPercentWidth(received: number, total: number) {
+  if (!Number.isFinite(received) || !Number.isFinite(total) || total <= 0) return 0
+  return Math.max(0, Math.min(100, (received / total) * 100))
+}
+
+function KpiProgressRow({
+  label,
+  received,
+  total,
+  usd = false,
+}: {
+  label: string
+  received: number
+  total: number
+  usd?: boolean
+}) {
+  const width = ratioPercentWidth(received, total)
+  return (
+    <div className="mt-1.5 flex items-center gap-1.5">
+      <span className="w-[34px] shrink-0 text-[10.5px] text-muted-foreground">{label}</span>
+      <span className="h-[5px] flex-1 overflow-hidden rounded-full bg-slate-100">
+        <i
+          className={cn(
+            'block h-full rounded-full',
+            usd
+              ? 'bg-gradient-to-r from-blue-400 to-blue-600'
+              : 'bg-gradient-to-r from-green-500 to-emerald-500',
+          )}
+          style={{ width: `${width}%` }}
+        />
+      </span>
+      <em className="w-10 shrink-0 text-right text-[10.5px] not-italic tabular-nums text-slate-600">
+        {ratioPercentText(received, total)}
+      </em>
+    </div>
+  )
 }
 
 function multiDimensionValue(
@@ -422,7 +477,10 @@ export function PerformanceManager({
   salespeople,
   shops,
   productGroups,
-  profitRows,
+  shopGroups,
+  selectedShopGroupId,
+  monthlyOverviewRows,
+  yearKey,
   canViewProfit,
 }: PerformanceManagerProps) {
   const router = useRouter()
@@ -434,6 +492,18 @@ export function PerformanceManager({
     setServerGroupBy(groupBy)
     setActiveGroupBy(groupBy)
   }
+  const [activeShopGroupId, setActiveShopGroupId] = useState(selectedShopGroupId ?? '')
+  const [serverShopGroupId, setServerShopGroupId] = useState(selectedShopGroupId ?? '')
+  if ((selectedShopGroupId ?? '') !== serverShopGroupId) {
+    // 前进/后退或提交筛选后，让店铺分组页签与 URL 条件保持一致。
+    setServerShopGroupId(selectedShopGroupId ?? '')
+    setActiveShopGroupId(selectedShopGroupId ?? '')
+  }
+  const selectedShopGroup = shopGroups.find((group) => group.shop_group_id === activeShopGroupId)
+  const scopeCurrency = selectedShopGroup ? normalizeCurrency(selectedShopGroup.currency) : null
+  const scopeLabel = selectedShopGroup
+    ? `${selectedShopGroup.shop_group_name} · ${currencyLabel(selectedShopGroup.currency)}`
+    : '全部部门'
   const groupRows = groupRowsByGroupBy[activeGroupBy] ?? EMPTY_GROUP_ROWS
   const productRows =
     activeGroupBy === 'catalog_product'
@@ -511,12 +581,18 @@ export function PerformanceManager({
     return Number.isFinite(value) && value > 0 ? value : null
   }, [exchangeRate])
   const isProductView = activeGroupBy === 'catalog_product' || activeGroupBy === 'custom_product'
+  // 单部门聚焦本部门币种：未填汇率时明细/导出只展示该币种列；填写汇率后仍统一折合 CNY。
+  const showCnyColumns = rate ? true : scopeCurrency !== 'USD'
+  const showUsdColumns = !rate && scopeCurrency !== 'CNY'
 
   function buildUrl(overrides: {
     groupBy?: BusinessPerformanceGroupBy
+    shopGroupId?: string
     dimensions?: [BusinessPerformanceDimension, BusinessPerformanceDimension | null, BusinessPerformanceDimension | null]
   } = {}) {
     const params = new URLSearchParams()
+    const shopGroupId = overrides.shopGroupId !== undefined ? overrides.shopGroupId : activeShopGroupId
+    if (shopGroupId) params.set('shopGroup', shopGroupId)
     if (dateFrom) params.set('dateFrom', dateFrom)
     if (dateTo) params.set('dateTo', dateTo)
     if (receivedFrom) params.set('receivedFrom', receivedFrom)
@@ -552,6 +628,13 @@ export function PerformanceManager({
     })
   }
 
+  function applyShopGroup(nextId: string) {
+    const normalized = nextId === 'all' ? '' : nextId
+    if (normalized === activeShopGroupId) return
+    setActiveShopGroupId(normalized)
+    navigate(buildUrl({ shopGroupId: normalized }))
+  }
+
   // 切换维度只改变展示口径，数据已在首屏一次取全；只同步地址栏，不回服务端。
   function switchGroupBy(value: BusinessPerformanceGroupBy) {
     if (value === activeGroupBy) return
@@ -573,6 +656,7 @@ export function PerformanceManager({
     setSelectedShops([])
     setSelectedProductGroups([])
     setSelectedShipping([])
+    setActiveShopGroupId('')
     navigate('/finance/performance?allDates=1')
   }
 
@@ -863,7 +947,8 @@ export function PerformanceManager({
   }
 
   function fileNameFor(prefix: string) {
-    return `${prefix.replace(/[\\/:*?"<>|]/g, '_')}_${exportScope}.xlsx`
+    const groupSuffix = selectedShopGroup ? `_${selectedShopGroup.shop_group_name}` : ''
+    return `${prefix.replace(/[\\/:*?"<>|]/g, '_')}${groupSuffix}_${exportScope}.xlsx`
   }
 
   function exportGroupTable() {
@@ -874,36 +959,46 @@ export function PerformanceManager({
     const columns = [
       GROUP_COLUMN_LABELS[activeGroupBy],
       '订单数',
-      ...(rate
-        ? [`${amountLabel}（CNY）`, '已收（CNY）', '未收（CNY）']
-        : [
-            `${amountLabel}（CNY）`,
-            `${amountLabel}（USD）`,
-            '已收（CNY）',
-            '已收（USD）',
-            '未收（CNY）',
-            '未收（USD）',
-          ]),
+      ...(showCnyColumns ? [`${amountLabel}（CNY）`] : []),
+      ...(showUsdColumns ? [`${amountLabel}（USD）`] : []),
+      ...(showCnyColumns ? ['已收（CNY）'] : []),
+      ...(showUsdColumns ? ['已收（USD）'] : []),
+      ...(showCnyColumns ? ['未收（CNY）'] : []),
+      ...(showUsdColumns ? ['未收（USD）'] : []),
       '逾期订单',
     ]
     const rows = sortedRows.map((row) => {
       const values: Array<string | number> = [row.group_label, Number(row.order_count)]
-      if (rate) {
+      if (showCnyColumns) {
         values.push(
-          roundWhole(Number(row.order_total_cny_native) + Number(row.order_total_usd) * rate),
-          roundWhole(Number(row.received_cny_native) + Number(row.received_usd) * rate),
-          roundWhole(Number(row.outstanding_cny_native) + Number(row.outstanding_usd) * rate),
-        )
-      } else {
-        values.push(
-          roundWhole(Number(row.order_total_cny_native)),
-          roundWhole(Number(row.order_total_usd)),
-          roundWhole(Number(row.received_cny_native)),
-          roundWhole(Number(row.received_usd)),
-          roundWhole(Number(row.outstanding_cny_native)),
-          roundWhole(Number(row.outstanding_usd)),
+          roundWhole(
+            rate
+              ? Number(row.order_total_cny_native) + Number(row.order_total_usd) * rate
+              : Number(row.order_total_cny_native),
+          ),
         )
       }
+      if (showUsdColumns) values.push(roundWhole(Number(row.order_total_usd)))
+      if (showCnyColumns) {
+        values.push(
+          roundWhole(
+            rate
+              ? Number(row.received_cny_native) + Number(row.received_usd) * rate
+              : Number(row.received_cny_native),
+          ),
+        )
+      }
+      if (showUsdColumns) values.push(roundWhole(Number(row.received_usd)))
+      if (showCnyColumns) {
+        values.push(
+          roundWhole(
+            rate
+              ? Number(row.outstanding_cny_native) + Number(row.outstanding_usd) * rate
+              : Number(row.outstanding_cny_native),
+          ),
+        )
+      }
+      if (showUsdColumns) values.push(roundWhole(Number(row.outstanding_usd)))
       values.push(Number(row.overdue_count))
       return values
     })
@@ -911,22 +1006,36 @@ export function PerformanceManager({
       '合计',
       isItemLevelGroup ? '—' : groupTotals.orderCount,
     ]
-    if (rate) {
+    if (showCnyColumns) {
       totalRow.push(
-        roundWhole(groupTotals.cnyTotal + groupTotals.usdTotal * rate),
-        roundWhole(groupTotals.cnyReceived + groupTotals.usdReceived * rate),
-        roundWhole(groupTotals.cnyOutstanding + groupTotals.usdOutstanding * rate),
-      )
-    } else {
-      totalRow.push(
-        roundWhole(groupTotals.cnyTotal),
-        roundWhole(groupTotals.usdTotal),
-        roundWhole(groupTotals.cnyReceived),
-        roundWhole(groupTotals.usdReceived),
-        roundWhole(groupTotals.cnyOutstanding),
-        roundWhole(groupTotals.usdOutstanding),
+        roundWhole(
+          rate
+            ? groupTotals.cnyTotal + groupTotals.usdTotal * rate
+            : groupTotals.cnyTotal,
+        ),
       )
     }
+    if (showUsdColumns) totalRow.push(roundWhole(groupTotals.usdTotal))
+    if (showCnyColumns) {
+      totalRow.push(
+        roundWhole(
+          rate
+            ? groupTotals.cnyReceived + groupTotals.usdReceived * rate
+            : groupTotals.cnyReceived,
+        ),
+      )
+    }
+    if (showUsdColumns) totalRow.push(roundWhole(groupTotals.usdReceived))
+    if (showCnyColumns) {
+      totalRow.push(
+        roundWhole(
+          rate
+            ? groupTotals.cnyOutstanding + groupTotals.usdOutstanding * rate
+            : groupTotals.cnyOutstanding,
+        ),
+      )
+    }
+    if (showUsdColumns) totalRow.push(roundWhole(groupTotals.usdOutstanding))
     totalRow.push(isItemLevelGroup ? '—' : groupTotals.overdueCount)
     downloadTableExport(
       {
@@ -1042,39 +1151,86 @@ export function PerformanceManager({
     )
   }
 
-  const hasUsd =
-    summary.order_total_usd > 0 ||
-    summary.received_usd > 0 ||
-    summary.outstanding_usd > 0
-
-  const profitSummary = useMemo(() => {
-    const initial = {
-      CNY: { orderCount: 0, received: 0, deductions: 0, profit: 0 },
-      USD: { orderCount: 0, received: 0, deductions: 0, profit: 0 },
-    }
-    const orderIds = {
-      CNY: new Set<string>(),
-      USD: new Set<string>(),
-    }
-    return profitRows.reduce((result, row) => {
-      const target = result[row.currency]
-      if (!orderIds[row.currency].has(row.order_id)) {
-        orderIds[row.currency].add(row.order_id)
-        target.orderCount += 1
+  const kpiShowCny = rate ? true : scopeCurrency !== 'USD'
+  const kpiShowUsd = !rate && scopeCurrency !== 'CNY'
+  const overdueCount = Number(summary.overdue_count)
+  const overdueInline = (
+    <span
+      className={
+        overdueCount > 0 ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'
       }
-      target.received += row.received_amount
-      target.deductions += row.product_cost + row.freight_cost + row.commission_amount + row.fee_amount
-      target.profit += row.profit_amount
-      return result
-    }, initial)
-  }, [profitRows])
-  const consolidatedProfit = rate
-    ? profitSummary.CNY.profit + profitSummary.USD.profit * rate
-    : null
-  const hasProfitUsd = profitSummary.USD.orderCount > 0
+    >
+      / {overdueCount} 单逾期
+    </span>
+  )
 
   return (
     <div className={cn('space-y-4', pending && 'opacity-70')}>
+      <section className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
+        <span className="whitespace-nowrap text-xs font-semibold text-muted-foreground">
+          店铺分组视图
+        </span>
+        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="店铺分组">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeShopGroupId === ''}
+            onClick={() => applyShopGroup('')}
+            className={cn(
+              'inline-flex h-[34px] items-center gap-1.5 rounded-lg border px-3 text-[12.5px] font-medium transition-colors',
+              activeShopGroupId === ''
+                ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                : 'border-slate-200 bg-background text-slate-600 hover:border-slate-300 hover:bg-slate-50',
+            )}
+          >
+            <span
+              className={cn(
+                'h-[7px] w-[7px] shrink-0 rounded-full',
+                activeShopGroupId === '' ? 'bg-white' : 'bg-slate-300',
+              )}
+            />
+            全部部门
+          </button>
+          {shopGroups.map((group) => {
+            const active = activeShopGroupId === group.shop_group_id
+            const ccy = normalizeCurrency(group.currency)
+            return (
+              <button
+                key={group.shop_group_id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => applyShopGroup(group.shop_group_id)}
+                className={cn(
+                  'inline-flex h-[34px] items-center gap-1.5 rounded-lg border px-3 text-[12.5px] font-medium transition-colors',
+                  active
+                    ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                    : 'border-slate-200 bg-background text-slate-600 hover:border-slate-300 hover:bg-slate-50',
+                )}
+              >
+                <span
+                  className={cn(
+                    'h-[7px] w-[7px] shrink-0 rounded-full',
+                    active ? 'bg-white' : ccy === 'USD' ? 'bg-blue-400' : 'bg-orange-400',
+                  )}
+                />
+                {group.shop_group_name} · {currencyLabel(group.currency)}
+              </button>
+            )
+          })}
+        </div>
+        <span className="ml-auto text-right text-[11.5px] text-muted-foreground">
+          当前范围：{scopeLabel} · {yearKey}年全年
+        </span>
+      </section>
+
+      <ShopGroupYearCharts
+        shopGroups={shopGroups}
+        selectedShopGroupId={activeShopGroupId || undefined}
+        rows={monthlyOverviewRows}
+        yearKey={yearKey}
+      />
+
       <div className="flex items-center gap-3 rounded-xl border bg-card p-4 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
         <label className="text-sm font-medium text-muted-foreground">
           USD→CNY 汇率
@@ -1096,10 +1252,16 @@ export function PerformanceManager({
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Card>
           <CardContent className="p-4">
-            <div className="text-xs text-muted-foreground">订单数（按下单日期）</div>
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              订单数（按下单日期）
+              <span className="rounded-full bg-primary/10 px-1.5 text-[10px] font-semibold text-primary">
+                {scopeCurrency ? '按部门' : '全部'}
+              </span>
+            </div>
             <div className="mt-1 text-xl font-semibold tabular-nums">
               {Number(summary.order_count)}
             </div>
+            <div className="mt-1.5 text-[11px] text-muted-foreground">当前店铺分组范围</div>
           </CardContent>
         </Card>
         <Card>
@@ -1110,41 +1272,96 @@ export function PerformanceManager({
                 {formatCny(Number(consolidatedOrderTotal))}
               </div>
             ) : (
-              <>
-                <div className="mt-1 text-xl font-semibold tabular-nums">
-                  {formatCny(Number(summary.order_total_cny_native))}
-                </div>
-                {hasUsd && (
-                  <div className="mt-1 text-xl font-semibold tabular-nums">
-                    {formatUsd(Number(summary.order_total_usd))}
+              <div className="mt-1 space-y-1">
+                {kpiShowCny && (
+                  <div className="flex items-baseline gap-1.5 whitespace-nowrap">
+                    {!scopeCurrency && (
+                      <span className="w-[34px] shrink-0 text-[10.5px] font-medium text-muted-foreground">
+                        人民币
+                      </span>
+                    )}
+                    <span className="text-xl font-semibold tabular-nums">
+                      {formatCny(Number(summary.order_total_cny_native))}
+                    </span>
                   </div>
                 )}
-              </>
+                {kpiShowUsd && (
+                  <div className="flex items-baseline gap-1.5 whitespace-nowrap">
+                    {!scopeCurrency && (
+                      <span className="w-[34px] shrink-0 text-[10.5px] font-medium text-muted-foreground">
+                        美元
+                      </span>
+                    )}
+                    <span className="text-xl font-semibold tabular-nums">
+                      {formatUsd(Number(summary.order_total_usd))}
+                    </span>
+                  </div>
+                )}
+              </div>
             )}
+            <div className="mt-1.5 text-[11px] text-muted-foreground">按下单日期汇总 · 含全部状态</div>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
             <div className="text-xs text-muted-foreground">已收</div>
             {rate ? (
-              <div className="mt-1 text-xl font-semibold tabular-nums text-green-700">
-                {formatCny(Number(consolidatedReceived))}
-              </div>
-            ) : (
               <>
                 <div className="mt-1 text-xl font-semibold tabular-nums text-green-700">
-                  {formatCny(Number(summary.received_cny_native))}
+                  {formatCny(Number(consolidatedReceived))}
                 </div>
-                {hasUsd && (
-                  <div className="mt-1 text-xl font-semibold tabular-nums text-green-700">
-                    {formatUsd(Number(summary.received_usd))}
+                <KpiProgressRow
+                  label="收现率"
+                  received={Number(consolidatedReceived)}
+                  total={Number(consolidatedOrderTotal)}
+                />
+              </>
+            ) : (
+              <div className="mt-1 space-y-1">
+                {kpiShowCny && (
+                  <div>
+                    <div className="flex items-baseline gap-1.5 whitespace-nowrap">
+                      {!scopeCurrency && (
+                        <span className="w-[34px] shrink-0 text-[10.5px] font-medium text-muted-foreground">
+                          人民币
+                        </span>
+                      )}
+                      <span className="text-xl font-semibold tabular-nums text-green-700">
+                        {formatCny(Number(summary.received_cny_native))}
+                      </span>
+                    </div>
+                    <KpiProgressRow
+                      label={scopeCurrency ? '收现率' : '人民币'}
+                      received={Number(summary.received_cny_native)}
+                      total={Number(summary.order_total_cny_native)}
+                    />
                   </div>
                 )}
-              </>
+                {kpiShowUsd && (
+                  <div>
+                    <div className="flex items-baseline gap-1.5 whitespace-nowrap">
+                      {!scopeCurrency && (
+                        <span className="w-[34px] shrink-0 text-[10.5px] font-medium text-muted-foreground">
+                          美元
+                        </span>
+                      )}
+                      <span className="text-xl font-semibold tabular-nums text-green-700">
+                        {formatUsd(Number(summary.received_usd))}
+                      </span>
+                    </div>
+                    <KpiProgressRow
+                      label={scopeCurrency ? '收现率' : '美元'}
+                      received={Number(summary.received_usd)}
+                      total={Number(summary.order_total_usd)}
+                      usd
+                    />
+                  </div>
+                )}
+              </div>
             )}
           </CardContent>
         </Card>
-        <Card className={Number(summary.overdue_count) > 0 ? 'border-destructive/40' : undefined}>
+        <Card className={overdueCount > 0 ? 'border-destructive/40' : undefined}>
           <CardContent className="p-4">
             <div className="text-xs text-muted-foreground">未收 / 逾期订单</div>
             {rate ? (
@@ -1152,74 +1369,48 @@ export function PerformanceManager({
                 {formatCny(Number(consolidatedOutstanding))}{' '}
                 <span
                   className={
-                    Number(summary.overdue_count) > 0
-                      ? 'text-sm text-destructive'
-                      : 'text-sm text-muted-foreground'
+                    overdueCount > 0 ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'
                   }
                 >
-                  / {Number(summary.overdue_count)} 单
+                  / {overdueCount} 单
                 </span>
               </div>
             ) : (
-              <>
-                <div className="mt-1 text-xl font-semibold tabular-nums">
-                  {formatCny(Number(summary.outstanding_cny_native))}{' '}
-                  <span
-                    className={
-                      Number(summary.overdue_count) > 0
-                        ? 'text-sm text-destructive'
-                        : 'text-sm text-muted-foreground'
-                    }
-                  >
-                    / {Number(summary.overdue_count)} 单
-                  </span>
-                </div>
-                {hasUsd && (
-                  <div className="mt-1 text-xl font-semibold tabular-nums">
-                    {formatUsd(Number(summary.outstanding_usd))}
+              <div className="mt-1 space-y-1">
+                {kpiShowCny && (
+                  <div className="flex flex-wrap items-baseline gap-1.5 whitespace-nowrap">
+                    {!scopeCurrency && (
+                      <span className="w-[34px] shrink-0 text-[10.5px] font-medium text-muted-foreground">
+                        人民币
+                      </span>
+                    )}
+                    <span className="text-xl font-semibold tabular-nums">
+                      {formatCny(Number(summary.outstanding_cny_native))}
+                    </span>
+                    {scopeCurrency === 'CNY' && overdueInline}
                   </div>
                 )}
-              </>
+                {kpiShowUsd && (
+                  <div className="flex flex-wrap items-baseline gap-1.5 whitespace-nowrap">
+                    {!scopeCurrency && (
+                      <span className="w-[34px] shrink-0 text-[10.5px] font-medium text-muted-foreground">
+                        美元
+                      </span>
+                    )}
+                    <span className="text-xl font-semibold tabular-nums">
+                      {formatUsd(Number(summary.outstanding_usd))}
+                    </span>
+                    {scopeCurrency === 'USD' && overdueInline}
+                  </div>
+                )}
+              </div>
             )}
+            <div className="mt-1.5 text-[11px] text-muted-foreground">
+              {scopeCurrency ? '按下单日期统计未收金额' : `未收 / 逾期订单：${overdueCount} 单逾期`}
+            </div>
           </CardContent>
         </Card>
       </div>
-
-      {canViewProfit && (
-        <Card>
-          <CardContent className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <div className="text-xs text-muted-foreground">双结清商品利润</div>
-              {rate ? (
-                <div className="mt-1 text-xl font-semibold tabular-nums">
-                  {formatCny(consolidatedProfit ?? 0)}
-                </div>
-              ) : (
-                <>
-                  <div className="mt-1 text-xl font-semibold tabular-nums">
-                    {formatCny(profitSummary.CNY.profit)}
-                  </div>
-                  {hasProfitUsd && (
-                    <div className="mt-0.5 text-sm font-medium tabular-nums">
-                      {formatUsd(profitSummary.USD.profit)}
-                    </div>
-                  )}
-                </>
-              )}
-              <div className="mt-1 text-sm text-muted-foreground">
-                {profitSummary.CNY.orderCount + profitSummary.USD.orderCount} 单 · 实收{' '}
-                {formatCny(profitSummary.CNY.received)}
-                {hasProfitUsd && ` / ${formatUsd(profitSummary.USD.received)}`} · 扣减{' '}
-                {formatCny(profitSummary.CNY.deductions)}
-                {hasProfitUsd && ` / ${formatUsd(profitSummary.USD.deductions)}`}
-              </div>
-            </div>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/finance/profit">进入利润核算</Link>
-            </Button>
-          </CardContent>
-        </Card>
-      )}
 
       <div className="flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
@@ -1251,6 +1442,25 @@ export function PerformanceManager({
                 setOrderPickerVersion((value) => value + 1)
               }
             }} className="w-full" />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-muted-foreground">店铺分组</label>
+            <Select
+              value={activeShopGroupId || 'all'}
+              onValueChange={(value) => applyShopGroup(value === 'all' ? '' : value)}
+            >
+              <SelectTrigger aria-label="店铺分组">
+                <SelectValue placeholder="全部部门" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">全部部门</SelectItem>
+                {shopGroups.map((group) => (
+                  <SelectItem key={group.shop_group_id} value={group.shop_group_id}>
+                    {group.shop_group_name} · {currencyLabel(group.currency)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-muted-foreground">业务</label>
@@ -1291,14 +1501,17 @@ export function PerformanceManager({
             />
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button onClick={() => navigate(buildUrl())}>筛选</Button>
           <Button variant="outline" onClick={clearFilters}>
             清空
           </Button>
+          <span className="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-1 text-[11px] font-medium text-primary">
+            已按「{scopeLabel}」过滤全部图表、指标、明细与导出
+          </span>
         </div>
         <p className="text-xs text-muted-foreground">
-          下单日期与收款日期按订单取交集：只选一个时按该条件筛选订单；两个都选时，只保留「下单日期内下单」且「收款日期内有到账（含建单录入实收）」的订单。「已收」金额按实际到账日归集。
+          下单日期与收款日期按订单取交集：只选一个时按该条件筛选订单；两个都选时，只保留「下单日期内下单」且「收款日期内有到账（含建单录入实收）」的订单。「已收」金额按实际到账日归集。切换店铺分组会保留当前其他筛选条件。
         </p>
       </div>
 
@@ -1343,12 +1556,24 @@ export function PerformanceManager({
                 </>
               ) : (
                 <>
-                  <TableHead className="text-right">{amountLabel}（CNY）</TableHead>
-                  <TableHead className="text-right">{amountLabel}（USD）</TableHead>
-                  <TableHead className="text-right">已收（CNY）</TableHead>
-                  <TableHead className="text-right">已收（USD）</TableHead>
-                  <TableHead className="text-right">未收（CNY）</TableHead>
-                  <TableHead className="text-right">未收（USD）</TableHead>
+                  {showCnyColumns && (
+                    <TableHead className="text-right">{amountLabel}（CNY）</TableHead>
+                  )}
+                  {showUsdColumns && (
+                    <TableHead className="text-right">{amountLabel}（USD）</TableHead>
+                  )}
+                  {showCnyColumns && (
+                    <TableHead className="text-right">已收（CNY）</TableHead>
+                  )}
+                  {showUsdColumns && (
+                    <TableHead className="text-right">已收（USD）</TableHead>
+                  )}
+                  {showCnyColumns && (
+                    <TableHead className="text-right">未收（CNY）</TableHead>
+                  )}
+                  {showUsdColumns && (
+                    <TableHead className="text-right">未收（USD）</TableHead>
+                  )}
                 </>
               )}
               <TableHead className="text-right">逾期订单</TableHead>
@@ -1390,34 +1615,46 @@ export function PerformanceManager({
                     </>
                   ) : (
                     <>
-                      <TableCell className="text-right tabular-nums">
-                        {formatCnyWhole(Number(row.order_total_cny_native))}
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {formatUsdWhole(Number(row.order_total_usd))}
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums text-green-700">
-                        {formatCnyWhole(Number(row.received_cny_native))}
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums text-green-700">
-                        {formatUsdWhole(Number(row.received_usd))}
-                      </TableCell>
-                      <TableCell
-                        className={cn(
-                          'text-right tabular-nums',
-                          roundWhole(Number(row.outstanding_cny)) !== 0 && 'text-destructive',
-                        )}
-                      >
-                        {formatCnyWhole(Number(row.outstanding_cny_native))}
-                      </TableCell>
-                      <TableCell
-                        className={cn(
-                          'text-right tabular-nums',
-                          roundWhole(Number(row.outstanding_cny)) !== 0 && 'text-destructive',
-                        )}
-                      >
-                        {formatUsdWhole(Number(row.outstanding_usd))}
-                      </TableCell>
+                      {showCnyColumns && (
+                        <TableCell className="text-right tabular-nums">
+                          {formatCnyWhole(Number(row.order_total_cny_native))}
+                        </TableCell>
+                      )}
+                      {showUsdColumns && (
+                        <TableCell className="text-right tabular-nums">
+                          {formatUsdWhole(Number(row.order_total_usd))}
+                        </TableCell>
+                      )}
+                      {showCnyColumns && (
+                        <TableCell className="text-right tabular-nums text-green-700">
+                          {formatCnyWhole(Number(row.received_cny_native))}
+                        </TableCell>
+                      )}
+                      {showUsdColumns && (
+                        <TableCell className="text-right tabular-nums text-green-700">
+                          {formatUsdWhole(Number(row.received_usd))}
+                        </TableCell>
+                      )}
+                      {showCnyColumns && (
+                        <TableCell
+                          className={cn(
+                            'text-right tabular-nums',
+                            roundWhole(Number(row.outstanding_cny)) !== 0 && 'text-destructive',
+                          )}
+                        >
+                          {formatCnyWhole(Number(row.outstanding_cny_native))}
+                        </TableCell>
+                      )}
+                      {showUsdColumns && (
+                        <TableCell
+                          className={cn(
+                            'text-right tabular-nums',
+                            roundWhole(Number(row.outstanding_usd)) !== 0 && 'text-destructive',
+                          )}
+                        >
+                          {formatUsdWhole(Number(row.outstanding_usd))}
+                        </TableCell>
+                      )}
                     </>
                   )}
                   <TableCell className="text-right tabular-nums">
@@ -1459,34 +1696,46 @@ export function PerformanceManager({
                   </>
                 ) : (
                   <>
-                    <TableCell className="text-right tabular-nums">
-                      {formatCnyWhole(groupTotals.cnyTotal)}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {formatUsdWhole(groupTotals.usdTotal)}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums text-green-700">
-                      {formatCnyWhole(groupTotals.cnyReceived)}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums text-green-700">
-                      {formatUsdWhole(groupTotals.usdReceived)}
-                    </TableCell>
-                    <TableCell
-                      className={cn(
-                        'text-right tabular-nums',
-                        roundWhole(groupTotals.cnyOutstanding) !== 0 && 'text-destructive',
-                      )}
-                    >
-                      {formatCnyWhole(groupTotals.cnyOutstanding)}
-                    </TableCell>
-                    <TableCell
-                      className={cn(
-                        'text-right tabular-nums',
-                        roundWhole(groupTotals.usdOutstanding) !== 0 && 'text-destructive',
-                      )}
-                    >
-                      {formatUsdWhole(groupTotals.usdOutstanding)}
-                    </TableCell>
+                    {showCnyColumns && (
+                      <TableCell className="text-right tabular-nums">
+                        {formatCnyWhole(groupTotals.cnyTotal)}
+                      </TableCell>
+                    )}
+                    {showUsdColumns && (
+                      <TableCell className="text-right tabular-nums">
+                        {formatUsdWhole(groupTotals.usdTotal)}
+                      </TableCell>
+                    )}
+                    {showCnyColumns && (
+                      <TableCell className="text-right tabular-nums text-green-700">
+                        {formatCnyWhole(groupTotals.cnyReceived)}
+                      </TableCell>
+                    )}
+                    {showUsdColumns && (
+                      <TableCell className="text-right tabular-nums text-green-700">
+                        {formatUsdWhole(groupTotals.usdReceived)}
+                      </TableCell>
+                    )}
+                    {showCnyColumns && (
+                      <TableCell
+                        className={cn(
+                          'text-right tabular-nums',
+                          roundWhole(groupTotals.cnyOutstanding) !== 0 && 'text-destructive',
+                        )}
+                      >
+                        {formatCnyWhole(groupTotals.cnyOutstanding)}
+                      </TableCell>
+                    )}
+                    {showUsdColumns && (
+                      <TableCell
+                        className={cn(
+                          'text-right tabular-nums',
+                          roundWhole(groupTotals.usdOutstanding) !== 0 && 'text-destructive',
+                        )}
+                      >
+                        {formatUsdWhole(groupTotals.usdOutstanding)}
+                      </TableCell>
+                    )}
                   </>
                 )}
                 <TableCell className="text-right tabular-nums">
@@ -1497,7 +1746,7 @@ export function PerformanceManager({
             {sortedRows.length === 0 && (
               <TableRow>
                 <TableCell
-                  colSpan={rate ? 6 : 9}
+                  colSpan={rate ? 6 : 3 + (showCnyColumns ? 3 : 0) + (showUsdColumns ? 3 : 0)}
                   className="py-12 text-center text-muted-foreground"
                 >
                   暂无符合条件的数据
