@@ -150,6 +150,7 @@
 .perfMetricStrong small { font-size: 11px; font-weight: 500; color: #64748b; margin-left: 4px; letter-spacing: 0; }
 .perfMetricSub { font-size: 10.5px; color: #94a3b8; line-height: 1.35; }
 .perfDual { display: grid; grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr); gap: 10px; align-items: stretch; }
+.perfDualSingle { grid-template-columns: minmax(0, 1fr); }
 .perfDualSep { background: #eef2f8; }
 .perfCur { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .perfCurLabel { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; line-height: 1.2; white-space: nowrap; }

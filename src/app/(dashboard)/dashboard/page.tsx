@@ -402,6 +402,8 @@ function DualPerfMetric({
   usdCount,
   sub,
   warn = false,
+  showCny = true,
+  showUsd = true,
 }: {
   label: React.ReactNode
   cny: number
@@ -410,17 +412,22 @@ function DualPerfMetric({
   usdCount?: number
   sub: React.ReactNode
   warn?: boolean
+  showCny?: boolean
+  showUsd?: boolean
 }) {
+  const displayCny = showCny || !showUsd
+  const displayUsd = showUsd || !showCny
+  const showBoth = displayCny && displayUsd
   return (
     <div className={`${styles.perfMetric} ${warn ? styles.perfWarn : ''}`}>
       <div className={styles.perfMetricLabel}>
         <i />
         {label}
       </div>
-      <div className={styles.perfDual}>
-        <PerfCurrencyBlock currency="CNY" amount={cny} count={cnyCount} />
-        <span className={styles.perfDualSep} aria-hidden="true" />
-        <PerfCurrencyBlock currency="USD" amount={usd} count={usdCount} />
+      <div className={`${styles.perfDual} ${showBoth ? '' : styles.perfDualSingle}`}>
+        {displayCny ? <PerfCurrencyBlock currency="CNY" amount={cny} count={cnyCount} /> : null}
+        {showBoth ? <span className={styles.perfDualSep} aria-hidden="true" /> : null}
+        {displayUsd ? <PerfCurrencyBlock currency="USD" amount={usd} count={usdCount} /> : null}
       </div>
       <div className={styles.perfMetricSub}>{sub}</div>
     </div>
@@ -778,6 +785,8 @@ function SalesPerformanceCard({
   monthUnsettledCount,
   trend,
   currentMonthKey,
+  showCny,
+  showUsd,
 }: {
   isSupervisor: boolean
   monthLabel: string
@@ -792,10 +801,28 @@ function SalesPerformanceCard({
   monthUnsettledCount: number
   trend: TrendPoint[]
   currentMonthKey: string
+  showCny: boolean
+  showUsd: boolean
 }) {
   const maxTrend = trend.reduce((max, point) => Math.max(max, point.value), 0)
+  const showBothCurrencies = showCny && showUsd
+  const visibleOrderCount = showBothCurrencies
+    ? summary.orderCount
+    : showUsd
+      ? summary.orderCountUsd
+      : summary.orderCountCny
+  const currencyScopeText = showBothCurrencies
+    ? '人民币（1688）与美元（外贸）等权展示'
+    : showUsd
+      ? '仅展示美元（外贸）'
+      : '仅展示人民币（1688）'
+  const hasVisibleOutstanding = showBothCurrencies
+    ? summary.outstandingCny > 0 || summary.outstandingUsd > 0
+    : showUsd
+      ? summary.outstandingUsd > 0
+      : summary.outstandingCny > 0
   const unsettledSub =
-    monthUnsettledCount > 0 || summary.outstandingCny > 0
+    monthUnsettledCount > 0 || hasVisibleOutstanding
       ? `本月 ${monthUnsettledCount} 单待收尾款${
           summary.overdueCount > 0 ? ` · 其中 ${summary.overdueCount} 单逾期` : ''
         }`
@@ -810,7 +837,7 @@ function SalesPerformanceCard({
             <span className={styles.tag}>{monthLabel}</span>
           </div>
           <p className={styles.cardDesc}>
-            当月业绩 · {isSupervisor ? '统计本人及下属订单' : '仅统计本人名下订单'}；人民币（1688）与美元（外贸）等权展示，目标完成率按人民币订单金额统计
+            当月业绩 · {isSupervisor ? '统计本人及下属订单' : '仅统计本人名下订单'}；{currencyScopeText}，目标完成率按人民币订单金额统计
           </p>
         </div>
         <span className={styles.inlineLinks}>
@@ -828,12 +855,16 @@ function SalesPerformanceCard({
             usd={summary.orderTotalUsd}
             cnyCount={summary.orderCountCny}
             usdCount={summary.orderCountUsd}
-            sub={`${summary.orderCount} 笔订单 · 当月${isSupervisor ? '团队' : '个人'}业绩`}
+            showCny={showCny}
+            showUsd={showUsd}
+            sub={`${visibleOrderCount} 笔订单 · 当月${isSupervisor ? '团队' : '个人'}业绩`}
           />
           <DualPerfMetric
             label="本月已收"
             cny={monthlyReceivedSummary.receivedCny}
             usd={monthlyReceivedSummary.receivedUsd}
+            showCny={showCny}
+            showUsd={showUsd}
             sub="本月实际到账 · 按到账日归集"
           />
           <DualPerfMetric
@@ -841,6 +872,8 @@ function SalesPerformanceCard({
             cny={summary.outstandingCny}
             usd={summary.outstandingUsd}
             warn
+            showCny={showCny}
+            showUsd={showUsd}
             sub={unsettledSub}
           />
           <GoalMetric
@@ -1240,6 +1273,27 @@ export default async function DashboardPage() {
           }
         })
       : yearPerformance.shopGroups
+  // 业务员只归属单一币种店铺分组时，工作台业绩卡片只展示对应币种，避免另一边空列干扰。
+  const salesScopedCurrencies =
+    isSales && myShopGroups.length > 0
+      ? myShopGroups.map((group) => {
+          const matched = yearPerformance.shopGroups.find(
+            (item) => item.shop_group_id === group.id,
+          )
+          const currency = matched?.currency?.toUpperCase()
+          if (currency === 'CNY' || currency === 'USD') return currency
+          if (group.name.includes('外贸')) return 'USD'
+          if (group.name.includes('1688')) return 'CNY'
+          return null
+        })
+      : []
+  const salesCurrencyScopeKnown =
+    salesScopedCurrencies.length > 0 &&
+    salesScopedCurrencies.every((currency) => currency !== null)
+  const salesShowCny =
+    !salesCurrencyScopeKnown || salesScopedCurrencies.includes('CNY')
+  const salesShowUsd =
+    !salesCurrencyScopeKnown || salesScopedCurrencies.includes('USD')
 
   const recentPis: RecentPiItem[] = (
     (pisResult.data ?? []) as unknown as RawPi[]
@@ -1523,6 +1577,8 @@ export default async function DashboardPage() {
             monthUnsettledCount={extraCounts.monthUnsettledCount}
             trend={trend}
             currentMonthKey={monthKey}
+            showCny={salesShowCny}
+            showUsd={salesShowUsd}
           />
 
           <MonthlyPerformanceCard
