@@ -13,30 +13,7 @@
 begin;
 
 -- ---------------------------------------------------------------------------
--- 1. 回填现有订单的店铺分组快照
--- ---------------------------------------------------------------------------
-do $$
-begin
-  perform set_config('app.sync_shop_group_snapshot', 'true', true);
-
-  update public.business_orders bo
-     set shop_group_id = s.group_id,
-         shop_group_name_snapshot = nullif(btrim(g.name), '')
-    from public.finance_daily_order_shops s
-    left join public.finance_daily_order_shop_groups g on g.id = s.group_id
-   where bo.shop_id = s.id
-     and bo.voided_at is null
-     and (
-       bo.shop_group_id is distinct from s.group_id
-       or bo.shop_group_name_snapshot is distinct from nullif(btrim(g.name), '')
-     );
-
-  perform set_config('app.sync_shop_group_snapshot', '', true);
-end;
-$$;
-
--- ---------------------------------------------------------------------------
--- 2. 守卫函数：仅放行分组快照字段同步
+-- 1. 守卫函数：仅放行分组快照字段同步
 -- ---------------------------------------------------------------------------
 create or replace function public.protect_business_order_daily_fields()
 returns trigger
@@ -232,6 +209,29 @@ end;
 $$;
 revoke all on function public.protect_business_order_closure()
   from public, anon, authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
+-- 2. 回填现有订单的店铺分组快照
+-- ---------------------------------------------------------------------------
+do $$
+begin
+  perform set_config('app.sync_shop_group_snapshot', 'true', true);
+
+  update public.business_orders bo
+     set shop_group_id = s.group_id,
+         shop_group_name_snapshot = nullif(btrim(g.name), '')
+    from public.finance_daily_order_shops s
+    left join public.finance_daily_order_shop_groups g on g.id = s.group_id
+   where bo.shop_id = s.id
+     and bo.voided_at is null
+     and (
+       bo.shop_group_id is distinct from s.group_id
+       or bo.shop_group_name_snapshot is distinct from nullif(btrim(g.name), '')
+     );
+
+  perform set_config('app.sync_shop_group_snapshot', '', true);
+end;
+$$;
 
 -- ---------------------------------------------------------------------------
 -- 3. 同步触发器函数
