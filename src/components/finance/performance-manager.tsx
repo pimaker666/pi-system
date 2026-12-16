@@ -276,21 +276,25 @@ function MultiMetricValue({
   cell,
   metric,
   rate,
+  inverted = false,
 }: {
   cell: MultiAgg
   metric: MultiMetric
   rate: number | null
+  /** 深色表尾（总计行）使用浅色文字，保证对比度。 */
+  inverted?: boolean
 }) {
+  const emptyClass = inverted ? 'text-slate-300' : 'text-muted-foreground/60'
   if (metric === 'orders') {
     return (
-      <span className={cell.orders > 0 ? 'tabular-nums' : 'text-muted-foreground/60'}>
+      <span className={cell.orders > 0 ? 'tabular-nums' : emptyClass}>
         {cell.orders > 0 ? wholeNumberFormat.format(cell.orders) : '—'}
       </span>
     )
   }
   if (metric === 'qty') {
     return (
-      <span className={cell.qty > 0 ? 'tabular-nums' : 'text-muted-foreground/60'}>
+      <span className={cell.qty > 0 ? 'tabular-nums' : emptyClass}>
         {cell.qty > 0 ? formatQuantityWhole(cell.qty) : '—'}
       </span>
     )
@@ -298,19 +302,26 @@ function MultiMetricValue({
   if (rate) {
     const converted = cell.cny + cell.usd * rate
     return (
-      <span className={converted > 0 ? 'tabular-nums' : 'text-muted-foreground/60'}>
+      <span className={converted > 0 ? 'tabular-nums' : emptyClass}>
         {converted > 0 ? formatCnyWhole(converted) : '—'}
       </span>
     )
   }
   if (cell.cny <= 0 && cell.usd <= 0) {
-    return <span className="text-muted-foreground/60">—</span>
+    return <span className={emptyClass}>—</span>
   }
   return (
     <span className="flex flex-col items-end leading-5">
       {cell.cny > 0 && <span className="tabular-nums">{formatCnyWhole(cell.cny)}</span>}
       {cell.usd > 0 && (
-        <span className="text-xs font-normal tabular-nums text-muted-foreground">{formatUsdWhole(cell.usd)}</span>
+        <span
+          className={cn(
+            'text-xs font-normal tabular-nums',
+            inverted ? 'text-[#cbd8ea]' : 'text-muted-foreground',
+          )}
+        >
+          {formatUsdWhole(cell.usd)}
+        </span>
       )}
     </span>
   )
@@ -1873,21 +1884,25 @@ export function PerformanceManager({
         >
           {multiTree.hasColumns ? (
             <Table className="min-w-[900px]" containerClassName="max-h-[560px]">
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="sticky left-0 top-0 z-30 min-w-40 bg-background">
-                    {multiDimensionLabels[0]}
-                    {multiTree.hasRows ? ` / ${multiDimensionLabels[1]}` : ''}
+              <TableHeader className="[&_tr]:border-b-2 [&_tr]:border-slate-300">
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="sticky left-0 top-0 z-30 min-w-40 bg-[#eef2f8] text-[11px] font-bold tracking-[0.02em] text-slate-600">
+                    <span className="text-[11.5px] text-slate-900">{multiDimensionLabels[0]}</span>
+                    {multiTree.hasRows && (
+                      <span className="ml-1 font-semibold text-slate-500">/ {multiDimensionLabels[1]}</span>
+                    )}
                   </TableHead>
                   {multiTree.columns.map((column) => (
                     <TableHead
                       key={column.key}
-                      className="sticky top-0 z-20 whitespace-nowrap bg-background text-right"
+                      className="sticky top-0 z-20 whitespace-nowrap bg-[#eef2f8] text-right text-[11px] font-bold tracking-[0.02em] text-slate-600"
                     >
                       {column.label}
                     </TableHead>
                   ))}
-                  <TableHead className="sticky top-0 z-20 bg-background text-right">合计</TableHead>
+                  <TableHead className="sticky top-0 z-20 bg-[#eef2f8] text-right text-[11px] font-bold tracking-[0.02em] text-slate-600">
+                    合计
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1897,7 +1912,7 @@ export function PerformanceManager({
                     <Fragment key={group.key}>
                       {multiTree.hasRows && (
                         <TableRow
-                          className="cursor-pointer bg-muted/40 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                          className="group cursor-pointer border-y border-[#c9dcf7] bg-[#e6effc] outline-none transition-colors hover:bg-[#dbe8fa] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                           title={collapsed ? '展开' : '折叠'}
                           tabIndex={0}
                           aria-expanded={!collapsed}
@@ -1909,35 +1924,46 @@ export function PerformanceManager({
                             }
                           }}
                         >
-                          <TableCell className="sticky left-0 z-10 bg-muted/40 font-medium">
-                            <span className="inline-flex items-center gap-1">
-                              {collapsed ? (
-                                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                              ) : (
-                                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                              )}
-                              {group.label}
-                              <span className="ml-1 text-xs font-normal text-muted-foreground">
+                          <TableCell className="sticky left-0 z-10 h-11 bg-[#e6effc] py-0 pl-3 pr-3 shadow-[inset_3px_0_0_#2563eb] transition-colors group-hover:bg-[#dbe8fa]">
+                            <span className="inline-flex items-center">
+                              <span className="mr-1.5 inline-flex h-[19px] w-[19px] shrink-0 items-center justify-center rounded-md border border-[#bfd2ee] bg-white text-[#1d4ed8]">
+                                {collapsed ? (
+                                  <ChevronRight className="h-3 w-3" />
+                                ) : (
+                                  <ChevronDown className="h-3 w-3" />
+                                )}
+                              </span>
+                              <span className="text-[13.5px] font-extrabold tracking-[-0.01em] text-[#0f2a5f]">
+                                {group.label}
+                              </span>
+                              <span className="ml-1.5 inline-flex h-[19px] items-center rounded-full border border-[#bcd0ee] bg-white px-1.5 text-[10.5px] font-bold text-[#365f96]">
                                 {wholeNumberFormat.format(group.agg.orders)} 单
                               </span>
                             </span>
                           </TableCell>
-                          <TableCell colSpan={multiTree.columns.length + 1} className="bg-muted/40" />
+                          <TableCell
+                            colSpan={multiTree.columns.length + 1}
+                            className="bg-[#e6effc] transition-colors group-hover:bg-[#dbe8fa]"
+                          />
                         </TableRow>
                       )}
                       {(!multiTree.hasRows || !collapsed) &&
                         group.rows.map((row) => (
-                          <TableRow key={row.key}>
+                          <TableRow key={row.key} className="group">
                             <TableCell
                               className={cn(
-                                'sticky left-0 z-10 bg-background font-normal',
-                                multiTree.hasRows && 'pl-8',
+                                'sticky left-0 z-10 bg-background font-normal transition-colors group-hover:bg-slate-50',
+                                multiTree.hasRows &&
+                                  "relative pl-[38px] before:absolute before:bottom-0 before:left-[20px] before:top-0 before:w-px before:bg-[#dbe4f0] before:content-[''] after:absolute after:left-[20px] after:top-1/2 after:h-px after:w-[9px] after:bg-[#dbe4f0] after:content-['']",
                               )}
                             >
-                              <div className="truncate">{row.label}</div>
+                              <div className="truncate text-[12.5px] text-slate-700">{row.label}</div>
                             </TableCell>
                             {multiTree.columns.map((column) => (
-                              <TableCell key={column.key} className="text-right align-middle">
+                              <TableCell
+                                key={column.key}
+                                className="text-right align-middle text-[12.5px] text-slate-700 transition-colors group-hover:bg-slate-50"
+                              >
                                 <MultiMetricValue
                                   cell={row.cells.get(column.key) ?? EMPTY_MULTI_AGG}
                                   metric={multiMetric}
@@ -1945,18 +1971,26 @@ export function PerformanceManager({
                                 />
                               </TableCell>
                             ))}
-                            <TableCell className="text-right align-middle font-medium">
+                            <TableCell className="text-right align-middle text-[12.5px] font-medium text-slate-800 transition-colors group-hover:bg-slate-50">
                               <MultiMetricValue cell={row.agg} metric={multiMetric} rate={rate} />
                             </TableCell>
                           </TableRow>
                         ))}
                       {multiTree.hasRows && (
-                        <TableRow className="bg-muted/20">
-                          <TableCell className="sticky left-0 z-10 bg-muted/20 pl-4 text-xs font-medium text-muted-foreground">
-                            {group.label} 汇总
+                        <TableRow className="group border-y border-[#dbe4f0] bg-[#f1f5fb] hover:bg-[#eaf0f8]">
+                          <TableCell className="sticky left-0 z-10 bg-[#f1f5fb] pl-[38px] text-[11px] font-semibold text-slate-600 transition-colors group-hover:bg-[#eaf0f8]">
+                            <span className="inline-flex items-center gap-1.5">
+                              {group.label}
+                              <span className="inline-flex h-[17px] items-center rounded bg-[#dfe8f5] px-1.5 text-[9.5px] font-bold text-[#46628a]">
+                                汇总
+                              </span>
+                            </span>
                           </TableCell>
                           {multiTree.columns.map((column) => (
-                            <TableCell key={column.key} className="text-right align-middle font-medium">
+                            <TableCell
+                              key={column.key}
+                              className="text-right align-middle text-[12px] font-semibold text-slate-800 transition-colors group-hover:bg-[#eaf0f8]"
+                            >
                               <MultiMetricValue
                                 cell={group.cells.get(column.key) ?? EMPTY_MULTI_AGG}
                                 metric={multiMetric}
@@ -1964,7 +1998,7 @@ export function PerformanceManager({
                               />
                             </TableCell>
                           ))}
-                          <TableCell className="text-right align-middle font-semibold">
+                          <TableCell className="text-right align-middle text-[12px] font-bold text-slate-900 transition-colors group-hover:bg-[#eaf0f8]">
                             <MultiMetricValue cell={group.agg} metric={multiMetric} rate={rate} />
                           </TableCell>
                         </TableRow>
@@ -1983,33 +2017,44 @@ export function PerformanceManager({
                   </TableRow>
                 )}
               </TableBody>
-              <TableFooter>
-                <TableRow>
-                  <TableCell className="sticky bottom-0 left-0 z-20 bg-muted font-medium">总计</TableCell>
+              <TableFooter className="border-0 bg-[#1e3a5f] font-medium">
+                <TableRow className="border-0 bg-[#1e3a5f] hover:bg-[#1e3a5f]">
+                  <TableCell className="sticky bottom-0 left-0 z-20 h-10 bg-[#1e3a5f] text-[13px] font-bold tracking-[0.04em] text-white">
+                    总计
+                  </TableCell>
                   {multiTree.columns.map((column) => (
-                    <TableCell key={column.key} className="sticky bottom-0 z-10 bg-muted text-right font-medium">
-                      <MultiMetricValue cell={column.agg} metric={multiMetric} rate={rate} />
+                    <TableCell
+                      key={column.key}
+                      className="sticky bottom-0 z-10 bg-[#1e3a5f] text-right text-[13px] font-bold text-white"
+                    >
+                      <MultiMetricValue cell={column.agg} metric={multiMetric} rate={rate} inverted />
                     </TableCell>
                   ))}
-                  <TableCell className="sticky bottom-0 z-10 bg-muted text-right font-semibold">
-                    <MultiMetricValue cell={multiTree.grand} metric={multiMetric} rate={rate} />
+                  <TableCell className="sticky bottom-0 z-10 bg-[#1e3a5f] text-right text-[13px] font-bold text-white">
+                    <MultiMetricValue cell={multiTree.grand} metric={multiMetric} rate={rate} inverted />
                   </TableCell>
                 </TableRow>
               </TableFooter>
             </Table>
           ) : (
             <Table className="min-w-[760px]" containerClassName="max-h-[560px]">
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="sticky left-0 top-0 z-30 min-w-40 bg-background">
-                    {multiDimensionLabels[0]}
-                    {multiTree.hasRows ? ` / ${multiDimensionLabels[1]}` : ''}
+              <TableHeader className="[&_tr]:border-b-2 [&_tr]:border-slate-300">
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="sticky left-0 top-0 z-30 min-w-40 bg-[#eef2f8] text-[11px] font-bold tracking-[0.02em] text-slate-600">
+                    <span className="text-[11.5px] text-slate-900">{multiDimensionLabels[0]}</span>
+                    {multiTree.hasRows && (
+                      <span className="ml-1 font-semibold text-slate-500">/ {multiDimensionLabels[1]}</span>
+                    )}
                   </TableHead>
-                  <TableHead className="sticky top-0 z-20 bg-background text-right">
+                  <TableHead className="sticky top-0 z-20 bg-[#eef2f8] text-right text-[11px] font-bold tracking-[0.02em] text-slate-600">
                     销售额{rate ? '（折合 CNY）' : '（CNY / USD）'}
                   </TableHead>
-                  <TableHead className="sticky top-0 z-20 bg-background text-right">订单数</TableHead>
-                  <TableHead className="sticky top-0 z-20 bg-background text-right">销售数量</TableHead>
+                  <TableHead className="sticky top-0 z-20 bg-[#eef2f8] text-right text-[11px] font-bold tracking-[0.02em] text-slate-600">
+                    订单数
+                  </TableHead>
+                  <TableHead className="sticky top-0 z-20 bg-[#eef2f8] text-right text-[11px] font-bold tracking-[0.02em] text-slate-600">
+                    销售数量
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -2019,7 +2064,7 @@ export function PerformanceManager({
                     <Fragment key={group.key}>
                       {multiTree.hasRows && (
                         <TableRow
-                          className="cursor-pointer bg-muted/40 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                          className="group cursor-pointer border-y border-[#c9dcf7] bg-[#e6effc] outline-none transition-colors hover:bg-[#dbe8fa] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                           title={collapsed ? '展开' : '折叠'}
                           tabIndex={0}
                           aria-expanded={!collapsed}
@@ -2031,56 +2076,69 @@ export function PerformanceManager({
                             }
                           }}
                         >
-                          <TableCell className="sticky left-0 z-10 bg-muted/40 font-medium">
-                            <span className="inline-flex items-center gap-1">
-                              {collapsed ? (
-                                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                              ) : (
-                                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                              )}
-                              {group.label}
-                              <span className="ml-1 text-xs font-normal text-muted-foreground">
+                          <TableCell className="sticky left-0 z-10 h-11 bg-[#e6effc] py-0 pl-3 pr-3 shadow-[inset_3px_0_0_#2563eb] transition-colors group-hover:bg-[#dbe8fa]">
+                            <span className="inline-flex items-center">
+                              <span className="mr-1.5 inline-flex h-[19px] w-[19px] shrink-0 items-center justify-center rounded-md border border-[#bfd2ee] bg-white text-[#1d4ed8]">
+                                {collapsed ? (
+                                  <ChevronRight className="h-3 w-3" />
+                                ) : (
+                                  <ChevronDown className="h-3 w-3" />
+                                )}
+                              </span>
+                              <span className="text-[13.5px] font-extrabold tracking-[-0.01em] text-[#0f2a5f]">
+                                {group.label}
+                              </span>
+                              <span className="ml-1.5 inline-flex h-[19px] items-center rounded-full border border-[#bcd0ee] bg-white px-1.5 text-[10.5px] font-bold text-[#365f96]">
                                 {wholeNumberFormat.format(group.agg.orders)} 单
                               </span>
                             </span>
                           </TableCell>
-                          <TableCell colSpan={3} className="bg-muted/40" />
+                          <TableCell
+                            colSpan={3}
+                            className="bg-[#e6effc] transition-colors group-hover:bg-[#dbe8fa]"
+                          />
                         </TableRow>
                       )}
                       {(!multiTree.hasRows || !collapsed) &&
                         group.rows.map((row) => (
-                          <TableRow key={row.key}>
+                          <TableRow key={row.key} className="group">
                             <TableCell
                               className={cn(
-                                'sticky left-0 z-10 bg-background font-normal',
-                                multiTree.hasRows && 'pl-8',
+                                'sticky left-0 z-10 bg-background font-normal transition-colors group-hover:bg-slate-50',
+                                multiTree.hasRows &&
+                                  "relative pl-[38px] before:absolute before:bottom-0 before:left-[20px] before:top-0 before:w-px before:bg-[#dbe4f0] before:content-[''] after:absolute after:left-[20px] after:top-1/2 after:h-px after:w-[9px] after:bg-[#dbe4f0] after:content-['']",
                               )}
                             >
-                              <div className="truncate">{row.label}</div>
+                              <div className="truncate text-[12.5px] text-slate-700">{row.label}</div>
                             </TableCell>
-                            <TableCell className="text-right align-middle">
+                            <TableCell className="text-right align-middle text-[12.5px] text-slate-700 transition-colors group-hover:bg-slate-50">
                               <MultiMetricValue cell={row.agg} metric="amount" rate={rate} />
                             </TableCell>
-                            <TableCell className="text-right align-middle tabular-nums">
+                            <TableCell className="text-right align-middle text-[12.5px] tabular-nums text-slate-700 transition-colors group-hover:bg-slate-50">
                               {row.agg.orders > 0 ? wholeNumberFormat.format(row.agg.orders) : '—'}
                             </TableCell>
-                            <TableCell className="text-right align-middle tabular-nums">
+                            <TableCell className="text-right align-middle text-[12.5px] tabular-nums text-slate-700 transition-colors group-hover:bg-slate-50">
                               {row.agg.qty > 0 ? formatQuantityWhole(row.agg.qty) : '—'}
                             </TableCell>
                           </TableRow>
                         ))}
                       {multiTree.hasRows && (
-                        <TableRow className="bg-muted/20 font-medium">
-                          <TableCell className="sticky left-0 z-10 bg-muted/20 pl-4 text-xs font-medium text-muted-foreground">
-                            {group.label} 汇总
+                        <TableRow className="group border-y border-[#dbe4f0] bg-[#f1f5fb] font-medium hover:bg-[#eaf0f8]">
+                          <TableCell className="sticky left-0 z-10 bg-[#f1f5fb] pl-[38px] text-[11px] font-semibold text-slate-600 transition-colors group-hover:bg-[#eaf0f8]">
+                            <span className="inline-flex items-center gap-1.5">
+                              {group.label}
+                              <span className="inline-flex h-[17px] items-center rounded bg-[#dfe8f5] px-1.5 text-[9.5px] font-bold text-[#46628a]">
+                                汇总
+                              </span>
+                            </span>
                           </TableCell>
-                          <TableCell className="text-right align-middle">
+                          <TableCell className="text-right align-middle text-[12px] font-semibold text-slate-800 transition-colors group-hover:bg-[#eaf0f8]">
                             <MultiMetricValue cell={group.agg} metric="amount" rate={rate} />
                           </TableCell>
-                          <TableCell className="text-right align-middle tabular-nums">
+                          <TableCell className="text-right align-middle text-[12px] font-semibold tabular-nums text-slate-800 transition-colors group-hover:bg-[#eaf0f8]">
                             {wholeNumberFormat.format(group.agg.orders)}
                           </TableCell>
-                          <TableCell className="text-right align-middle tabular-nums">
+                          <TableCell className="text-right align-middle text-[12px] font-semibold tabular-nums text-slate-800 transition-colors group-hover:bg-[#eaf0f8]">
                             {formatQuantityWhole(group.agg.qty)}
                           </TableCell>
                         </TableRow>
@@ -2096,16 +2154,18 @@ export function PerformanceManager({
                   </TableRow>
                 )}
               </TableBody>
-              <TableFooter>
-                <TableRow>
-                  <TableCell className="sticky bottom-0 left-0 z-20 bg-muted font-medium">总计</TableCell>
-                  <TableCell className="sticky bottom-0 z-10 bg-muted text-right font-medium">
-                    <MultiMetricValue cell={multiTree.grand} metric="amount" rate={rate} />
+              <TableFooter className="border-0 bg-[#1e3a5f] font-medium">
+                <TableRow className="border-0 bg-[#1e3a5f] hover:bg-[#1e3a5f]">
+                  <TableCell className="sticky bottom-0 left-0 z-20 h-10 bg-[#1e3a5f] text-[13px] font-bold tracking-[0.04em] text-white">
+                    总计
                   </TableCell>
-                  <TableCell className="sticky bottom-0 z-10 bg-muted text-right font-medium tabular-nums">
+                  <TableCell className="sticky bottom-0 z-10 bg-[#1e3a5f] text-right text-[13px] font-bold text-white">
+                    <MultiMetricValue cell={multiTree.grand} metric="amount" rate={rate} inverted />
+                  </TableCell>
+                  <TableCell className="sticky bottom-0 z-10 bg-[#1e3a5f] text-right text-[13px] font-bold tabular-nums text-white">
                     {wholeNumberFormat.format(multiTree.grand.orders)}
                   </TableCell>
-                  <TableCell className="sticky bottom-0 z-10 bg-muted text-right font-medium tabular-nums">
+                  <TableCell className="sticky bottom-0 z-10 bg-[#1e3a5f] text-right text-[13px] font-bold tabular-nums text-white">
                     {formatQuantityWhole(multiTree.grand.qty)}
                   </TableCell>
                 </TableRow>
