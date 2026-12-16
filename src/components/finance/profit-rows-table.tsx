@@ -165,7 +165,7 @@ export function ProfitRowsTable({
             <SortableHead label="产品成本" sortKey="product_cost" sort={sort} onSort={toggleSort} />
             <SortableHead label="运费成本" sortKey="freight_cost" sort={sort} onSort={toggleSort} />
             <SortableHead label="利润" sortKey="profit_amount" sort={sort} onSort={toggleSort} />
-            <SortableHead label="利润率" sortKey="profit_rate" sort={sort} onSort={toggleSort} />
+            <SortableHead label="订单利润率" sortKey="profit_rate" sort={sort} onSort={toggleSort} />
             <SortableHead
               label="产品利润率"
               sortKey="product_profit_rate"
