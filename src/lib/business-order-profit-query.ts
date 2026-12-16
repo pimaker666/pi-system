@@ -1,4 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import {
+  fetchProductFinancialLabels,
+  resolveProductDisplay,
+} from '@/lib/business-order-financials'
+import type { BusinessOrderItemSourceType } from '@/types'
 
 export interface BusinessOrderProfitRow {
   order_id: string
@@ -115,6 +120,57 @@ async function attachCommissionAttributions(
   })
 }
 
+interface ProfitItemDisplayRow {
+  id: string
+  source_type: BusinessOrderItemSourceType
+  product_id: string | null
+  sku_snapshot: string
+}
+
+/**
+ * 利润核算沿用订单展示口径：普通产品维护了财务产品名称时，名称用财务产品名称、
+ * 编码用财务编号；未维护或定制产品保持订单快照不变。同步覆盖页面与 Excel 导出。
+ */
+async function attachProfitProductDisplay(
+  supabase: SupabaseClient,
+  rows: BusinessOrderProfitRow[],
+): Promise<BusinessOrderProfitRow[]> {
+  const itemIds = [
+    ...new Set(rows.map((row) => row.item_id).filter((id): id is string => Boolean(id))),
+  ]
+  if (itemIds.length === 0) return rows
+
+  const itemMap = new Map<string, ProfitItemDisplayRow>()
+  for (let index = 0; index < itemIds.length; index += 200) {
+    const batch = itemIds.slice(index, index + 200)
+    const { data, error } = await supabase
+      .from('business_order_items')
+      .select('id, source_type, product_id, sku_snapshot')
+      .in('id', batch)
+    if (error) throw new Error(`利润核算商品信息读取失败：${error.message}`)
+    for (const item of (data ?? []) as ProfitItemDisplayRow[]) itemMap.set(item.id, item)
+  }
+
+  const hasOrdinaryProduct = [...itemMap.values()].some(
+    (item) => item.source_type !== 'custom' && item.product_id,
+  )
+  if (!hasOrdinaryProduct) return rows
+  const labels = await fetchProductFinancialLabels(supabase)
+
+  return rows.map((row) => {
+    const item = row.item_id ? itemMap.get(row.item_id) : undefined
+    if (!item) return row
+    const display = resolveProductDisplay(
+      item.source_type,
+      item.product_id,
+      { sku: item.sku_snapshot },
+      labels,
+    )
+    if (!display) return row
+    return { ...row, product_name: display.name, product_sku: display.sku }
+  })
+}
+
 /** 利润 RPC 只返回店铺名，这里补上 shop_id，供月度费用按店铺分摊使用。 */
 async function attachShopIds(
   supabase: SupabaseClient,
@@ -167,7 +223,10 @@ export async function queryBusinessOrderProfitRows(
     p_shop_ids: input.shopIds?.length ? input.shopIds : null,
   })
   if (error) throw new Error(`利润核算读取失败：${error.message}`)
-  const rows = await attachCommissionAttributions(supabase, normalizeProfitRows(data))
+  const rows = await attachCommissionAttributions(
+    supabase,
+    await attachProfitProductDisplay(supabase, normalizeProfitRows(data)),
+  )
   return attachShopIds(supabase, rows)
 }
 
@@ -195,6 +254,9 @@ export async function queryBusinessOrderProfitRowsFiltered(
     p_shipping_categories: input.shippingCategories?.length ? input.shippingCategories : null,
   })
   if (error) throw new Error(`利润核算读取失败：${error.message}`)
-  const rows = await attachCommissionAttributions(supabase, normalizeProfitRows(data))
+  const rows = await attachCommissionAttributions(
+    supabase,
+    await attachProfitProductDisplay(supabase, normalizeProfitRows(data)),
+  )
   return options?.attachShopIds ? attachShopIds(supabase, rows) : rows
 }
