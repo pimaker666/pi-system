@@ -1886,8 +1886,8 @@ export function PerformanceManager({
             <Table className="min-w-[900px]" containerClassName="max-h-[560px]">
               <TableHeader className="[&_tr]:border-b-2 [&_tr]:border-slate-300">
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="sticky left-0 top-0 z-30 min-w-40 bg-[#eef2f8] text-[12px] font-bold tracking-[0.02em] text-slate-600">
-                    <span className="text-[12.5px] text-slate-900">{multiDimensionLabels[0]}</span>
+                  <TableHead className="sticky left-0 top-0 z-30 min-w-40 bg-[#eef2f8] text-[14px] font-bold tracking-[0.02em] text-slate-600">
+                    <span className="text-[14px] text-slate-900">{multiDimensionLabels[0]}</span>
                     {multiTree.hasRows && (
                       <span className="ml-1 font-semibold text-slate-500">/ {multiDimensionLabels[1]}</span>
                     )}
@@ -1895,12 +1895,12 @@ export function PerformanceManager({
                   {multiTree.columns.map((column) => (
                     <TableHead
                       key={column.key}
-                      className="sticky top-0 z-20 whitespace-nowrap bg-[#eef2f8] text-right text-[12px] font-bold tracking-[0.02em] text-slate-600"
+                      className="sticky top-0 z-20 whitespace-nowrap bg-[#eef2f8] text-right text-[14px] font-bold tracking-[0.02em] text-slate-600"
                     >
                       {column.label}
                     </TableHead>
                   ))}
-                  <TableHead className="sticky top-0 z-20 bg-[#eef2f8] text-right text-[12px] font-bold tracking-[0.02em] text-slate-600">
+                  <TableHead className="sticky top-0 z-20 bg-[#eef2f8] text-right text-[14px] font-bold tracking-[0.02em] text-slate-600">
                     合计
                   </TableHead>
                 </TableRow>
@@ -2040,19 +2040,19 @@ export function PerformanceManager({
             <Table className="min-w-[760px]" containerClassName="max-h-[560px]">
               <TableHeader className="[&_tr]:border-b-2 [&_tr]:border-slate-300">
                 <TableRow className="hover:bg-transparent">
-                  <TableHead className="sticky left-0 top-0 z-30 min-w-40 bg-[#eef2f8] text-[12px] font-bold tracking-[0.02em] text-slate-600">
-                    <span className="text-[12.5px] text-slate-900">{multiDimensionLabels[0]}</span>
+                  <TableHead className="sticky left-0 top-0 z-30 min-w-40 bg-[#eef2f8] text-[14px] font-bold tracking-[0.02em] text-slate-600">
+                    <span className="text-[14px] text-slate-900">{multiDimensionLabels[0]}</span>
                     {multiTree.hasRows && (
                       <span className="ml-1 font-semibold text-slate-500">/ {multiDimensionLabels[1]}</span>
                     )}
                   </TableHead>
-                  <TableHead className="sticky top-0 z-20 bg-[#eef2f8] text-right text-[12px] font-bold tracking-[0.02em] text-slate-600">
+                  <TableHead className="sticky top-0 z-20 bg-[#eef2f8] text-right text-[14px] font-bold tracking-[0.02em] text-slate-600">
                     销售额{rate ? '（折合 CNY）' : '（CNY / USD）'}
                   </TableHead>
-                  <TableHead className="sticky top-0 z-20 bg-[#eef2f8] text-right text-[12px] font-bold tracking-[0.02em] text-slate-600">
+                  <TableHead className="sticky top-0 z-20 bg-[#eef2f8] text-right text-[14px] font-bold tracking-[0.02em] text-slate-600">
                     订单数
                   </TableHead>
-                  <TableHead className="sticky top-0 z-20 bg-[#eef2f8] text-right text-[12px] font-bold tracking-[0.02em] text-slate-600">
+                  <TableHead className="sticky top-0 z-20 bg-[#eef2f8] text-right text-[14px] font-bold tracking-[0.02em] text-slate-600">
                     销售数量
                   </TableHead>
                 </TableRow>
