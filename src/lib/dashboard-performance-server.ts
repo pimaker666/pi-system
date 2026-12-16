@@ -90,6 +90,44 @@ export async function fetchDashboardPerformanceSummary(
   }
 }
 
+export interface DashboardMonthlyReceivedAmounts {
+  receivedCny: number
+  receivedUsd: number
+}
+
+export const EMPTY_DASHBOARD_MONTHLY_RECEIVED: DashboardMonthlyReceivedAmounts = {
+  receivedCny: 0,
+  receivedUsd: 0,
+}
+
+/**
+ * 工作台「本月已收」：按实际到账日归集当前月收款（与业绩页收款日期口径一致）。
+ * 建单实收归属下单日，转账分摊归属到账日；含往期订单在本月到账。
+ */
+export async function fetchDashboardMonthlyReceivedAmounts(
+  supabase: SupabaseClient,
+  filters: {
+    dateFrom: string
+    dateTo: string
+    salespersonIds?: string[]
+  },
+): Promise<DashboardMonthlyReceivedAmounts> {
+  const { data, error } = await supabase.rpc('get_business_performance_summary', {
+    p_date_from: null,
+    p_date_to: null,
+    p_received_from: filters.dateFrom,
+    p_received_to: filters.dateTo,
+    p_salesperson_ids: filters.salespersonIds?.length ? filters.salespersonIds : null,
+  })
+  if (error) throw new Error(`本月已收读取失败：${error.message}`)
+  const row = firstRpcRow(data)
+  if (!row) return EMPTY_DASHBOARD_MONTHLY_RECEIVED
+  return {
+    receivedCny: toNumber(row.received_cny_native),
+    receivedUsd: toNumber(row.received_usd),
+  }
+}
+
 export interface DashboardShopGroupScope {
   id: string
   name: string

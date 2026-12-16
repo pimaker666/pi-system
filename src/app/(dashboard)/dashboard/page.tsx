@@ -33,8 +33,11 @@ import {
   EMPTY_DASHBOARD_SHIPMENT_STATS,
   fetchDashboardMonthlyShopGroupOverview,
   fetchDashboardMonthlyReceived,
+  fetchDashboardMonthlyReceivedAmounts,
   fetchDashboardPerformanceShopGroups,
   fetchDashboardPerformanceSummary,
+  EMPTY_DASHBOARD_MONTHLY_RECEIVED,
+  type DashboardMonthlyReceivedAmounts,
   fetchDashboardShipmentStats,
   fetchDashboardTargetSnapshot,
   fetchMyDashboardShopGroups,
@@ -596,6 +599,7 @@ function ManagerPerformanceCard({
   monthLabel,
   monthKey,
   summary,
+  monthlyReceivedSummary,
   monthProgress,
   quarterProgress,
   yearProgress,
@@ -610,6 +614,7 @@ function ManagerPerformanceCard({
   monthLabel: string
   monthKey: string
   summary: DashboardPerformanceSummary
+  monthlyReceivedSummary: DashboardMonthlyReceivedAmounts
   monthProgress: DashboardTargetProgress
   quarterProgress: DashboardTargetProgress
   yearProgress: DashboardTargetProgress
@@ -694,9 +699,9 @@ function ManagerPerformanceCard({
           />
           <DualPerfMetric
             label="本月已收"
-            cny={summary.receivedCny}
-            usd={summary.receivedUsd}
-            sub="本月订单累计已收"
+            cny={monthlyReceivedSummary.receivedCny}
+            usd={monthlyReceivedSummary.receivedUsd}
+            sub="本月实际到账 · 按到账日归集"
           />
           <DualPerfMetric
             label="本月未收"
@@ -763,6 +768,7 @@ function SalesPerformanceCard({
   isSupervisor,
   monthLabel,
   summary,
+  monthlyReceivedSummary,
   monthProgress,
   quarterProgress,
   yearProgress,
@@ -776,6 +782,7 @@ function SalesPerformanceCard({
   isSupervisor: boolean
   monthLabel: string
   summary: DashboardPerformanceSummary
+  monthlyReceivedSummary: DashboardMonthlyReceivedAmounts
   monthProgress: DashboardTargetProgress
   quarterProgress: DashboardTargetProgress
   yearProgress: DashboardTargetProgress
@@ -786,8 +793,6 @@ function SalesPerformanceCard({
   trend: TrendPoint[]
   currentMonthKey: string
 }) {
-  const receivedRatio =
-    summary.orderTotalCny > 0 ? (summary.receivedCny / summary.orderTotalCny) * 100 : null
   const maxTrend = trend.reduce((max, point) => Math.max(max, point.value), 0)
   const unsettledSub =
     monthUnsettledCount > 0 || summary.outstandingCny > 0
@@ -826,10 +831,10 @@ function SalesPerformanceCard({
             sub={`${summary.orderCount} 笔订单 · 当月${isSupervisor ? '团队' : '个人'}业绩`}
           />
           <DualPerfMetric
-            label="已收金额"
-            cny={summary.receivedCny}
-            usd={summary.receivedUsd}
-            sub={`本月订单回款进度 ${formatPercentValue(receivedRatio)}`}
+            label="本月已收"
+            cny={monthlyReceivedSummary.receivedCny}
+            usd={monthlyReceivedSummary.receivedUsd}
+            sub="本月实际到账 · 按到账日归集"
           />
           <DualPerfMetric
             label="未收金额"
@@ -1150,6 +1155,13 @@ export default async function DashboardPage() {
           salespersonIds: salespersonFilter,
         }).catch(() => null)
       : Promise.resolve<DashboardPerformanceSummary | null>(null),
+    isManager || isSalesView
+      ? fetchDashboardMonthlyReceivedAmounts(supabase, {
+          dateFrom: monthRange.dateFrom,
+          dateTo: monthRange.dateTo,
+          salespersonIds: salespersonFilter,
+        }).catch(() => null)
+      : Promise.resolve<DashboardMonthlyReceivedAmounts | null>(null),
     yearPerformancePromise,
     isManager || isSalesView
       ? fetchDashboardTargetSnapshot(supabase, 'month', monthKey)
@@ -1189,6 +1201,7 @@ export default async function DashboardPage() {
     monthOrders,
     extraCounts,
     summaryResult,
+    monthlyReceivedSummaryResult,
     yearPerformance,
     monthTargetSnap,
     quarterTargetSnap,
@@ -1200,6 +1213,8 @@ export default async function DashboardPage() {
 
   const shopGroupNames = myShopGroups.map((group) => group.name)
   const summary = summaryResult ?? EMPTY_DASHBOARD_PERFORMANCE_SUMMARY
+  const monthlyReceivedSummary =
+    monthlyReceivedSummaryResult ?? EMPTY_DASHBOARD_MONTHLY_RECEIVED
   const shipment = shipmentStats ?? EMPTY_DASHBOARD_SHIPMENT_STATS
   const monthProgress = summarizeDashboardTargetRows(monthTargetSnap.rows, targetScopeId)
   const quarterProgress = summarizeDashboardTargetRows(quarterTargetSnap.rows, targetScopeId)
@@ -1498,6 +1513,7 @@ export default async function DashboardPage() {
             isSupervisor={isSupervisor}
             monthLabel={monthLabel}
             summary={summary}
+            monthlyReceivedSummary={monthlyReceivedSummary}
             monthProgress={monthProgress}
             quarterProgress={quarterProgress}
             yearProgress={yearProgress}
@@ -1767,6 +1783,7 @@ export default async function DashboardPage() {
             monthLabel={monthLabel}
             monthKey={monthKey}
             summary={summary}
+            monthlyReceivedSummary={monthlyReceivedSummary}
             monthProgress={monthProgress}
             quarterProgress={quarterProgress}
             yearProgress={yearProgress}
