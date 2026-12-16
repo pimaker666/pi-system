@@ -2,6 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { aggregateBusinessTargetRows, calculateTargetCompletion, fetchBusinessPerformanceTargetRows } from '@/lib/business-performance-targets'
 import { classifyShipmentTrack, shipmentStaleDays } from '@/lib/logistics/status'
 import type {
+  BusinessPerformanceMonthlyOverviewRow,
+  BusinessPerformanceShopGroup,
   BusinessPerformanceTargetRow,
   BusinessTargetPeriodType,
   ShipmentTrack,
@@ -88,14 +90,6 @@ export async function fetchDashboardPerformanceSummary(
   }
 }
 
-export interface DashboardMonthlyCurrencyPerformance {
-  monthKey: string
-  cnyAmount: number
-  usdAmount: number
-  cnyOrderCount: number
-  usdOrderCount: number
-}
-
 export interface DashboardShopGroupScope {
   id: string
   name: string
@@ -116,11 +110,29 @@ export async function fetchMyDashboardShopGroups(
 }
 
 /**
- * 工作台「今年每月业绩」：按下单日期归属月份，按币种汇总订单总金额（原币）与订单数。
+ * 工作台年度每月业绩的店铺分组选项（含推断币种），口径与业务业绩页一致。
+ */
+export async function fetchDashboardPerformanceShopGroups(
+  supabase: SupabaseClient,
+): Promise<BusinessPerformanceShopGroup[]> {
+  const { data, error } = await supabase.rpc('get_business_performance_shop_groups')
+  if (error) throw new Error(`店铺分组读取失败：${error.message}`)
+  return ((data ?? []) as Array<Record<string, unknown>>)
+    .map((row) => ({
+      shop_group_id: String(row.shop_group_id ?? ''),
+      shop_group_name: String(row.shop_group_name ?? '').trim(),
+      currency: String(row.currency ?? 'CNY').toUpperCase(),
+    }))
+    .filter((row) => row.shop_group_id.length > 0 && row.shop_group_name.length > 0)
+}
+
+/**
+ * 工作台「今年每月业绩」：按店铺分组/月份/币种返回订单总金额（按下单日期归月）与
+ * 收款金额（按收款日期归月），口径与业务业绩页年度柱形图一致。
  * RPC 内按可见范围过滤作废订单，salespersonIds 仅业务员视角传入本人；
  * shopGroupIds 来自账号所属店铺分组，未设置时不限制分组。
  */
-export async function fetchDashboardMonthlyCurrencyPerformance(
+export async function fetchDashboardMonthlyShopGroupOverview(
   supabase: SupabaseClient,
   filters: {
     dateFrom: string
@@ -128,39 +140,25 @@ export async function fetchDashboardMonthlyCurrencyPerformance(
     salespersonIds?: string[]
     shopGroupIds?: string[]
   },
-): Promise<DashboardMonthlyCurrencyPerformance[]> {
-  const { data, error } = await supabase.rpc('get_business_performance_monthly_currency', {
+): Promise<BusinessPerformanceMonthlyOverviewRow[]> {
+  const { data, error } = await supabase.rpc('get_business_performance_monthly_overview', {
     p_date_from: filters.dateFrom,
     p_date_to: filters.dateTo,
     p_salesperson_ids: filters.salespersonIds?.length ? filters.salespersonIds : null,
     p_shop_group_ids: filters.shopGroupIds?.length ? filters.shopGroupIds : null,
   })
-  if (error) throw new Error(`月度业绩读取失败：${error.message}`)
-  const byMonth = new Map<string, DashboardMonthlyCurrencyPerformance>()
-  for (const row of (data ?? []) as Array<Record<string, unknown>>) {
-    const monthKey = String(row.month_key ?? '').slice(0, 7)
-    if (!/^\d{4}-\d{2}$/.test(monthKey)) continue
-    const currency = String(row.currency ?? '').toUpperCase()
-    if (currency !== 'CNY' && currency !== 'USD') continue
-    const current = byMonth.get(monthKey) ?? {
-      monthKey,
-      cnyAmount: 0,
-      usdAmount: 0,
-      cnyOrderCount: 0,
-      usdOrderCount: 0,
-    }
-    const amount = toNumber(row.total_amount)
-    const count = toNumber(row.order_count)
-    if (currency === 'CNY') {
-      current.cnyAmount += amount
-      current.cnyOrderCount += count
-    } else {
-      current.usdAmount += amount
-      current.usdOrderCount += count
-    }
-    byMonth.set(monthKey, current)
-  }
-  return Array.from(byMonth.values()).sort((left, right) => left.monthKey.localeCompare(right.monthKey))
+  if (error) throw new Error(`年度每月业绩读取失败：${error.message}`)
+  return ((data ?? []) as Array<Record<string, unknown>>)
+    .map((row) => ({
+      shop_group_id: row.shop_group_id ? String(row.shop_group_id) : null,
+      shop_group_name: String(row.shop_group_name ?? '').trim(),
+      month_key: String(row.month_key ?? '').slice(0, 7),
+      currency: String(row.currency ?? '').toUpperCase(),
+      order_count: toNumber(row.order_count),
+      order_total_amount: toNumber(row.order_total_amount),
+      received_amount: toNumber(row.received_amount),
+    }))
+    .filter((row) => /^\d{4}-\d{2}$/.test(row.month_key))
 }
 
 /** 近 6 个月已收：按收款日期归行的月度分组，一次 RPC 取回后映射为 月份 → 已收人民币。 */

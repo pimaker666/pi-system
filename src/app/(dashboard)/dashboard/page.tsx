@@ -31,14 +31,14 @@ import {
 import {
   EMPTY_DASHBOARD_PERFORMANCE_SUMMARY,
   EMPTY_DASHBOARD_SHIPMENT_STATS,
-  fetchDashboardMonthlyCurrencyPerformance,
+  fetchDashboardMonthlyShopGroupOverview,
   fetchDashboardMonthlyReceived,
+  fetchDashboardPerformanceShopGroups,
   fetchDashboardPerformanceSummary,
   fetchDashboardShipmentStats,
   fetchDashboardTargetSnapshot,
   fetchMyDashboardShopGroups,
   summarizeDashboardTargetRows,
-  type DashboardMonthlyCurrencyPerformance,
   type DashboardPerformanceSummary,
   type DashboardShopGroupScope,
   type DashboardTargetProgress,
@@ -67,9 +67,12 @@ import {
   type RecentOrderItem,
   type RecentPiItem,
 } from '@/components/dashboard/recent-activity'
+import { ShopGroupYearCharts } from '@/components/finance/performance-shop-group-year-charts'
 import styles from '@/components/dashboard/dashboard.module.css'
 import type {
   BusinessOrderStatus,
+  BusinessPerformanceMonthlyOverviewRow,
+  BusinessPerformanceShopGroup,
   BusinessPerformanceTargetRow,
   CustomerSnapshot,
   UserRole,
@@ -542,92 +545,18 @@ function RankBoard({
   )
 }
 
-function MonthlyCurrencyPanel({
-  tone,
-  title,
-  unitLabel,
-  rows,
-  currentMonthKey,
-}: {
-  tone: 'CNY' | 'USD'
-  title: string
-  unitLabel: string
-  rows: DashboardMonthlyCurrencyPerformance[]
-  currentMonthKey: string
-}) {
-  const isCny = tone === 'CNY'
-  const valueOf = (row: DashboardMonthlyCurrencyPerformance) => (isCny ? row.cnyAmount : row.usdAmount)
-  const countOf = (row: DashboardMonthlyCurrencyPerformance) => (isCny ? row.cnyOrderCount : row.usdOrderCount)
-  const maxValue = rows.reduce((max, row) => Math.max(max, valueOf(row)), 0)
-  const total = rows.reduce((sum, row) => sum + valueOf(row), 0)
-  const totalCount = rows.reduce((sum, row) => sum + countOf(row), 0)
-
-  return (
-    <div className={`${styles.yearPanel} ${isCny ? styles.yearPanelCny : styles.yearPanelUsd}`}>
-      <div className={styles.yearPanelHead}>
-        <div>
-          <span className={`${styles.yearDept} ${isCny ? styles.yearDeptCny : styles.yearDeptUsd}`}>
-            <i />
-            {title}
-          </span>
-          <div className={styles.yearDeptSub}>每月订单总金额</div>
-        </div>
-        <div className={styles.yearTotalWrap}>
-          <div className={styles.yearTotal}>
-            {isCny ? formatWholeCny(total) : formatCurrency(total, 'USD')}
-          </div>
-          <div className={styles.yearTotalMeta}>全年 {totalCount} 笔订单</div>
-        </div>
-      </div>
-      <div className={styles.yearUnitRow}>单位：{unitLabel}</div>
-      <div className={styles.yearChart}>
-        {rows.map((row) => {
-          const amount = valueOf(row)
-          const count = countOf(row)
-          const monthNumber = Number(row.monthKey.slice(5, 7))
-          const isCurrent = row.monthKey === currentMonthKey
-          const height = maxValue > 0 && amount > 0
-            ? Math.min(100, Math.max(2, (amount / maxValue) * 100))
-            : 0
-          const compact = amount <= 0
-            ? '—'
-            : isCny
-              ? (amount / 10000).toFixed(1)
-              : (amount / 10000).toFixed(2)
-          const titleText = `${monthNumber} 月 · ${title} ${formatCurrency(amount, tone)} · ${count} 笔`
-          return (
-            <div
-              key={row.monthKey}
-              className={`${styles.yearCol} ${isCurrent ? styles.yearColCurrent : ''}`}
-              title={titleText}
-            >
-              <span className={`${styles.yearVal} ${amount <= 0 ? styles.yearValZero : ''}`}>
-                {compact}
-              </span>
-              <div className={styles.yearBarArea}>
-                {height > 0 ? <span className={styles.yearBar} style={{ height: `${height}%` }} /> : null}
-              </div>
-              <span className={styles.yearMonth}>{monthNumber}月</span>
-            </div>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
 function MonthlyPerformanceCard({
   yearKey,
   rows,
-  currentMonthKey,
   role,
   shopGroupNames,
+  shopGroups,
 }: {
   yearKey: string
-  rows: DashboardMonthlyCurrencyPerformance[]
-  currentMonthKey: string
+  rows: BusinessPerformanceMonthlyOverviewRow[]
   role: UserRole
   shopGroupNames: string[]
+  shopGroups: BusinessPerformanceShopGroup[]
 }) {
   const isSales = role === 'sales'
   const isSupervisor = role === 'supervisor'
@@ -638,46 +567,28 @@ function MonthlyPerformanceCard({
     ? `店铺分组：${shopGroupNames.join('、')}`
     : '全部部门'
   const scopeDescription = hasShopGroupScope
-    ? `仅统计账号所属店铺分组「${shopGroupNames.join('、')}」的订单`
-    : '账号未设置店铺分组，统计全部部门订单'
+    ? `仅统计账号所属店铺分组「${shopGroupNames.join('、')}」的业绩`
+    : '账号未设置店铺分组，统计全部部门业绩'
+  const groupNames = shopGroups.map((group) => group.shop_group_name).join(' 与 ')
+  const description = `${groupNames || '各店铺分组'}各展示两张柱形图：每月订单总金额（按下单日期归月）与每月收款金额（按收款日期归月）；作废订单不计入，人民币与美元分开展示、各自独立刻度；${scopeDescription}`
+  const footerNote = `统计口径：订单总金额按下单日期归属月份、收款金额按收款日期归属月份；作废订单不计入；各部门币种独立刻度，每个面板按自身全年最大月缩放。当前范围：${scopeLabel} · ${groupLabel}。`
+
   return (
-    <section className={`${styles.card} ${styles.yearCard}`} aria-label={title}>
-      <div className={styles.recentHead}>
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className={styles.cardTitle}>{title}</h2>
-            <span className={styles.tag}>{yearKey} 年</span>
-            <span className={`${styles.tag} ${styles.tagSky}`}>{scopeLabel}</span>
-          </div>
-          <p className={styles.cardDesc}>
-            按下单日期归属月份 · 按订单总金额统计（作废订单不计入）；{scopeDescription}；人民币与美元分开展示、各自独立刻度
-          </p>
-        </div>
+    <ShopGroupYearCharts
+      title={title}
+      scopeLabel={scopeLabel}
+      description={description}
+      footerNote={footerNote}
+      shopGroups={shopGroups}
+      rows={rows}
+      yearKey={yearKey}
+      action={
         <Link href="/finance/performance" className={styles.kpiLink}>
           查看业务业绩
           <ChevronRight size={13} />
         </Link>
-      </div>
-      <div className={styles.yearPerfBody}>
-        <MonthlyCurrencyPanel
-          tone="CNY"
-          title="1688 部 · 人民币"
-          unitLabel="万元"
-          rows={rows}
-          currentMonthKey={currentMonthKey}
-        />
-        <MonthlyCurrencyPanel
-          tone="USD"
-          title="外贸部 · 美元"
-          unitLabel="万美元"
-          rows={rows}
-          currentMonthKey={currentMonthKey}
-        />
-      </div>
-      <div className={styles.yearFoot}>
-        统计口径：订单总金额（人民币取原币合计、美元取原币合计），按下单日期归属月份，作废订单不计入；左右两图分别按各自币种最大值缩放，悬浮月份可查看精确金额与订单数。当前范围：{scopeLabel} · {groupLabel}。
-      </div>
-    </section>
+      }
+    />
   )
 }
 
@@ -1134,15 +1045,37 @@ export default async function DashboardPage() {
   const yearKey = getBusinessTargetPeriodKey('year', now)
   const yearFrom = `${yearKey}-01-01`
   const yearTo = `${yearKey}-12-31`
-  const yearMonthKeys = Array.from({ length: 12 }, (_, index) =>
-    `${yearKey}-${String(index + 1).padStart(2, '0')}`,
-  )
   const salespersonFilter = isSales ? [profile.id] : undefined
   // 店铺分组只影响年每月业绩的筛选，并入主批次并行取回，不再阻塞其他查询发起。
   const myShopGroupsPromise: Promise<DashboardShopGroupScope[]> =
     isManager || isSalesView
       ? fetchMyDashboardShopGroups(supabase)
       : Promise.resolve<DashboardShopGroupScope[]>([])
+  // 工作台年度每月业绩：按店铺分组展示订单总金额与收款金额，口径与业务业绩页一致。
+  const yearPerformancePromise: Promise<{
+    shopGroups: BusinessPerformanceShopGroup[]
+    rows: BusinessPerformanceMonthlyOverviewRow[]
+  }> =
+    isManager || isSalesView
+      ? Promise.all([
+          fetchDashboardPerformanceShopGroups(supabase).catch(
+            () => [] as BusinessPerformanceShopGroup[],
+          ),
+          myShopGroupsPromise
+            .then((groups) =>
+              fetchDashboardMonthlyShopGroupOverview(supabase, {
+                dateFrom: yearFrom,
+                dateTo: yearTo,
+                salespersonIds: salespersonFilter,
+                shopGroupIds: groups.length > 0 ? groups.map((group) => group.id) : undefined,
+              }),
+            )
+            .catch(() => [] as BusinessPerformanceMonthlyOverviewRow[]),
+        ]).then(([shopGroups, rows]) => ({ shopGroups, rows }))
+      : Promise.resolve({
+          shopGroups: [] as BusinessPerformanceShopGroup[],
+          rows: [] as BusinessPerformanceMonthlyOverviewRow[],
+        })
   const monthLabel = `${monthRange.dateFrom.slice(0, 4)} 年 ${Number(
     monthRange.dateFrom.slice(5, 7),
   )} 月`
@@ -1217,18 +1150,7 @@ export default async function DashboardPage() {
           salespersonIds: salespersonFilter,
         }).catch(() => null)
       : Promise.resolve<DashboardPerformanceSummary | null>(null),
-    isManager || isSalesView
-      ? myShopGroupsPromise
-          .then((groups) =>
-            fetchDashboardMonthlyCurrencyPerformance(supabase, {
-              dateFrom: yearFrom,
-              dateTo: yearTo,
-              salespersonIds: salespersonFilter,
-              shopGroupIds: groups.length > 0 ? groups.map((group) => group.id) : undefined,
-            }),
-          )
-          .catch(() => [] as DashboardMonthlyCurrencyPerformance[])
-      : Promise.resolve<DashboardMonthlyCurrencyPerformance[]>([]),
+    yearPerformancePromise,
     isManager || isSalesView
       ? fetchDashboardTargetSnapshot(supabase, 'month', monthKey)
       : Promise.resolve(EMPTY_TARGET_SNAPSHOT),
@@ -1267,7 +1189,7 @@ export default async function DashboardPage() {
     monthOrders,
     extraCounts,
     summaryResult,
-    monthlyCurrencyRaw,
+    yearPerformance,
     monthTargetSnap,
     quarterTargetSnap,
     yearTargetSnap,
@@ -1286,17 +1208,23 @@ export default async function DashboardPage() {
     monthKey: key,
     value: Number(monthlyReceivedRaw[key] ?? 0),
   }))
-  const monthlyCurrencyMap = new Map(monthlyCurrencyRaw.map((row) => [row.monthKey, row]))
-  const yearMonthlyPerformance: DashboardMonthlyCurrencyPerformance[] = yearMonthKeys.map(
-    (monthKey) =>
-      monthlyCurrencyMap.get(monthKey) ?? {
-        monthKey,
-        cnyAmount: 0,
-        usdAmount: 0,
-        cnyOrderCount: 0,
-        usdOrderCount: 0,
-      },
-  )
+  const yearShopGroups: BusinessPerformanceShopGroup[] =
+    myShopGroups.length > 0
+      ? myShopGroups.map((group) => {
+          const matched = yearPerformance.shopGroups.find(
+            (item) => item.shop_group_id === group.id,
+          )
+          if (matched) return matched
+          const fallbackCurrency = yearPerformance.rows.find(
+            (row) => row.shop_group_id === group.id,
+          )?.currency
+          return {
+            shop_group_id: group.id,
+            shop_group_name: group.name,
+            currency: fallbackCurrency?.toUpperCase() === 'USD' ? 'USD' : 'CNY',
+          }
+        })
+      : yearPerformance.shopGroups
 
   const recentPis: RecentPiItem[] = (
     (pisResult.data ?? []) as unknown as RawPi[]
@@ -1583,10 +1511,10 @@ export default async function DashboardPage() {
 
           <MonthlyPerformanceCard
             yearKey={yearKey}
-            rows={yearMonthlyPerformance}
-            currentMonthKey={monthKey}
+            rows={yearPerformance.rows}
             role={role}
             shopGroupNames={shopGroupNames}
+            shopGroups={yearShopGroups}
           />
 
           <div className={styles.main}>
@@ -1853,10 +1781,10 @@ export default async function DashboardPage() {
 
           <MonthlyPerformanceCard
             yearKey={yearKey}
-            rows={yearMonthlyPerformance}
-            currentMonthKey={monthKey}
+            rows={yearPerformance.rows}
             role={role}
             shopGroupNames={shopGroupNames}
+            shopGroups={yearShopGroups}
           />
 
           <div className={styles.main}>

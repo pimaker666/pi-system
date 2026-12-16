@@ -1,5 +1,6 @@
 'use client'
 
+import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import type {
   BusinessPerformanceMonthlyOverviewRow,
@@ -285,11 +286,21 @@ export function ShopGroupYearCharts({
   selectedShopGroupId,
   rows,
   yearKey,
+  title = '今年每月业绩',
+  scopeLabel: scopeLabelOverride,
+  description: descriptionOverride,
+  footerNote: footerNoteOverride,
+  action,
 }: {
   shopGroups: BusinessPerformanceShopGroup[]
   selectedShopGroupId?: string
   rows: BusinessPerformanceMonthlyOverviewRow[]
   yearKey: string
+  title?: string
+  scopeLabel?: string
+  description?: string
+  footerNote?: string
+  action?: ReactNode
 }) {
   const groups = buildGroupSeries(shopGroups, selectedShopGroupId, rows)
   const isSingle = Boolean(selectedShopGroupId)
@@ -298,22 +309,30 @@ export function ShopGroupYearCharts({
     : null
   const currentMonthKey = currentShanghaiMonthKey()
   const groupNames = shopGroups.map((group) => group.shop_group_name).join(' 与 ')
-  const scopeLabel = selectedGroup
+  const computedScopeLabel = selectedGroup
     ? `${selectedGroup.name} · ${currencyLabel(selectedGroup.currency)}`
     : '全部部门'
-  const description = isSingle
-    ? `已按店铺分组过滤，展示${scopeLabel}两张柱形图：每月订单总金额（按下单日期归月）与每月收款金额（按收款日期归月）；作废订单不计入`
-    : `${groupNames || '各店铺分组'}各展示两张柱形图：每月订单总金额（按下单日期归月）与每月收款金额（按收款日期归月）；作废订单不计入，人民币与美元分开展示、各自独立刻度`
-  const footerNote = isSingle
-    ? '统计口径：订单总金额按下单日期归属月份、收款金额按收款日期归属月份，作废订单不计入；已按店铺分组过滤，仅展示本部门两张柱形图。'
-    : '统计口径：订单总金额按下单日期归属月份、收款金额按收款日期归属月份；作废订单不计入；各部门币种独立刻度，每个面板按自身全年最大月缩放。'
+  const scopeLabel = scopeLabelOverride ?? computedScopeLabel
+  const description = descriptionOverride ?? (
+    isSingle
+      ? `已按店铺分组过滤，展示${scopeLabel}两张柱形图：每月订单总金额（按下单日期归月）与每月收款金额（按收款日期归月）；作废订单不计入`
+      : `${groupNames || '各店铺分组'}各展示两张柱形图：每月订单总金额（按下单日期归月）与每月收款金额（按收款日期归月）；作废订单不计入，人民币与美元分开展示、各自独立刻度`
+  )
+  const footerNote = footerNoteOverride ?? (
+    isSingle
+      ? '统计口径：订单总金额按下单日期归属月份、收款金额按收款日期归属月份，作废订单不计入；已按店铺分组过滤，仅展示本部门两张柱形图。'
+      : '统计口径：订单总金额按下单日期归属月份、收款金额按收款日期归属月份；作废订单不计入；各部门币种独立刻度，每个面板按自身全年最大月缩放。'
+  )
 
   return (
-    <section className="rounded-xl border bg-card p-4 shadow-[0_2px_8px_rgb(15_23_42/0.04)] sm:px-[18px] sm:pt-4">
+    <section
+      className="rounded-xl border bg-card p-4 shadow-[0_2px_8px_rgb(15_23_42/0.04)] sm:px-[18px] sm:pt-4"
+      aria-label={title}
+    >
       <div className="mb-3 flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-sm font-semibold">今年每月业绩</h2>
+            <h2 className="text-sm font-semibold">{title}</h2>
             <span className="inline-flex h-[21px] items-center rounded-full bg-slate-100 px-2 text-[10.5px] font-semibold text-muted-foreground">
               {yearKey} 年
             </span>
@@ -327,11 +346,12 @@ export function ShopGroupYearCharts({
                   : 'bg-blue-50 text-blue-700',
               )}
             >
-              {selectedGroup ? scopeLabel : '全部部门'}
+              {scopeLabel}
             </span>
           </div>
           <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{description}</p>
         </div>
+        {action ? <div className="shrink-0">{action}</div> : null}
       </div>
       <div className="flex flex-col gap-4">
         {groups.map((group) => {
