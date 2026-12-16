@@ -310,19 +310,24 @@ function MultiMetricValue({
   if (cell.cny <= 0 && cell.usd <= 0) {
     return <span className={emptyClass}>—</span>
   }
+  // 只有一种币种时直接按当前单元格字号展示，避免单币种金额被当成次要小字。
+  if (cell.cny <= 0) {
+    return <span className="tabular-nums">{formatUsdWhole(cell.usd)}</span>
+  }
+  if (cell.usd <= 0) {
+    return <span className="tabular-nums">{formatCnyWhole(cell.cny)}</span>
+  }
   return (
     <span className="flex flex-col items-end leading-5">
-      {cell.cny > 0 && <span className="tabular-nums">{formatCnyWhole(cell.cny)}</span>}
-      {cell.usd > 0 && (
-        <span
-          className={cn(
-            'text-xs font-normal tabular-nums',
-            inverted ? 'text-[#cbd8ea]' : 'text-muted-foreground',
-          )}
-        >
-          {formatUsdWhole(cell.usd)}
-        </span>
-      )}
+      <span className="tabular-nums">{formatCnyWhole(cell.cny)}</span>
+      <span
+        className={cn(
+          'text-[13px] font-normal tabular-nums',
+          inverted ? 'text-[#cbd8ea]' : 'text-muted-foreground',
+        )}
+      >
+        {formatUsdWhole(cell.usd)}
+      </span>
     </span>
   )
 }
