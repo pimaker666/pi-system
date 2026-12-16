@@ -158,39 +158,35 @@ function NewCustomerFirstYearBlock({
   const displayRows = rows
     .slice()
     .sort((a, b) => b.period_key.localeCompare(a.period_key))
-  const yearTotals = new Map<
-    string,
-    { customers: number; orders: number; amount: number; months: number }
-  >()
+  const yearTotals = new Map<string, { customers: number; orders: number; amount: number }>()
   for (const row of rows) {
     const year = row.period_key.slice(0, 4)
-    const acc = yearTotals.get(year) ?? { customers: 0, orders: 0, amount: 0, months: 0 }
+    const acc = yearTotals.get(year) ?? { customers: 0, orders: 0, amount: 0 }
     acc.customers += row.customer_count
     acc.orders += row.first_year_order_count
     acc.amount += totalAmount(row)
-    acc.months += 1
     yearTotals.set(year, acc)
   }
+  const yearEntries = [...yearTotals.entries()].sort((a, b) => b[0].localeCompare(a[0]))
+
+  const windowBadge = (
+    <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10.5px] text-slate-600">
+      首单区间 <b>{from} ~ {to}</b>
+      {explicit ? '（按所选下单日期）' : '（默认今年年初至今）'}
+    </span>
+  )
 
   if (rows.length === 0) {
     return (
       <section className="rounded-xl border bg-card p-4 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
         <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
           <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-semibold">选定区间新客户 · 首年成交</h3>
-              <span className={cn('inline-flex h-[21px] items-center rounded-full border px-2 text-[10.5px] font-semibold', meta.chip)}>
-                {meta.label} · {meta.currencyName}
-              </span>
-            </div>
+            <h3 className="text-sm font-semibold">首单在区间内的新客 · 首年起 12 个月</h3>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              仅统计 {meta.label} 业务线（{meta.currencyName} {meta.code}）订单；首单日期落在区间内即算新客，首单起 12 个月内全部订单计入首年成交。
+              首单日期落在区间内即算新客；每位客户从自己首单日起 12 个月内全部订单计入，表格按首单月份归行。
             </p>
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10.5px] text-slate-600">
-            首单区间 <b>{from} ~ {to}</b>
-            {explicit ? '（按所选下单日期）' : '（未选下单日期，默认今年年初至今）'}
-          </span>
+          {windowBadge}
         </div>
         <div className="rounded-lg border border-dashed py-8 text-center text-xs text-muted-foreground">
           当前业务线在选定区间内暂无新客户首单
@@ -203,27 +199,19 @@ function NewCustomerFirstYearBlock({
     <section className="rounded-xl border bg-card p-4 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-sm font-semibold">选定区间新客户 · 首年成交</h3>
-            <span className={cn('inline-flex h-[21px] items-center rounded-full border px-2 text-[10.5px] font-semibold', meta.chip)}>
-              {meta.label} · {meta.currencyName}
-            </span>
-          </div>
+          <h3 className="text-sm font-semibold">首单在区间内的新客 · 首年起 12 个月</h3>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            仅统计 {meta.label} 业务线（{meta.currencyName} {meta.code}）订单；首单日期落在区间内即算新客，首单起 12 个月内全部订单计入首年成交。
+            首单日期落在区间内即算新客；每位客户从自己首单日起 12 个月内全部订单计入，表格按首单月份归行。
           </p>
         </div>
-        <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10.5px] text-slate-600">
-          首单区间 <b>{from} ~ {to}</b>
-          {explicit ? '（按所选下单日期）' : '（未选下单日期，默认今年年初至今）'}
-        </span>
+        {windowBadge}
       </div>
 
       <div className="mb-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         <div className="flex min-w-0 flex-col gap-1 rounded-xl border bg-slate-50/70 px-3 py-2.5">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
             <i className={cn('h-1.5 w-1.5 rounded-full', meta.dotOld)} />
-            新客户数（首单在区间内）
+            新客数（首单在区间内）
           </div>
           <div className="flex flex-wrap items-baseline gap-1 text-[19px] font-bold leading-tight tracking-tight tabular-nums">
             {totals.customers} 家
@@ -231,40 +219,40 @@ function NewCustomerFirstYearBlock({
               首单 {totals.firstOrders} 单
             </span>
           </div>
-          <div className="text-[10px] text-muted-foreground">
-            区间内首单新客 · {meta.label}
-          </div>
+          <div className="text-[10px] text-muted-foreground">区间内首单新客</div>
         </div>
 
         <div className="flex min-w-0 flex-col gap-1 rounded-xl border bg-slate-50/70 px-3 py-2.5">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
             <i className={cn('h-1.5 w-1.5 rounded-full', meta.dotOld)} />
-            首单成交额
+            首单日成交额
           </div>
           <div className={cn('whitespace-nowrap text-[19px] font-bold leading-tight tracking-tight tabular-nums', meta.accentText)}>
             {formatMoney(totals.firstAmount, currency)}
           </div>
           <div className="text-[10px] text-muted-foreground">
-            占首年成交 {formatPercent(firstShare)}
+            占首年成交 {formatPercent(firstShare)} · 含首单当天全部订单
           </div>
         </div>
 
         <div className="flex min-w-0 flex-col gap-1 rounded-xl border bg-slate-50/70 px-3 py-2.5">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
             <i className={cn('h-1.5 w-1.5 rounded-full', meta.dotOld)} />
-            一年内追加
+            首单后 12 个月追加
             <span className="font-normal text-slate-400">（{totals.followOrders} 单）</span>
           </div>
           <div className={cn('whitespace-nowrap text-[19px] font-bold leading-tight tracking-tight tabular-nums', meta.accentText)}>
             {formatMoney(totals.followAmount, currency)}
           </div>
-          <div className="text-[10px] text-muted-foreground">首单后 12 个月内追加</div>
+          <div className="text-[10px] text-muted-foreground">
+            追加金额占比 {formatPercent(followShare)}
+          </div>
         </div>
 
         <div className={cn('flex min-w-0 flex-col gap-1 rounded-xl border px-3 py-2.5', meta.kpiAccent)}>
           <div className={cn('flex items-center gap-1.5 text-[11px] font-semibold', meta.accentText)}>
             <i className={cn('h-1.5 w-1.5 rounded-full', meta.scopeDot)} />
-            首年成交合计
+            首单起 12 个月成交合计
             <span className="font-normal text-slate-400">（{totals.totalOrders} 单）</span>
           </div>
           <div className={cn('whitespace-nowrap text-[19px] font-bold leading-tight tracking-tight tabular-nums', meta.accentText)}>
@@ -277,56 +265,68 @@ function NewCustomerFirstYearBlock({
             />
           </div>
           <div className="flex justify-between text-[9.5px] text-muted-foreground">
-            <span>追加贡献</span>
-            <span>{formatPercent(followShare)}</span>
+            <span>首单 {formatPercent(firstShare)}</span>
+            <span>追加 {formatPercent(followShare)}</span>
           </div>
         </div>
       </div>
 
       <div className="overflow-x-auto rounded-lg border">
-        <Table className="min-w-[980px]">
+        <Table className="min-w-[860px]">
           <TableHeader>
             <TableRow>
               <TableHead>首单月份</TableHead>
-              <TableHead className="text-right">新客数</TableHead>
-              <TableHead className="text-right">首年订单</TableHead>
-              <TableHead className="text-right">首单成交额</TableHead>
-              <TableHead className="text-right">一年内追加</TableHead>
-              <TableHead className="text-right">追加占比</TableHead>
+              <TableHead className="text-right">新客（家 / 首单）</TableHead>
               <TableHead
                 className="text-right"
-                title="按首单月份逐行统计：每个客户从自己首单日期起 12 个月内的全部订单（含首单）"
+                title="首单日期的全部订单金额（含首单当天多笔订单）"
               >
-                首年合计
+                首单日成交额
+              </TableHead>
+              <TableHead className="text-right">首单后 12 个月追加</TableHead>
+              <TableHead
+                className="text-right"
+                title="每位客户从自己首单日期起 12 个月内的全部订单（含首单）"
+              >
+                首单起 12 个月合计
               </TableHead>
               <TableHead
                 className="text-right"
-                title="该自然年首单的全部新客，其首年 12 个月内订单按年合并（含跨入下一自然年的部分）"
+                title="追加金额占首年合计金额的比例"
               >
-                自然年合计
+                追加金额占比
               </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {displayRows.map((row, index) => {
-              const year = row.period_key.slice(0, 4)
-              const yearTotal = yearTotals.get(year)
-              const isFirstOfYear =
-                index === 0 || displayRows[index - 1].period_key.slice(0, 4) !== year
+            {displayRows.map((row) => {
               const rowTotal = totalAmount(row)
               const rowShare = share(followAmount(row), rowTotal)
               return (
                 <TableRow key={row.period_key}>
                   <TableCell className="font-medium">{row.period_key}</TableCell>
-                  <TableCell className="text-right tabular-nums">{row.customer_count} 家</TableCell>
-                  <TableCell className="text-right tabular-nums">{row.first_year_order_count} 单</TableCell>
                   <TableCell className="text-right">
+                    <div className="tabular-nums">{row.customer_count} 家</div>
+                    <div className="text-[10px] tabular-nums text-muted-foreground">
+                      首单 {row.first_order_count} 单
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-right align-middle">
                     {amountCell(firstAmount(row), currency)}
                   </TableCell>
-                  <TableCell className="text-right">
-                    {amountCell(followAmount(row), currency)}
+                  <TableCell className="text-right align-middle">
+                    <div>{amountCell(followAmount(row), currency)}</div>
+                    <div className="text-[10px] tabular-nums text-muted-foreground">
+                      {row.follow_up_order_count} 单
+                    </div>
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="text-right align-middle">
+                    <div>{amountCell(rowTotal, currency, 'font-semibold')}</div>
+                    <div className="text-[10px] tabular-nums text-muted-foreground">
+                      共 {row.first_year_order_count} 单
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-right align-middle">
                     <span className="inline-flex min-w-[68px] items-center justify-end gap-1.5">
                       <span className={cn('inline-block h-1 w-[30px] overflow-hidden rounded-full', meta.miniTrack)}>
                         <i
@@ -337,23 +337,6 @@ function NewCustomerFirstYearBlock({
                       <span className="tabular-nums">{formatPercent(rowShare)}</span>
                     </span>
                   </TableCell>
-                  <TableCell className="text-right">
-                    {amountCell(rowTotal, currency, 'font-semibold')}
-                  </TableCell>
-                  {isFirstOfYear && yearTotal && (
-                    <TableCell
-                      rowSpan={yearTotal.months}
-                      className={cn('align-middle', meta.yearTotalCell)}
-                      title={`${year} 年新客 ${yearTotal.customers} 家 / 首年共 ${yearTotal.orders} 单`}
-                    >
-                      <div className="whitespace-nowrap text-[10px] text-muted-foreground">
-                        {year} 年 · {yearTotal.customers} 家 / {yearTotal.orders} 单
-                      </div>
-                      <div className={cn('whitespace-nowrap text-sm font-bold tabular-nums', meta.accentStrong)}>
-                        {formatMoney(yearTotal.amount, currency)}
-                      </div>
-                    </TableCell>
-                  )}
                 </TableRow>
               )
             })}
@@ -361,22 +344,24 @@ function NewCustomerFirstYearBlock({
         </Table>
       </div>
 
-      <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-[10.5px] leading-relaxed text-muted-foreground">
-        <span>
-          首年成交中{' '}
-          <b className={meta.accentStrong}>{formatPercent(followShare)}</b>{' '}
-          来自首单后的追加复购
-        </span>
-        <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700">
-          首年客户贡献 {formatMoney(totals.totalAmount, currency)}
-        </span>
-        <span className="text-slate-400">
-          仅统计 {meta.label} · {meta.currencyName}（{meta.code}）订单，不折算合并
-        </span>
-      </div>
+      {yearEntries.length > 1 && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+          <span>按首单年份汇总：</span>
+          {yearEntries.map(([year, total]) => (
+            <span
+              key={year}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1"
+            >
+              <b className="text-slate-700">{year} 年</b>
+              {total.customers} 家 / {total.orders} 单
+              <b className={meta.accentStrong}>{formatMoney(total.amount, currency)}</b>
+            </span>
+          ))}
+        </div>
+      )}
+
       <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
-        口径：客户首单日期落在区间内即算新客；首单取该业务线币种内全部未作废、当前账号可见订单中的最早下单日期；
-        首年成交按「首单起 12 个月」窗口取数，不受上方日期筛选影响，作废订单不计；首单成交额含首单当天全部订单。
+        口径：首单日期落在区间内即算新客；成交按每位客户「首单日起 12 个月」统计，表格按首单月份归行；首单日成交额含首单当天全部订单；首年窗口不受上方日期筛选影响，仍遵循业务员/店铺/店铺分组/产品分组/发货分类筛选与订单可见权限，作废订单不计。
       </p>
     </section>
   )
@@ -574,100 +559,45 @@ export function CustomerCohortDashboard({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-[17px] font-bold tracking-tight">新客户成交</h2>
-            <span className="inline-flex h-[21px] items-center rounded-full bg-blue-50 px-2 text-[10.5px] font-semibold text-blue-700">
-              {yearPill}
-            </span>
-            <span className="inline-flex h-[21px] items-center rounded-full bg-slate-100 px-2 text-[10.5px] font-semibold text-slate-600">
-              当前筛选
-            </span>
-            <span className={cn('inline-flex h-[21px] items-center rounded-full border px-2 text-[10.5px] font-semibold', meta.chip)}>
-              {meta.label} · {meta.currencyName}
-            </span>
           </div>
           <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-            按客户首单日期区分新客 / 老客，成交额取订单总额原币；
-            <b className="font-semibold text-foreground">1688 与外贸分开统计展示</b>，互不混排。
+            按客户首单日期区分新客 / 老客；成交额取订单总额原币，1688（人民币 CNY）与外贸（美元 USD）分开统计、互不混排。
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1" role="tablist" aria-label="业务线">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={line === 'CNY'}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11.5px] font-bold transition-colors',
-                line === 'CNY'
-                  ? LINE_META.CNY.lineBtnActive
-                  : 'border-transparent text-slate-600 hover:bg-white/70',
-              )}
-              onClick={() => setLine('CNY')}
-            >
-              <span className="h-2 w-2 rounded-full bg-orange-500" />
-              1688
-              <span className="text-[10px] font-medium opacity-75">人民币 CNY</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={line === 'USD'}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11.5px] font-bold transition-colors',
-                line === 'USD'
-                  ? LINE_META.USD.lineBtnActive
-                  : 'border-transparent text-slate-600 hover:bg-white/70',
-              )}
-              onClick={() => setLine('USD')}
-            >
-              <span className="h-2 w-2 rounded-full bg-blue-500" />
-              外贸
-              <span className="text-[10px] font-medium opacity-75">美元 USD</span>
-            </button>
-          </div>
-          <div className="inline-flex gap-0.5 rounded-lg border border-slate-200 bg-slate-100 p-0.5" role="tablist" aria-label="统计口径">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'calendar'}
-              className={cn(
-                'rounded-md px-2.5 py-1.5 text-[11.5px] font-semibold transition-colors',
-                mode === 'calendar'
-                  ? 'bg-white text-foreground shadow-sm'
-                  : 'text-slate-600 hover:text-foreground',
-              )}
-              onClick={() => setMode('calendar')}
-            >
-              自然年
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'rolling'}
-              className={cn(
-                'rounded-md px-2.5 py-1.5 text-[11.5px] font-semibold transition-colors',
-                mode === 'rolling'
-                  ? 'bg-white text-foreground shadow-sm'
-                  : 'text-slate-600 hover:text-foreground',
-              )}
-              onClick={() => setMode('rolling')}
-            >
-              滚动 12 个月
-            </button>
-          </div>
+        <div className="inline-flex gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1" role="tablist" aria-label="业务线">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={line === 'CNY'}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11.5px] font-bold transition-colors',
+              line === 'CNY'
+                ? LINE_META.CNY.lineBtnActive
+                : 'border-transparent text-slate-600 hover:bg-white/70',
+            )}
+            onClick={() => setLine('CNY')}
+          >
+            <span className="h-2 w-2 rounded-full bg-orange-500" />
+            1688
+            <span className="text-[10px] font-medium opacity-75">人民币 CNY</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={line === 'USD'}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11.5px] font-bold transition-colors',
+              line === 'USD'
+                ? LINE_META.USD.lineBtnActive
+                : 'border-transparent text-slate-600 hover:bg-white/70',
+            )}
+            onClick={() => setLine('USD')}
+          >
+            <span className="h-2 w-2 rounded-full bg-blue-500" />
+            外贸
+            <span className="text-[10px] font-medium opacity-75">美元 USD</span>
+          </button>
         </div>
-      </div>
-
-      <div className={cn('flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-xs', meta.scopeBar)}>
-        <span className={cn('inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-bold', meta.scopeTag)}>
-          <i className={cn('h-1.5 w-1.5 rounded-full', meta.scopeDot)} />
-          {meta.label} · {meta.currencyName}
-        </span>
-        <span className="font-medium text-slate-800">
-          当前只显示 {meta.label} 业务线（{meta.currencyName} {meta.code}）数据，金额只显示 {line === 'USD' ? '$' : '¥'}
-        </span>
-        <span className="ml-auto text-[10.5px] text-slate-500">
-          新客数 / 订单数 / 金额均按业务线独立统计，沿用上方筛选条件
-        </span>
       </div>
 
       <NewCustomerFirstYearBlock
@@ -685,27 +615,59 @@ export function CustomerCohortDashboard({
               <span className="inline-flex h-[21px] items-center rounded-full bg-slate-100 px-2 text-[10.5px] font-semibold text-muted-foreground">
                 {latest?.period_label ?? yearPill}
               </span>
-              <span className={cn('inline-flex h-[21px] items-center rounded-full border px-2 text-[10.5px] font-semibold', meta.chip)}>
-                {meta.label} · {meta.currencyName}
-              </span>
             </div>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              仅统计 {meta.label} 业务线（{meta.currencyName} {meta.code}）订单；最新期间新客与老客成交对比，点击下方柱子可查看该月新老客构成。
+              最新期间新客与老客成交对比，点击下方柱子可查看该月新老客构成；上方「统计口径」切换仅作用于本卡片。
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-3 text-[10px] text-muted-foreground">
-            <span className="flex items-center gap-1">
-              <i className={cn('inline-block h-2 w-2 rounded-sm', meta.dotNew)} />
-              新客
-            </span>
-            <span className="flex items-center gap-1">
-              <i className={cn('inline-block h-2 w-2 rounded-sm', meta.dotOld)} />
-              老客
-            </span>
-            <span className="flex items-center gap-1">
-              <i className={cn('inline-block h-2 w-2 rounded-sm', meta.dotUnbound)} />
-              未绑定客户
-            </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="inline-flex items-center gap-2">
+              <span className="text-[10.5px] text-muted-foreground">统计口径</span>
+              <div className="inline-flex gap-0.5 rounded-lg border border-slate-200 bg-slate-100 p-0.5" role="tablist" aria-label="统计口径">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'calendar'}
+                  className={cn(
+                    'rounded-md px-2.5 py-1.5 text-[11.5px] font-semibold transition-colors',
+                    mode === 'calendar'
+                      ? 'bg-white text-foreground shadow-sm'
+                      : 'text-slate-600 hover:text-foreground',
+                  )}
+                  onClick={() => setMode('calendar')}
+                >
+                  自然年
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'rolling'}
+                  className={cn(
+                    'rounded-md px-2.5 py-1.5 text-[11.5px] font-semibold transition-colors',
+                    mode === 'rolling'
+                      ? 'bg-white text-foreground shadow-sm'
+                      : 'text-slate-600 hover:text-foreground',
+                  )}
+                  onClick={() => setMode('rolling')}
+                >
+                  滚动 12 个月
+                </button>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-[10px] text-muted-foreground">
+              <span className="flex items-center gap-1">
+                <i className={cn('inline-block h-2 w-2 rounded-sm', meta.dotNew)} />
+                新客
+              </span>
+              <span className="flex items-center gap-1">
+                <i className={cn('inline-block h-2 w-2 rounded-sm', meta.dotOld)} />
+                老客
+              </span>
+              <span className="flex items-center gap-1">
+                <i className={cn('inline-block h-2 w-2 rounded-sm', meta.dotUnbound)} />
+                未绑定客户
+              </span>
+            </div>
           </div>
         </div>
 
@@ -1105,12 +1067,12 @@ export function CustomerCohortDashboard({
             客户首单日期落在区间内即算新客；首单取该业务线币种内全部未作废、当前账号可见订单中的最早下单日期，不受上方日期筛选影响。
           </div>
           <div>
-            <b className="font-semibold text-slate-700">首年成交：</b>
-            以每位客户自己首单日期起 12 个月为窗口，首单当天全部订单计入首单成交额；不同客户窗口独立，金额可能跨入下一自然年。
+            <b className="font-semibold text-slate-700">首单起 12 个月成交：</b>
+            以每位客户自己首单日期起 12 个月为窗口，首单当天全部订单计入首单日成交额；不同客户窗口独立，金额可能跨入下一自然年。
           </div>
           <div>
-            <b className="font-semibold text-slate-700">自然年合计：</b>
-            同一自然年内首单的全部新客，其 12 个月订单合计再按年相加（即该年各月「首年合计」之和），含跨入下一自然年的订单。
+            <b className="font-semibold text-slate-700">按首单年份汇总：</b>
+            同一自然年内首单的全部新客，其 12 个月订单合计按年相加（即该年各月「首单起 12 个月合计」之和），含跨入下一自然年的订单；仅在跨多个首单年份时显示在表格下方。
           </div>
           <div>
             <b className="font-semibold text-slate-700">成交额口径：</b>
