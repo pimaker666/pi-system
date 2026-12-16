@@ -837,7 +837,24 @@ function buildCommissionRows(
     const freightClearanceActive =
       freightClearance != null &&
       (freightClearance.status === 'pending' || freightClearance.status === 'confirmed')
-    const { shippingTotal } = businessOrderAllocationBreakdown(order)
+    const { shippingTotal, itemById: itemAllocatedById } = businessOrderAllocationBreakdown(order)
+    // 合并行内各明细行的金额权重：静态产品实收（缺省按行金额）+ 生效收款分摊，
+    // 与台账/利润明细的“实收”同口径，用于合并行提成按明细金额占比再分摊。
+    const rawItemById = new Map((order.business_order_items ?? []).map((raw) => [raw.id, raw]))
+    const mergedItemWeights = new Map(
+      mergedItems.map((merged) => [
+        merged.id,
+        merged.item_ids.map((id) => {
+          const raw = rawItemById.get(id)
+          if (!raw) return 0
+          const base =
+            raw.product_received_amount === null || raw.product_received_amount === undefined
+              ? Number(raw.line_amount ?? 0)
+              : Number(raw.product_received_amount)
+          return round4(base + (itemAllocatedById.get(id) ?? 0))
+        }),
+      ]),
+    )
     const declaredFreightReceived = order.total_shipping_received_amount == null
       ? 0
       : Number(order.total_shipping_received_amount)
@@ -1001,6 +1018,7 @@ function buildCommissionRows(
             ? overriddenRate ?? itemFixedRate ?? 0
             : overriddenRate ?? matchedRule?.rate ?? 0
       const productReceived = Number(item.product_received_amount)
+      const itemAllocationWeights = mergedItemWeights.get(item.id) ?? item.item_ids.map(() => 0)
 
       // 结清记录里的金额快照优先，保证已提交/已结清的历史不被后续规则或分摊调整改写；
       // 已驳回记录重新提交时按当前设置重算，不再沿用旧快照。
@@ -1041,6 +1059,7 @@ function buildCommissionRows(
         order_id: order.id,
         item_id: representativeItemId,
         item_ids: item.item_ids,
+        item_amounts: itemAllocationWeights,
         order_date: order.order_date,
         shipping_dates: shippingDates,
         shop_name: order.shop_name_snapshot,

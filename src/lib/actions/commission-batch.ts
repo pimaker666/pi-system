@@ -95,6 +95,8 @@ export interface CommissionBatchListRow {
 interface CandidateRow {
   row: BusinessOrderCommissionRow
   itemIds: string[]
+  /** 与 itemIds 对齐的明细金额权重。 */
+  itemWeights: number[]
 }
 
 interface CandidateOrder {
@@ -186,11 +188,18 @@ function partitionCandidates(
       excluded.alreadyBatched += 1
       continue
     }
+    const weightById = new Map(
+      row.item_ids.map((id, index) => [id, row.item_amounts[index] ?? 0]),
+    )
     const itemIds = selected
       ? row.item_ids.filter((id) => selected.has(id))
       : row.item_ids
     if (itemIds.length === 0) continue
-    candidates.push({ row, itemIds })
+    candidates.push({
+      row,
+      itemIds,
+      itemWeights: itemIds.map((id) => weightById.get(id) ?? 0),
+    })
   }
   return { candidates, excluded }
 }
@@ -235,16 +244,13 @@ function buildPlan(
     order.rows.forEach((candidate, rowIndex) => {
       const amount = rowAllocations[rowIndex]
       rowAmounts.set(candidate.row, amount)
-      const perItem = allocateProportional(
-        amount,
-        candidate.itemIds.map(() => 1),
-      )
+      const perItem = allocateProportional(amount, candidate.itemWeights)
       candidate.itemIds.forEach((itemId, itemIndex) => {
         itemAmounts.push({
           itemId,
           orderId: order.orderId,
           orderWeight: order.weight,
-          itemWeight: candidate.row.product_received_amount,
+          itemWeight: candidate.itemWeights[itemIndex] ?? 0,
           amount: perItem[itemIndex],
         })
         itemCount += 1

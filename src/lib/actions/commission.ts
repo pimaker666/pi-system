@@ -952,8 +952,8 @@ export async function submitBusinessOrderCommissionClearance(input: {
     return { ok: false, error: '部分订单明细未匹配到产品行' }
   }
 
-  // 提交时快照产品提成与主管分成：金额按合并行的产品提成均分到明细行，
-  // 主管分成再按比例均分，保证各行快照之和与页面展示一致。
+  // 提交时快照产品提成与主管分成：金额按合并行内各明细金额占比分摊到明细行，
+  // 主管分成沿用同一权重，保证各行快照之和与页面展示一致。
   const commissionRows = await buildCommissionRowsForOrders(
     supabase,
     orders as unknown as BusinessDailyLedgerOrder[],
@@ -965,7 +965,10 @@ export async function submitBusinessOrderCommissionClearance(input: {
     { supervisorId: string | null; mode: 'split' | 'extra' | null; rate: number | null }
   >()
   for (const row of commissionRows) {
-    const weights = row.item_ids.map(() => 1)
+    const weights =
+      row.item_amounts.length === row.item_ids.length
+        ? row.item_amounts
+        : row.item_ids.map(() => 1)
     const commissions = allocateProportional(row.product_commission_amount, weights)
     const supervisorAmounts = row.supervisor_mode
       ? allocateProportional(row.supervisor_amount, weights)

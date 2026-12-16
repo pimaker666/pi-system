@@ -701,6 +701,8 @@ export interface BusinessOrderCommissionRow {
   item_id: string
   /** 合并行对应的底层明细行 ID；单行时与 item_id 相同。 */
   item_ids: string[]
+  /** 合并行内各底层明细行的金额权重（产品实收+生效收款分摊），与 item_ids 一一对应。 */
+  item_amounts: number[]
   order_date: string
   /** 全部有效发货批次日期 ∪ 登记的发货日期，升序。 */
   shipping_dates: string[]

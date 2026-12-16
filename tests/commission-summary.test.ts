@@ -9,6 +9,7 @@ function row(overrides: Partial<BusinessOrderCommissionRow> = {}): BusinessOrder
     order_id: 'o1',
     item_id: 'i1',
     item_ids: ['i1'],
+    item_amounts: [100],
     order_date: '2026-10-01',
     shipping_dates: [],
     shop_name: null,

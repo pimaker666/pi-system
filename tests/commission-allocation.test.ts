@@ -39,6 +39,11 @@ test('1688 示例：订单内再按产品实收拆分', () => {
   assert.deepEqual(items, [4000, 2000])
 })
 
+test('合并行内按各明细金额占比分摊，小额加单行不再承担一半提成', () => {
+  assert.deepEqual(allocateProportional(258.5496, [55000, 484]), [256.2942, 2.2554])
+  assert.deepEqual(allocateProportional(385.7484, [82500, 280.5]), [384.4413, 1.3071])
+})
+
 test('主管分成 split：业务员实得 = 提成 − 主管分成', () => {
   assert.deepEqual(computeSupervisorShare(1000, 10, 'split'), {
     supervisorAmount: 100,
