@@ -310,7 +310,7 @@ function MultiMetricValue({
     <span className="flex flex-col items-end leading-5">
       {cell.cny > 0 && <span className="tabular-nums">{formatCnyWhole(cell.cny)}</span>}
       {cell.usd > 0 && (
-        <span className="text-sm font-normal tabular-nums text-muted-foreground">{formatUsdWhole(cell.usd)}</span>
+        <span className="text-xs font-normal tabular-nums text-muted-foreground">{formatUsdWhole(cell.usd)}</span>
       )}
     </span>
   )
@@ -1771,7 +1771,7 @@ export function PerformanceManager({
       </>
       )}
 
-      <div className="max-w-[1080px] space-y-3 rounded-xl border bg-card p-4 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
+      <div className="space-y-3 rounded-xl border bg-card p-4 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
@@ -1998,18 +1998,18 @@ export function PerformanceManager({
               </TableFooter>
             </Table>
           ) : (
-            <Table className="min-w-[760px] table-fixed text-base" containerClassName="max-h-[560px]">
+            <Table className="min-w-[760px]" containerClassName="max-h-[560px]">
               <TableHeader>
                 <TableRow>
-                  <TableHead className="sticky left-0 top-0 z-30 w-[30%] min-w-40 bg-background">
+                  <TableHead className="sticky left-0 top-0 z-30 min-w-40 bg-background">
                     {multiDimensionLabels[0]}
                     {multiTree.hasRows ? ` / ${multiDimensionLabels[1]}` : ''}
                   </TableHead>
-                  <TableHead className="sticky top-0 z-20 w-[26%] bg-background text-right">
+                  <TableHead className="sticky top-0 z-20 bg-background text-right">
                     销售额{rate ? '（折合 CNY）' : '（CNY / USD）'}
                   </TableHead>
-                  <TableHead className="sticky top-0 z-20 w-[18%] bg-background text-right">订单数</TableHead>
-                  <TableHead className="sticky top-0 z-20 w-[26%] bg-background text-right">销售数量</TableHead>
+                  <TableHead className="sticky top-0 z-20 bg-background text-right">订单数</TableHead>
+                  <TableHead className="sticky top-0 z-20 bg-background text-right">销售数量</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -2039,7 +2039,7 @@ export function PerformanceManager({
                                 <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                               )}
                               {group.label}
-                              <span className="ml-1.5 text-sm font-normal text-muted-foreground">
+                              <span className="ml-1 text-xs font-normal text-muted-foreground">
                                 {wholeNumberFormat.format(group.agg.orders)} 单
                               </span>
                             </span>
@@ -2071,7 +2071,7 @@ export function PerformanceManager({
                         ))}
                       {multiTree.hasRows && (
                         <TableRow className="bg-muted/20 font-medium">
-                          <TableCell className="sticky left-0 z-10 bg-muted/20 pl-4 text-sm font-medium text-muted-foreground">
+                          <TableCell className="sticky left-0 z-10 bg-muted/20 pl-4 text-xs font-medium text-muted-foreground">
                             {group.label} 汇总
                           </TableCell>
                           <TableCell className="text-right align-middle">
