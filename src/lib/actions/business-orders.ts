@@ -1677,25 +1677,13 @@ export async function getBusinessPerformanceMultiDimension(
   }
 }
 
+const CUSTOMER_COHORT_CURRENCIES = ['CNY', 'USD'] as const
+
 export async function getBusinessPerformanceCustomerCohorts(
   filters: BusinessPerformanceFilters,
 ): Promise<{ ok: boolean; data?: BusinessPerformanceCustomerCohortRow[]; error?: string }> {
   await requireApproved()
   const supabase = await createClient()
-  const { data, error } = await supabase.rpc('get_business_performance_customer_cohorts', {
-    p_date_from: filters.dateFrom ?? null,
-    p_date_to: filters.dateTo ?? null,
-    p_received_from: filters.receivedFrom ?? null,
-    p_received_to: filters.receivedTo ?? null,
-    p_created_from: filters.createdFrom ?? null,
-    p_created_to: filters.createdTo ?? null,
-    p_salesperson_ids: filters.salespersonIds ?? null,
-    p_shop_ids: filters.shopIds ?? null,
-    p_shop_group_ids: filters.shopGroupIds ?? null,
-    p_product_group_ids: filters.productGroupIds ?? null,
-    p_shipping_categories: filters.shippingCategories ?? null,
-  })
-  if (error) return { ok: false, error: businessOrderError(error.message, '读取新老客户成交失败') }
 
   const numericKeys = [
     'new_customer_count',
@@ -1724,15 +1712,49 @@ export async function getBusinessPerformanceCustomerCohorts(
   ] as const
   type NumericKey = (typeof numericKeys)[number]
   type NumericRecord = Record<NumericKey, number>
+  type RawCohortRow = Omit<BusinessPerformanceCustomerCohortRow, 'currency' | NumericKey> &
+    Record<NumericKey, number | string>
+
+  // 1688（CNY）与外贸（USD）分开统计：分别按币种调用同一 RPC，
+  // 客户首单、新老客判定、客户数、订单数与金额都在各自币种内独立计算。
+  const results = await Promise.all(
+    CUSTOMER_COHORT_CURRENCIES.map(async (currency) => {
+      const { data, error } = await supabase.rpc('get_business_performance_customer_cohorts', {
+        p_date_from: filters.dateFrom ?? null,
+        p_date_to: filters.dateTo ?? null,
+        p_received_from: filters.receivedFrom ?? null,
+        p_received_to: filters.receivedTo ?? null,
+        p_created_from: filters.createdFrom ?? null,
+        p_created_to: filters.createdTo ?? null,
+        p_salesperson_ids: filters.salespersonIds ?? null,
+        p_shop_ids: filters.shopIds ?? null,
+        p_shop_group_ids: filters.shopGroupIds ?? null,
+        p_product_group_ids: filters.productGroupIds ?? null,
+        p_shipping_categories: filters.shippingCategories ?? null,
+        p_currency: currency,
+      })
+      if (error) {
+        return {
+          error: businessOrderError(error.message, '读取新老客户成交失败'),
+          data: null as BusinessPerformanceCustomerCohortRow[] | null,
+        }
+      }
+      const rows = ((data ?? []) as RawCohortRow[]).map((row) => {
+        const numeric = Object.fromEntries(
+          numericKeys.map((key) => [key, Number(row[key] ?? 0)]),
+        ) as NumericRecord
+        return { ...row, currency, ...numeric }
+      })
+      return { error: null as string | null, data: rows }
+    }),
+  )
+
+  const failed = results.find((result) => result.error)
+  if (failed) return { ok: false, error: failed.error || '读取新老客户成交失败' }
 
   return {
     ok: true,
-    data: ((data ?? []) as Array<BusinessPerformanceCustomerCohortRow & Record<NumericKey, number | string>>).map((row) => {
-      const numeric = Object.fromEntries(
-        numericKeys.map((key) => [key, Number(row[key] ?? 0)]),
-      ) as NumericRecord
-      return { ...row, ...numeric }
-    }),
+    data: results.flatMap((result) => result.data ?? []),
   }
 }
 
@@ -1746,16 +1768,6 @@ export async function getBusinessPerformanceNewCustomerFirstYear(
 }> {
   await requireApproved()
   const supabase = await createClient()
-  const { data, error } = await supabase.rpc('get_business_performance_new_customer_first_year', {
-    p_window_from: window.from,
-    p_window_to: window.to,
-    p_salesperson_ids: filters.salespersonIds ?? null,
-    p_shop_ids: filters.shopIds ?? null,
-    p_shop_group_ids: filters.shopGroupIds ?? null,
-    p_product_group_ids: filters.productGroupIds ?? null,
-    p_shipping_categories: filters.shippingCategories ?? null,
-  })
-  if (error) return { ok: false, error: businessOrderError(error.message, '读取新客户首年成交失败') }
 
   const numericKeys = [
     'customer_count',
@@ -1771,19 +1783,43 @@ export async function getBusinessPerformanceNewCustomerFirstYear(
   ] as const
   type NumericKey = (typeof numericKeys)[number]
   type NumericRecord = Record<NumericKey, number>
+  type RawFirstYearRow = Omit<BusinessPerformanceNewCustomerFirstYearRow, 'currency' | NumericKey> &
+    Record<NumericKey, number | string>
+
+  const results = await Promise.all(
+    CUSTOMER_COHORT_CURRENCIES.map(async (currency) => {
+      const { data, error } = await supabase.rpc('get_business_performance_new_customer_first_year', {
+        p_window_from: window.from,
+        p_window_to: window.to,
+        p_salesperson_ids: filters.salespersonIds ?? null,
+        p_shop_ids: filters.shopIds ?? null,
+        p_shop_group_ids: filters.shopGroupIds ?? null,
+        p_product_group_ids: filters.productGroupIds ?? null,
+        p_shipping_categories: filters.shippingCategories ?? null,
+        p_currency: currency,
+      })
+      if (error) {
+        return {
+          error: businessOrderError(error.message, '读取新客户首年成交失败'),
+          data: null as BusinessPerformanceNewCustomerFirstYearRow[] | null,
+        }
+      }
+      const rows = ((data ?? []) as RawFirstYearRow[]).map((row) => {
+        const numeric = Object.fromEntries(
+          numericKeys.map((key) => [key, Number(row[key] ?? 0)]),
+        ) as NumericRecord
+        return { ...row, currency, ...numeric }
+      })
+      return { error: null as string | null, data: rows }
+    }),
+  )
+
+  const failed = results.find((result) => result.error)
+  if (failed) return { ok: false, error: failed.error || '读取新客户首年成交失败' }
 
   return {
     ok: true,
-    data: (
-      (data ?? []) as Array<
-        BusinessPerformanceNewCustomerFirstYearRow & Record<NumericKey, number | string>
-      >
-    ).map((row) => {
-      const numeric = Object.fromEntries(
-        numericKeys.map((key) => [key, Number(row[key] ?? 0)]),
-      ) as NumericRecord
-      return { ...row, ...numeric }
-    }),
+    data: results.flatMap((result) => result.data ?? []),
   }
 }
 

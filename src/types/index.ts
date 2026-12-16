@@ -233,6 +233,8 @@ export interface BusinessPerformanceMultiDimensionRow {
 
 /** 业绩页新老客户成交看板：section 为 month / period_calendar / period_rolling。 */
 export interface BusinessPerformanceCustomerCohortRow {
+  /** 业务线币种：CNY=1688，USD=外贸；由服务端分别按币种统计后合并返回。 */
+  currency: 'CNY' | 'USD'
   section: 'month' | 'period_calendar' | 'period_rolling'
   period_key: string
   period_label: string
@@ -266,6 +268,8 @@ export interface BusinessPerformanceCustomerCohortRow {
 
 /** 业绩页「选定区间新客户 · 首年成交」：首单日期落在区间内的客户，其首单起 12 个月内订单聚合。 */
 export interface BusinessPerformanceNewCustomerFirstYearRow {
+  /** 业务线币种：CNY=1688，USD=外贸；由服务端分别按币种统计后合并返回。 */
+  currency: 'CNY' | 'USD'
   /** 首单月份 YYYY-MM */
   period_key: string
   period_start: string
