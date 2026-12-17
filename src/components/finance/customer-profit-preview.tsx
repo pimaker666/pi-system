@@ -1080,7 +1080,7 @@ function CountryQuadrantPanel({
             <HiddenBlock />
           </div>
         ) : (
-          <div className="mx-auto w-full max-w-[1000px]">
+          <div className="mx-auto w-full max-w-[1150px]">
             <svg
               viewBox={`0 0 ${width} ${height}`}
               className="h-auto w-full"
