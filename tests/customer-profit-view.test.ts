@@ -103,6 +103,11 @@ test('国家分析视图去掉重复的 countries，其余字段可直接 JSON �
   assert.equal(view.unknownCountry?.name, '未填写国家')
   assert.equal(view.topCountry?.name, '美国')
   assert.deepEqual(
+    view.comparableCountries.map((item) => item.name),
+    ['美国', '德国'],
+  )
+  assert.deepEqual(view.lossCountries, [])
+  assert.deepEqual(
     view.quadrant.points.map((point) => Object.keys(point).sort()),
     [
       ['country', 'key', 'marginValue', 'name', 'profit', 'received', 'xValue'],

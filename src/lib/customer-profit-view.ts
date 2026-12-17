@@ -91,6 +91,8 @@ export function toCustomerCountryAnalysisView(
     topThreeReceivedShare: analysis.topThreeReceivedShare,
     bestMarginCountry: analysis.bestMarginCountry,
     weakestMarginCountry: analysis.weakestMarginCountry,
+    comparableCountries: analysis.comparableCountries,
+    lossCountries: analysis.lossCountries,
     quadrant: {
       amountSplit: quadrant.amountSplit,
       marginSplit: quadrant.marginSplit,

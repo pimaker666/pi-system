@@ -43,6 +43,10 @@ export interface CustomerCountryAnalysis {
   /** 实收占比 ≥ 5% 的国家中利润率最高/最低者；不足两个可比较国家时为 null。 */
   bestMarginCountry: CustomerCountryProfit | null
   weakestMarginCountry: CustomerCountryProfit | null
+  /** 实收占比 ≥ 5% 且利润率可计算的国家，按利润率降序（用于利润效率比较）。 */
+  comparableCountries: CustomerCountryProfit[]
+  /** 利润为负的国家，按利润升序（亏损最大在前）。 */
+  lossCountries: CustomerCountryProfit[]
 }
 
 export interface CustomerCountryQuadrantPoint {
@@ -215,6 +219,9 @@ export function buildCustomerCountryAnalysis(
   )
   const hasComparableRange =
     sortedByMargin.length >= 2 && sortedByMargin[0].margin !== sortedByMargin.at(-1)?.margin
+  const lossCountries = namedCountries
+    .filter((item) => item.profit < 0)
+    .sort((left, right) => left.profit - right.profit)
   const topThreeReceived = namedCountries
     .slice(0, 3)
     .reduce((sum, item) => sum + item.received, 0)
@@ -237,5 +244,7 @@ export function buildCustomerCountryAnalysis(
       receivedTotal > 0 ? round4((topThreeReceived / receivedTotal) * 100) : 0,
     bestMarginCountry: hasComparableRange ? sortedByMargin[0] : null,
     weakestMarginCountry: hasComparableRange ? sortedByMargin.at(-1) ?? null : null,
+    comparableCountries: sortedByMargin,
+    lossCountries,
   }
 }

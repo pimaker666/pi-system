@@ -174,3 +174,43 @@ test('实收占比不足 5% 的国家不参与利润率极值比较', () => {
   assert.equal(thresholdAnalysis.bestMarginCountry, null)
   assert.equal(thresholdAnalysis.weakestMarginCountry, null)
 })
+
+test('利润效率可比国家按利润率降序，亏损国家按亏损额从大到小排序', () => {
+  const analysis = buildCustomerCountryAnalysis(rows)
+  assert.deepEqual(
+    analysis.comparableCountries.map((item) => [item.name, item.margin]),
+    [
+      ['德国', 30],
+      ['美国', 16.6667],
+      ['法国', 5],
+    ],
+  )
+  assert.deepEqual(analysis.lossCountries, [])
+
+  const withLoss = buildCustomerCountryAnalysis([
+    ...rows,
+    row({
+      order_id: 'order-br',
+      customer_id: 'customer-6',
+      customer_name: '客户己',
+      customer_country: '巴西',
+      received_amount: 400,
+      profit_amount: -80,
+    }),
+    row({
+      order_id: 'order-in',
+      customer_id: 'customer-7',
+      customer_name: '客户庚',
+      customer_country: '印度',
+      received_amount: 100,
+      profit_amount: -10,
+    }),
+  ])
+  assert.deepEqual(
+    withLoss.lossCountries.map((item) => [item.name, item.profit]),
+    [
+      ['巴西', -80],
+      ['印度', -10],
+    ],
+  )
+})

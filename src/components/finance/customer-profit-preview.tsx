@@ -474,11 +474,36 @@ function CountryInsightPanel({
   analysis: CustomerCountryAnalysisView
   hidden: boolean
 }) {
-  const { topCountry, bestMarginCountry, weakestMarginCountry, unknownCountry } = analysis
+  const {
+    topCountry,
+    bestMarginCountry,
+    weakestMarginCountry,
+    unknownCountry,
+    comparableCountries,
+    lossCountries,
+    namedCountries,
+  } = analysis
   const shareGap =
     topCountry && topCountry.profitShare !== 0
       ? topCountry.profitShare - topCountry.receivedShare
       : 0
+  const topThree = namedCountries.slice(0, 3)
+  const restCountries = namedCountries.slice(3)
+  const restReceived = restCountries.reduce((sum, item) => sum + item.received, 0)
+  const restReceivedShare =
+    analysis.totals.received > 0 ? (restReceived / analysis.totals.received) * 100 : 0
+  const maxTopShare = topThree[0]?.receivedShare ?? 0
+  const overallMargin = analysis.totals.margin
+  const lossTotal = lossCountries.reduce((sum, item) => sum + item.profit, 0)
+  const concentrationLabel = topCountry
+    ? topCountry.receivedShare >= 50
+      ? '高度集中'
+      : topCountry.receivedShare >= 30
+        ? '中度集中'
+        : '较为分散'
+    : null
+  const deltaText = (value: number) =>
+    hidden ? '•••' : `${value >= 0 ? '+' : ''}${value.toFixed(1)} 个百分点`
   return (
     <section className="rounded-xl border bg-card">
       <div className="border-b px-5 py-3">
@@ -488,7 +513,14 @@ function CountryInsightPanel({
       <div className="space-y-3 p-5 text-sm">
         {topCountry ? (
           <div className="rounded-lg bg-muted/50 px-3 py-2.5">
-            <div className="text-[13px] text-muted-foreground">TOP1 市场</div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[13px] text-muted-foreground">TOP1 市场</div>
+              {concentrationLabel && !hidden && (
+                <span className="rounded-full bg-background px-2 py-0.5 text-[13px] font-medium text-muted-foreground">
+                  {concentrationLabel}
+                </span>
+              )}
+            </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1">
               <CountryFlag country={topCountry.country} />
               <span className="text-base font-medium">{topCountry.name}</span>
@@ -498,7 +530,8 @@ function CountryInsightPanel({
               </span>
             </div>
             <div className="mt-1 text-[13px] text-muted-foreground">
-              {maskCountText(hidden, topCountry.customerCount)} 位客户 · 利润率{' '}
+              {maskCountText(hidden, topCountry.customerCount)} 位客户 ·{' '}
+              {maskCountText(hidden, topCountry.orderCount)} 笔订单 · 利润率{' '}
               <span className={`font-medium ${marginClass(topCountry.margin)}`}>
                 {maskPercentText(hidden, percent(topCountry.margin))}
               </span>
@@ -521,33 +554,200 @@ function CountryInsightPanel({
               {maskPercentText(hidden, percent(analysis.topThreeReceivedShare))}
             </div>
           </div>
+          <div className="rounded-lg border px-3 py-2">
+            <div className="text-[13px] text-muted-foreground">
+              其余 {maskCountText(hidden, restCountries.length)} 国实收占比
+            </div>
+            <div className="mt-0.5 text-lg font-semibold tabular-nums">
+              {maskPercentText(hidden, percent(restReceivedShare))}
+            </div>
+          </div>
+          <div className="rounded-lg border px-3 py-2">
+            <div className="text-[13px] text-muted-foreground">亏损国家</div>
+            <div
+              className={`mt-0.5 text-lg font-semibold tabular-nums ${
+                lossCountries.length > 0 ? 'text-rose-600' : ''
+              }`}
+            >
+              {maskCountText(hidden, lossCountries.length)} 个
+            </div>
+          </div>
         </div>
 
-        {bestMarginCountry && weakestMarginCountry && (
+        {topThree.length > 0 && (
           <div className="rounded-lg border px-3 py-2">
-            <div className="text-[13px] text-muted-foreground">利润效率（实收占比 ≥ 5% 的国家）</div>
-            <div className="mt-1 space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex min-w-0 items-center gap-1.5">
-                  <CountryFlag country={bestMarginCountry.country} />
-                  <span className="truncate">{bestMarginCountry.name}</span>
-                </span>
-                <span className={`shrink-0 font-medium tabular-nums ${marginClass(bestMarginCountry.margin)}`}>
-                  最高 {maskPercentText(hidden, percent(bestMarginCountry.margin))}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex min-w-0 items-center gap-1.5">
-                  <CountryFlag country={weakestMarginCountry.country} />
-                  <span className="truncate">{weakestMarginCountry.name}</span>
-                </span>
-                <span className={`shrink-0 font-medium tabular-nums ${marginClass(weakestMarginCountry.margin)}`}>
-                  最低 {maskPercentText(hidden, percent(weakestMarginCountry.margin))}
-                </span>
-              </div>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+              <span className="text-[13px] text-muted-foreground">TOP3 市场构成</span>
+              <span className="text-[13px] text-muted-foreground">
+                合计实收占比 {maskPercentText(hidden, percent(analysis.topThreeReceivedShare))}
+              </span>
+            </div>
+            <div className="mt-2 space-y-2">
+              {topThree.map((item, index) => (
+                <div key={item.key} className="space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+                    <span className="inline-flex min-w-0 items-center gap-1.5">
+                      <span className="w-3 shrink-0 text-[13px] tabular-nums text-muted-foreground">
+                        {index + 1}
+                      </span>
+                      <CountryFlag country={item.country} />
+                      <span className="min-w-0 break-words font-medium">{item.name}</span>
+                    </span>
+                    <span className="text-[13px] tabular-nums text-muted-foreground">
+                      实收占比 {maskPercentText(hidden, percent(item.receivedShare))} · 利润率{' '}
+                      <span className={`font-medium ${marginClass(item.margin)}`}>
+                        {maskPercentText(hidden, percent(item.margin))}
+                      </span>
+                    </span>
+                  </div>
+                  <div
+                    className="h-1.5 overflow-hidden rounded-full bg-slate-100"
+                    style={hidden ? HIDDEN_BAR_STYLE : undefined}
+                  >
+                    {!hidden && (
+                      <div
+                        className="h-full rounded-full bg-blue-500"
+                        style={{
+                          width: `${maxTopShare > 0 ? Math.max(0, Math.min(100, (item.receivedShare / maxTopShare) * 100)) : 0}%`,
+                        }}
+                      />
+                    )}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         )}
+
+        <div className="rounded-lg border px-3 py-2">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+            <span className="text-[13px] text-muted-foreground">
+              利润效率（实收占比 ≥ 5% 的国家）
+            </span>
+            {overallMargin !== null && (
+              <span className="text-[13px] text-muted-foreground">
+                整体 {maskPercentText(hidden, percent(overallMargin))}
+              </span>
+            )}
+          </div>
+          {comparableCountries.length > 0 ? (
+            <div className="mt-1.5 space-y-1">
+              {comparableCountries.map((item) => {
+                const gap =
+                  overallMargin === null || item.margin === null
+                    ? null
+                    : item.margin - overallMargin
+                return (
+                  <div key={item.key} className="flex items-center justify-between gap-2">
+                    <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
+                      <CountryFlag country={item.country} />
+                      <span className="min-w-0 break-words">{item.name}</span>
+                      {item.key === bestMarginCountry?.key && (
+                        <span className="shrink-0 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[12px] font-medium text-emerald-700">
+                          最高
+                        </span>
+                      )}
+                      {item.key === weakestMarginCountry?.key && (
+                        <span className="shrink-0 rounded-full bg-amber-50 px-1.5 py-0.5 text-[12px] font-medium text-amber-700">
+                          最低
+                        </span>
+                      )}
+                    </span>
+                    <span className="shrink-0 text-right tabular-nums">
+                      <span className={`font-medium ${marginClass(item.margin)}`}>
+                        {maskPercentText(hidden, percent(item.margin))}
+                      </span>
+                      {gap !== null && (
+                        <span
+                          className={`ml-1.5 text-[13px] ${
+                            gap >= 0 ? 'text-emerald-600' : 'text-amber-600'
+                          }`}
+                        >
+                          {deltaText(gap)}
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                )
+              })}
+              {comparableCountries.length === 1 && (
+                <p className="text-[13px] text-muted-foreground">
+                  仅有 1 个国家实收占比 ≥ 5%，暂不判定最高/最低。
+                </p>
+              )}
+            </div>
+          ) : (
+            <p className="mt-1.5 text-[13px] text-muted-foreground">
+              暂无实收占比 ≥ 5% 的可比国家，暂不比较国家间利润率。
+            </p>
+          )}
+        </div>
+
+        {lossCountries.length > 0 && (
+          <div className="rounded-lg border border-rose-200 bg-rose-50/60 px-3 py-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+              <span className="text-[13px] font-medium text-rose-700">
+                亏损国家 {maskCountText(hidden, lossCountries.length)} 个
+              </span>
+              <span className="text-[13px] text-rose-700">
+                合计亏损 {maskMoneyText(hidden, money(lossTotal))}
+              </span>
+            </div>
+            <div className="mt-1 space-y-1">
+              {lossCountries.slice(0, 3).map((item) => (
+                <div
+                  key={item.key}
+                  className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[13px]"
+                >
+                  <span className="inline-flex min-w-0 items-center gap-1.5">
+                    <CountryFlag country={item.country} />
+                    <span className="min-w-0 break-words">{item.name}</span>
+                  </span>
+                  <span className="tabular-nums text-rose-700">
+                    {maskMoneyText(hidden, money(item.profit))} · 实收占比{' '}
+                    {maskPercentText(hidden, percent(item.receivedShare))}
+                  </span>
+                </div>
+              ))}
+              {lossCountries.length > 3 && (
+                <p className="text-[13px] text-rose-700">
+                  另有 {maskCountText(hidden, lossCountries.length - 3)} 个国家亏损，明细见上表。
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div
+          className={`rounded-lg border px-3 py-2 ${
+            unknownCountry ? 'border-amber-200 bg-amber-50/50' : ''
+          }`}
+        >
+          <div className="text-[13px] text-muted-foreground">数据缺口</div>
+          {unknownCountry ? (
+            <>
+              <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                <CountryFlag country={null} />
+                <span className="text-base font-medium">{UNKNOWN_COUNTRY_LABEL}</span>
+                <span className="text-muted-foreground">
+                  {maskCountText(hidden, unknownCountry.customerCount)} 位客户 ·{' '}
+                  {maskCountText(hidden, unknownCountry.orderCount)} 笔订单
+                </span>
+              </div>
+              <div className="mt-1 text-[13px] text-muted-foreground">
+                实收占比 {maskPercentText(hidden, percent(unknownCountry.receivedShare))} · 利润占比{' '}
+                {maskPercentText(hidden, percent(unknownCountry.profitShare))} · 利润率{' '}
+                <span className={`font-medium ${marginClass(unknownCountry.margin)}`}>
+                  {maskPercentText(hidden, percent(unknownCountry.margin))}
+                </span>
+              </div>
+            </>
+          ) : (
+            <p className="mt-1 text-[13px] text-muted-foreground">
+              客户国家信息完整，没有未填写国家的记录。
+            </p>
+          )}
+        </div>
 
         {topCountry && (
           <p className="leading-5 text-muted-foreground">
@@ -556,18 +756,7 @@ function CountryInsightPanel({
               : shareGap > 0.5
                 ? `${topCountry.name} 的利润占比比实收占比高 ${shareGap.toFixed(1)} 个百分点，是更赚钱的市场。`
                 : `${topCountry.name} 的实收与利润贡献基本匹配。`}
-            {unknownCountry && (
-              <>
-                {' '}
-                另有 {maskCountText(hidden, unknownCountry.customerCount)} 位客户未维护国家，实收占比{' '}
-                {maskPercentText(hidden, percent(unknownCountry.receivedShare))}。
-              </>
-            )}
-          </p>
-        )}
-        {bestMarginCountry === null && analysis.namedCountries.length > 0 && (
-          <p className="leading-5 text-muted-foreground">
-            国家数或样本占比不足（少于 2 个国家实收占比 ≥ 5%），暂不比较国家间利润率。
+            {hidden ? '' : concentrationLabel && ` 头部市场${concentrationLabel}。`}
           </p>
         )}
       </div>
@@ -1617,7 +1806,7 @@ export function CustomerProfitPreview({
         <p className="mt-1">
           客户集中度按实收降序累计；四象限以客户实收中位数和整体加权利润率为分界；单据金额分层按订单实收的 P25 / P50 / P75 / P90 动态分档。
           国家/地区取客户档案当前国家（未绑定客户或未填写国家归入「未填写国家」），按订单可见范围统计；
-          国家利润率极值只在实收占比 ≥ 5% 的国家之间比较，避免小样本失真。全部、1688、国际站各业务线下均提供国家/地区四象限：
+          国家利润率比较只在实收占比 ≥ 5% 的国家之间进行，避免小样本失真；TOP1 实收占比 ≥ 50% 记为高度集中、30%–50% 记为中度集中。全部、1688、国际站各业务线下均提供国家/地区四象限：
           以国家实收中位数和参与绘图国家的加权利润率分界，未填写国家不参与绘图。本页为只读聚合，不写回任何数据。
         </p>
       </section>
