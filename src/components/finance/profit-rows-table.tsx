@@ -93,7 +93,7 @@ function SortableHead({
     >
       <button
         type="button"
-        className="flex h-11 w-full select-none items-center justify-end gap-1 whitespace-nowrap px-3 hover:text-foreground"
+        className="flex h-11 w-full select-none items-center justify-end gap-1 whitespace-nowrap px-2 hover:text-foreground"
         onClick={() => onSort(sortKey)}
         title={`${label}：点击切换升序/降序`}
       >
@@ -233,20 +233,26 @@ export function ProfitRowsTable({
           )}
         </div>
       </div>
+      {/* 宽度压缩：16 列横向滚动太长。前几轮把 SKU、归属名、亏损徽标并成一行后，
+          列宽跟着内容涨，min-w 还会把表格托在 1780px。这里去掉 min-w 下限，让表格
+          只按内容取宽，并把单元格水平内边距从 12px 收到 8px。
+          水平内边距必须走 Table 上的后代选择器：直接给 TableCell 传 px-2 会被
+          twMerge 判定为与基础 p-3 冲突而整条移除，连垂直内边距一起丢掉。
+          只动水平方向，行高仍是单行；超长文本继续截断，悬停可看全。 */}
       <Table
         ref={tableRef}
-        className="min-w-[1780px]"
+        className="[&_td]:px-2"
         containerClassName="max-h-[calc(100vh_-_11rem)]"
       >
         {/* 表头统一不换行：自动列宽会把短表头压成竖排，把整行表头撑高。 */}
         <TableHeader className="[&_th]:whitespace-nowrap">
           <TableRow>
-            <TableHead className="sticky top-0 z-20 bg-background shadow-sm">归属月</TableHead>
-            <TableHead className="sticky top-0 z-20 bg-background shadow-sm">订单号</TableHead>
-            <TableHead className="sticky top-0 z-20 bg-background shadow-sm">商品</TableHead>
-            <TableHead className="sticky top-0 z-20 bg-background shadow-sm">分类</TableHead>
-            <TableHead className="sticky top-0 z-20 bg-background shadow-sm">店铺</TableHead>
-            <TableHead className="sticky top-0 z-20 bg-background shadow-sm">业务员</TableHead>
+            <TableHead className="sticky top-0 z-20 bg-background px-2 shadow-sm">归属月</TableHead>
+            <TableHead className="sticky top-0 z-20 bg-background px-2 shadow-sm">订单号</TableHead>
+            <TableHead className="sticky top-0 z-20 bg-background px-2 shadow-sm">商品</TableHead>
+            <TableHead className="sticky top-0 z-20 bg-background px-2 shadow-sm">分类</TableHead>
+            <TableHead className="sticky top-0 z-20 bg-background px-2 shadow-sm">店铺</TableHead>
+            <TableHead className="sticky top-0 z-20 bg-background px-2 shadow-sm">业务员</TableHead>
             <SortableHead label="实收" sortKey="received_amount" sort={sort} onSort={toggleSort} />
             <SortableHead label="产品成本" sortKey="product_cost" sort={sort} onSort={toggleSort} />
             <SortableHead label="运费成本" sortKey="freight_cost" sort={sort} onSort={toggleSort} />
@@ -310,15 +316,17 @@ export function ProfitRowsTable({
                 </span>
               </TableCell>
               {/* 商品名与 SKU 同行：原先 SKU 单独占第二行，把每行行高撑高约 20px。
-                  名称过长时截断；SKU 优先保留，超长才截断，悬停均可看全。 */}
+                  名称过长时截断；SKU 优先保留，超长才截断，悬停均可看全。
+                  并成一行后这一列会变宽，所以整体宽度压缩时把两段的上限收紧
+                  （320→280、120→96），常规长度仍能完整显示。 */}
               <TableCell className="whitespace-nowrap">
-                <div className="flex max-w-[320px] items-baseline gap-1.5">
+                <div className="flex max-w-[280px] items-baseline gap-1">
                   <span className="min-w-0 truncate font-medium" title={row.product_name ?? ''}>
                     {row.product_name || '—'}
                   </span>
                   {row.product_sku && (
                     <span
-                      className="max-w-[120px] shrink-0 truncate text-xs text-muted-foreground"
+                      className="max-w-[96px] shrink-0 truncate text-xs text-muted-foreground"
                       title={row.product_sku}
                     >
                       {row.product_sku}
@@ -332,15 +340,16 @@ export function ProfitRowsTable({
                 </span>
               </TableCell>
               {/* 店铺 / 业务员原先会被自动列宽压到一两个字宽逐字换行，把行高撑到上
-                  百像素；固定不换行后超长名称改为截断，悬停仍可看全。 */}
+                  百像素；固定不换行后超长名称改为截断，悬停仍可看全。
+                  整体宽度压缩时把上限收紧到 120 / 96：常见店名与人名仍能完整显示。 */}
               <TableCell className="whitespace-nowrap">
-                <span className="block max-w-[160px] truncate" title={row.shop_name || undefined}>
+                <span className="block max-w-[120px] truncate" title={row.shop_name || undefined}>
                   {row.shop_name || '—'}
                 </span>
               </TableCell>
               <TableCell className="whitespace-nowrap">
                 <span
-                  className="block max-w-[120px] truncate"
+                  className="block max-w-[96px] truncate"
                   title={row.salesperson_name || undefined}
                 >
                   {row.salesperson_name || '—'}
@@ -362,15 +371,16 @@ export function ProfitRowsTable({
                 )}
               >
                 {warning ? (
-                  // 预警图标、金额与「实收亏损」徽标同行：徽标原先独占第二行，把预警行
-                  // 行高撑到 65px；并成一行后与普通行一致。徽标不参与压缩，悬停仍可看明细。
+                  // 金额与「实收亏损」徽标同行：徽标原先独占第二行，把预警行行高撑到
+                  // 65px；并成一行后与普通行一致。徽标不截断，悬停仍可看明细。
+                  // 同一行在订单号列已有预警图标、行首有玫红竖条、整行有底色，这里
+                  // 再放一个图标只是把列撑宽，宽度压缩时去掉，徽标内边距同时收紧。
                   <span
-                    className="inline-flex items-center gap-1.5 whitespace-nowrap"
+                    className="inline-flex items-center gap-1 whitespace-nowrap"
                     title={`实收 ${money(row.received_amount)}，利润 ${money(row.profit_amount)}：实收未能覆盖成本与费用`}
                   >
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
                     {maskMoneyText(hidden, money(row.profit_amount))}
-                    <span className="shrink-0 rounded bg-rose-100 px-1.5 py-px text-[10px] font-medium leading-4 text-rose-700">
+                    <span className="shrink-0 rounded bg-rose-100 px-1 py-px text-[10px] font-medium leading-4 text-rose-700">
                       实收亏损
                     </span>
                   </span>
@@ -391,13 +401,14 @@ export function ProfitRowsTable({
               <TableCell className="text-right tabular-nums">
                 {maskMoneyText(hidden, money(row.salesperson_commission_amount))}
               </TableCell>
-              {/* 主管分成金额与归属人同行：归属人过长时截断，悬停可看全名。 */}
+              {/* 主管分成金额与归属人同行：归属人过长时截断，悬停可看全名。
+                  并成一行后这一列会变宽，宽度压缩时把归属名上限收到 96px。 */}
               <TableCell className="whitespace-nowrap text-right tabular-nums">
                 {row.supervisor_commission_amount > 0 ? (
-                  <span className="inline-flex items-baseline gap-1.5">
+                  <span className="inline-flex items-baseline gap-1">
                     <span>{maskMoneyText(hidden, money(row.supervisor_commission_amount))}</span>
                     <span
-                      className="max-w-[120px] truncate text-[11px] text-muted-foreground"
+                      className="max-w-[96px] truncate text-[11px] text-muted-foreground"
                       title={row.supervisor_commission_name || undefined}
                     >
                       归属 {row.supervisor_commission_name || '主管'}
