@@ -249,6 +249,7 @@ export function ProfitRowsTable({
           <TableRow>
             <TableHead className="sticky top-0 z-20 bg-background px-2 shadow-sm">归属月</TableHead>
             <TableHead className="sticky top-0 z-20 bg-background px-2 shadow-sm">订单号</TableHead>
+            <TableHead className="sticky top-0 z-20 bg-background px-2 shadow-sm">发货单号</TableHead>
             <TableHead className="sticky top-0 z-20 bg-background px-2 shadow-sm">商品</TableHead>
             <TableHead className="sticky top-0 z-20 bg-background px-2 shadow-sm">分类</TableHead>
             <TableHead className="sticky top-0 z-20 bg-background px-2 shadow-sm">店铺</TableHead>
@@ -313,6 +314,15 @@ export function ProfitRowsTable({
                     />
                   )}
                   <span>{row.external_order_number || row.order_number}</span>
+                </span>
+              </TableCell>
+              {/* 发货单号：取订单登记的 daily_shipping_number，未登记显示占位符；超长截断，悬停看全。 */}
+              <TableCell className="whitespace-nowrap">
+                <span
+                  className="block max-w-[140px] truncate"
+                  title={row.shipping_number || undefined}
+                >
+                  {row.shipping_number || '—'}
                 </span>
               </TableCell>
               {/* 商品名与 SKU 同行：原先 SKU 单独占第二行，把每行行高撑高约 20px。

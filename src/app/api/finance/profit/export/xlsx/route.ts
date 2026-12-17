@@ -30,6 +30,7 @@ const SHIPPING_LABELS: Record<string, string> = {
 const COLUMNS = [
   '归属月',
   '订单号',
+  '发货单号',
   '商品名称',
   '商品SKU',
   '发货分类',
@@ -48,7 +49,7 @@ const COLUMNS = [
   '产品利润率',
 ] as const
 
-const WIDTHS = [10, 24, 30, 18, 12, 20, 14, 14, 14, 14, 14, 14, 14, 12, 14, 10, 12, 12]
+const WIDTHS = [10, 24, 22, 30, 18, 12, 20, 14, 14, 14, 14, 14, 14, 14, 12, 14, 10, 12, 12]
 
 function styleHeader(row: ExcelJS.Row) {
   row.height = 26
@@ -149,6 +150,7 @@ export async function GET(request: Request) {
       const excelRow = sheet.addRow([
         row.profit_period,
         row.external_order_number || row.order_number,
+        row.shipping_number ?? '',
         row.product_name ?? '',
         row.product_sku ?? '',
         category ? (SHIPPING_LABELS[category] ?? category) : '',
@@ -167,16 +169,17 @@ export async function GET(request: Request) {
         productProfitRate,
       ])
       styleBody(excelRow)
-      for (let column = 8; column <= 16; column += 1) {
+      for (let column = 9; column <= 17; column += 1) {
         excelRow.getCell(column).numFmt = MONEY_FORMAT
       }
-      excelRow.getCell(17).numFmt = PERCENT_FORMAT
       excelRow.getCell(18).numFmt = PERCENT_FORMAT
+      excelRow.getCell(19).numFmt = PERCENT_FORMAT
     }
 
     if (sortedRows.length > 0) {
       const totalRow = sheet.addRow([
         '合计',
+        '',
         '',
         '',
         '',
@@ -202,11 +205,11 @@ export async function GET(request: Request) {
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } }
         cell.border = { top: { style: 'thin', color: { argb: 'FFCBD5E1' } } }
       })
-      for (let column = 8; column <= 16; column += 1) {
+      for (let column = 9; column <= 17; column += 1) {
         totalRow.getCell(column).numFmt = MONEY_FORMAT
       }
-      totalRow.getCell(17).numFmt = PERCENT_FORMAT
       totalRow.getCell(18).numFmt = PERCENT_FORMAT
+      totalRow.getCell(19).numFmt = PERCENT_FORMAT
       sheet.autoFilter = {
         from: { row: 1, column: 1 },
         to: { row: 1 + sortedRows.length, column: COLUMNS.length },

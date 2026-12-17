@@ -13,6 +13,8 @@ export interface BusinessOrderProfitRow {
   order_date: string
   order_number: string
   external_order_number: string | null
+  /** 订单发货单号（business_orders.daily_shipping_number）；未登记时为 null。 */
+  shipping_number?: string | null
   shop_name: string | null
   salesperson_name: string | null
   /** 客户利润分析用；仅在查询时显式附加。 */
@@ -350,12 +352,17 @@ async function attachShopIds(
 
   const shopMap = new Map<
     string,
-    { shop_id: string | null; shop_name: string | null; order_currency: 'CNY' | 'USD' | null }
+    {
+      shop_id: string | null
+      shop_name: string | null
+      order_currency: 'CNY' | 'USD' | null
+      shipping_number: string | null
+    }
   >()
   await forEachBatch(orderIds, 100, async (batch) => {
     const { data, error } = await supabase
       .from('business_orders')
-      .select('id, shop_id, shop_name_snapshot, currency')
+      .select('id, shop_id, shop_name_snapshot, currency, daily_shipping_number')
       .in('id', batch)
     if (error) throw new Error(`利润核算店铺信息读取失败：${error.message}`)
     for (const order of (data ?? []) as {
@@ -363,11 +370,13 @@ async function attachShopIds(
       shop_id: string | null
       shop_name_snapshot: string | null
       currency: 'CNY' | 'USD' | null
+      daily_shipping_number: string | null
     }[]) {
       shopMap.set(order.id, {
         shop_id: order.shop_id,
         shop_name: order.shop_name_snapshot,
         order_currency: order.currency ?? null,
+        shipping_number: order.daily_shipping_number?.trim() || null,
       })
     }
   })
@@ -379,6 +388,7 @@ async function attachShopIds(
       shop_id: shop?.shop_id ?? null,
       shop_name: row.shop_name ?? shop?.shop_name ?? null,
       order_currency: shop?.order_currency ?? null,
+      shipping_number: shop?.shipping_number ?? null,
     }
   })
 }

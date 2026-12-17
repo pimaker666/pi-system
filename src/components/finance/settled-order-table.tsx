@@ -38,6 +38,7 @@ const COLUMNS = [
   '店铺',
   '业务员',
   '订单号',
+  '发货单号',
   '发货分类',
   '产品名称',
   '数量',
@@ -247,12 +248,19 @@ export function SettledOrderTable({ rows }: SettledOrderTableProps) {
                           {row.customer_name || '—'}
                         </div>
                       </TableCell>
+                      <TableCell
+                        rowSpan={rowSpan}
+                        className={mergedCn(7, 'max-w-40 whitespace-normal break-words text-xs')}
+                        title={row.shipping_number ?? undefined}
+                      >
+                        {row.shipping_number || '—'}
+                      </TableCell>
                     </>
                   )}
-                  <TableCell className={cellCn(7)}>
+                  <TableCell className={cellCn(8)}>
                     {row.shipping_category ? SHIPPING_LABELS[row.shipping_category] : '—'}
                   </TableCell>
-                  <TableCell className={cellCn(8, 'min-w-52')}>
+                  <TableCell className={cellCn(9, 'min-w-52')}>
                     <div className="font-medium">{row.product_name}</div>
                     {row.product_name_snapshot &&
                       row.product_name_snapshot.trim().toLocaleLowerCase() !==
@@ -265,19 +273,19 @@ export function SettledOrderTable({ rows }: SettledOrderTableProps) {
                       <div className="mt-0.5 text-xs text-muted-foreground">{row.product_sku}</div>
                     )}
                   </TableCell>
-                  <TableCell className={cellCn(9, 'text-right tabular-nums')}>
+                  <TableCell className={cellCn(10, 'text-right tabular-nums')}>
                     {quantityText(row.quantity)}
                   </TableCell>
-                  <TableCell className={cellCn(10, 'tabular-nums')}>
+                  <TableCell className={cellCn(11, 'tabular-nums')}>
                     {formatCostValue(row.unit_cost)}
                   </TableCell>
-                  <TableCell className={cellCn(11, 'tabular-nums')}>
+                  <TableCell className={cellCn(12, 'tabular-nums')}>
                     {formatCostValue(row.total_cost)}
                   </TableCell>
-                  <TableCell className={cellCn(12, 'whitespace-nowrap text-xs text-muted-foreground')}>
+                  <TableCell className={cellCn(13, 'whitespace-nowrap text-xs text-muted-foreground')}>
                     {row.settled_by_name ?? '—'}
                   </TableCell>
-                  <TableCell className={cellCn(13, 'whitespace-nowrap')}>
+                  <TableCell className={cellCn(14, 'whitespace-nowrap')}>
                     <div className="flex items-center gap-2">
                       <Button
                         type="button"

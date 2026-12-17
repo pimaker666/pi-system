@@ -354,6 +354,8 @@ export interface SettledOrderRow {
   order_id: string
   order_number: string
   external_order_number: string | null
+  /** 订单发货单号（business_orders.daily_shipping_number）；未登记为 null。 */
+  shipping_number: string | null
   order_date: string
   shop_name: string | null
   shop_group_name: string | null

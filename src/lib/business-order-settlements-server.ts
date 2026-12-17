@@ -62,6 +62,7 @@ interface SettlementQueryRow {
       id: string
       order_number: string
       external_order_number: string | null
+      daily_shipping_number: string | null
       order_date: string
       currency: CurrencyCode
       exchange_rate_to_cny: number | string | null
@@ -98,7 +99,7 @@ const SELECT = `
     product_received_amount,
     line_amount,
     order:business_orders!inner(
-      id, order_number, external_order_number, order_date, currency, exchange_rate_to_cny,
+      id, order_number, external_order_number, daily_shipping_number, order_date, currency, exchange_rate_to_cny,
       status, closed_at, voided_at,
       shop_name_snapshot, shop_group_name_snapshot, customer_snapshot,
       customer:customers!customer_id(country),
@@ -388,6 +389,7 @@ export async function fetchSettledOrders(
       order_id: order.id,
       order_number: order.order_number,
       external_order_number: order.external_order_number,
+      shipping_number: order.daily_shipping_number?.trim() || null,
       order_date: order.order_date,
       shop_name: order.shop_name_snapshot,
       shop_group_name: order.shop_group_name_snapshot,

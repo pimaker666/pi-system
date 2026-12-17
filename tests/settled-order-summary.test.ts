@@ -18,6 +18,7 @@ function row(overrides: Partial<SettledOrderRow> & { order_id: string; period: s
     business_order_item_id: `${overrides.order_id}-${overrides.product_name ?? 'p'}-${overrides.period}`,
     order_number: overrides.order_id,
     external_order_number: null,
+    shipping_number: null,
     order_date: '2026-09-10',
     shop_name: '佛山京妍',
     shop_group_name: null,
