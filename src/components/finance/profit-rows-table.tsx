@@ -362,15 +362,15 @@ export function ProfitRowsTable({
                 )}
               >
                 {warning ? (
+                  // 预警图标、金额与「实收亏损」徽标同行：徽标原先独占第二行，把预警行
+                  // 行高撑到 65px；并成一行后与普通行一致。徽标不参与压缩，悬停仍可看明细。
                   <span
-                    className="inline-flex flex-col items-end gap-0.5"
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap"
                     title={`实收 ${money(row.received_amount)}，利润 ${money(row.profit_amount)}：实收未能覆盖成本与费用`}
                   >
-                    <span className="inline-flex items-center gap-1">
-                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                      {maskMoneyText(hidden, money(row.profit_amount))}
-                    </span>
-                    <span className="rounded bg-rose-100 px-1.5 py-px text-[10px] font-medium leading-4 text-rose-700">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                    {maskMoneyText(hidden, money(row.profit_amount))}
+                    <span className="shrink-0 rounded bg-rose-100 px-1.5 py-px text-[10px] font-medium leading-4 text-rose-700">
                       实收亏损
                     </span>
                   </span>
