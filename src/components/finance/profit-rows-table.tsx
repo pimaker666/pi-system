@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, Download } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -121,6 +121,59 @@ export function ProfitRowsTable({
 }) {
   const hidden = useProfitHidden()
   const [sort, setSort] = useState<ProfitSortState | null>(null)
+  const tableRef = useRef<HTMLTableElement>(null)
+
+  // 明细表默认只有 560px 高，滚轮一旦落在表内就被表格接管，页面停在半空、
+  // 表头卡在屏幕中间只露出半屏。这里让表格高度跟着可视区走，并且只有当表格
+  // 已经整屏铺满（贴到内容区顶部）后才接管滚轮：此前滚轮继续滚动页面，把表格
+  // 「拉」到顶满一屏，之后才在表内滚动行。
+  useEffect(() => {
+    const scroller = tableRef.current?.parentElement
+    const section = scroller?.closest('section')
+    const main = scroller?.closest('main')
+    if (!scroller || !section || !main) return
+
+    // 高度按可视区精确计算：内容区高度 − 上下内边距 − 区块标题栏与边框。
+    const fit = () => {
+      const style = getComputedStyle(main)
+      const padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0)
+      const chrome = section.clientHeight - scroller.offsetHeight
+      const height = Math.max(120, Math.floor(main.clientHeight - padding - chrome - 2))
+      const next = `${height}px`
+      if (scroller.style.maxHeight !== next) scroller.style.maxHeight = next
+    }
+
+    const sync = () => {
+      const atBottom = main.scrollTop + main.clientHeight >= main.scrollHeight - 4
+      const fullyVisible =
+        scroller.getBoundingClientRect().bottom <= main.getBoundingClientRect().bottom + 4
+      const next = atBottom || fullyVisible ? 'auto' : 'hidden'
+      if (scroller.style.overflowY !== next) scroller.style.overflowY = next
+    }
+
+    const onViewport = () => {
+      fit()
+      sync()
+    }
+
+    fit()
+    sync()
+    const observer = new ResizeObserver(onViewport)
+    observer.observe(main)
+    observer.observe(section)
+    main.addEventListener('scroll', sync, { passive: true })
+    window.addEventListener('resize', onViewport)
+    // 后台标签页不派发 ResizeObserver，切回来时补算一次高度。
+    document.addEventListener('visibilitychange', onViewport)
+    return () => {
+      observer.disconnect()
+      main.removeEventListener('scroll', sync)
+      window.removeEventListener('resize', onViewport)
+      document.removeEventListener('visibilitychange', onViewport)
+      scroller.style.maxHeight = ''
+      scroller.style.overflowY = ''
+    }
+  }, [])
 
   const sortedRows = useMemo(
     () => (sort ? sortProfitRows(rows, sort.key, sort.direction) : rows),
@@ -180,7 +233,11 @@ export function ProfitRowsTable({
           )}
         </div>
       </div>
-      <Table className="min-w-[1780px]" containerClassName="max-h-[560px]">
+      <Table
+        ref={tableRef}
+        className="min-w-[1780px]"
+        containerClassName="max-h-[calc(100vh_-_11rem)]"
+      >
         <TableHeader>
           <TableRow>
             <TableHead className="sticky top-0 z-20 bg-background shadow-sm">归属月</TableHead>
