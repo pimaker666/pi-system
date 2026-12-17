@@ -71,11 +71,11 @@ function Metric({
   return (
     <Card className={accent ? 'border-primary/25 bg-primary/[0.04]' : undefined}>
       <CardContent className="p-4">
-        <div className={`text-sm ${accent ? 'text-primary' : 'text-muted-foreground'}`}>{label}</div>
-        <div className={`mt-1 text-xl font-semibold tabular-nums ${accent ? 'text-primary' : ''}`}>
+        <div className={`text-base ${accent ? 'text-primary' : 'text-muted-foreground'}`}>{label}</div>
+        <div className={`mt-1 text-2xl font-semibold tabular-nums ${accent ? 'text-primary' : ''}`}>
           {value}
         </div>
-        {note && <div className="mt-1 text-xs leading-5 text-muted-foreground">{note}</div>}
+        {note && <div className="mt-1 text-sm leading-5 text-muted-foreground">{note}</div>}
       </CardContent>
     </Card>
   )
@@ -84,7 +84,7 @@ function Metric({
 function HiddenBlock({ label = '数据已隐藏' }: { label?: string }) {
   return (
     <div
-      className="flex h-full min-h-24 w-full items-center justify-center rounded-lg text-xs font-medium text-muted-foreground"
+      className="flex h-full min-h-24 w-full items-center justify-center rounded-lg text-sm font-medium text-muted-foreground"
       style={{
         backgroundImage:
           'repeating-linear-gradient(135deg, #eef2f7 0, #eef2f7 10px, #e5eaf2 10px, #e5eaf2 20px)',
@@ -108,10 +108,10 @@ function Top10Panel({
     <section className="rounded-xl border bg-card">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3">
         <div>
-          <h2 className="text-sm font-medium">客户实收 vs 订单利润 TOP10</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">按客户实收降序 · 利润率为订单利润 / 实收</p>
+          <h2 className="text-base font-medium">客户实收 vs 订单利润 TOP10</h2>
+          <p className="mt-0.5 text-sm text-muted-foreground">按客户实收降序 · 利润率为订单利润 / 实收</p>
         </div>
-        <div className="flex items-center gap-3 text-xs text-muted-foreground">
+        <div className="flex items-center gap-3 text-sm text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
             <i className="h-2 w-2 rounded-sm bg-blue-500" />
             实收
@@ -124,7 +124,7 @@ function Top10Panel({
       </div>
       <div className="space-y-3 p-5">
         {customers.length === 0 && (
-          <div className="py-8 text-center text-sm text-muted-foreground">所选范围暂无已双结清商品行</div>
+          <div className="py-8 text-center text-base text-muted-foreground">所选范围暂无已双结清商品行</div>
         )}
         {customers.map((customer, index) => {
           const receivedWidth = maxReceived > 0 ? (customer.received / maxReceived) * 100 : 0
@@ -132,8 +132,8 @@ function Top10Panel({
             maxReceived > 0 ? Math.min(100, (Math.abs(customer.profit) / maxReceived) * 100) : 0
           return (
             <div key={customer.key} className="space-y-1.5">
-              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
-                <span className="w-5 shrink-0 text-xs tabular-nums text-muted-foreground">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-base">
+                <span className="w-5 shrink-0 text-sm tabular-nums text-muted-foreground">
                   {index + 1}
                 </span>
                 <span className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -141,18 +141,18 @@ function Top10Panel({
                   <span className="min-w-0 truncate font-medium" title={customer.name}>
                     {customer.name}
                   </span>
-                  <span className="shrink-0 text-[11px] font-normal text-muted-foreground">
+                  <span className="shrink-0 text-[13px] font-normal text-muted-foreground">
                     {customer.country ? formatCountryName(customer.country) : UNKNOWN_COUNTRY_LABEL}
                   </span>
                 </span>
-                <span className="text-xs tabular-nums text-muted-foreground">
+                <span className="text-sm tabular-nums text-muted-foreground">
                   实收 {maskMoneyText(hidden, money(customer.received))}
                 </span>
-                <span className="text-xs tabular-nums text-muted-foreground">
+                <span className="text-sm tabular-nums text-muted-foreground">
                   利润 {maskMoneyText(hidden, money(customer.profit))}
                 </span>
                 <span
-                  className={`rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums ${marginClass(customer.margin)} ${marginPillClass(customer.margin)}`}
+                  className={`rounded-full px-1.5 py-0.5 text-[13px] font-medium tabular-nums ${marginClass(customer.margin)} ${marginPillClass(customer.margin)}`}
                 >
                   {maskPercentText(hidden, percent(customer.margin))}
                 </span>
@@ -199,21 +199,21 @@ function ConcentrationPanel({
   return (
     <section className="rounded-xl border bg-card">
       <div className="border-b px-5 py-3">
-        <h2 className="text-sm font-medium">客户集中度</h2>
-        <p className="mt-0.5 text-xs text-muted-foreground">
+        <h2 className="text-base font-medium">客户集中度</h2>
+        <p className="mt-0.5 text-sm text-muted-foreground">
           按实收排名分段 · 各段占比互不叠加 · 共 {maskCountText(hidden, analysis.totals.customerCount)} 位客户
         </p>
       </div>
       <div className="space-y-3 p-5">
         {analysis.concentration.map((row) => (
           <div key={row.label} className="grid grid-cols-[84px_1fr] items-center gap-3">
-            <div className="text-xs text-muted-foreground">
+            <div className="text-sm text-muted-foreground">
               <div className="font-medium text-foreground">{row.label}</div>
               <div>{maskCountText(hidden, row.count)} 家</div>
             </div>
             <div className="space-y-1.5">
               <div className="flex items-center gap-2">
-                <span className="w-7 shrink-0 text-[11px] text-blue-600">实收</span>
+                <span className="w-7 shrink-0 text-[13px] text-blue-600">实收</span>
                 <div
                   className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100"
                   style={hidden ? HIDDEN_BAR_STYLE : undefined}
@@ -225,12 +225,12 @@ function ConcentrationPanel({
                     />
                   )}
                 </div>
-                <span className="w-14 text-right text-xs font-medium tabular-nums text-blue-600">
+                <span className="w-14 text-right text-sm font-medium tabular-nums text-blue-600">
                   {maskPercentText(hidden, percent(row.receivedShare))}
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                <span className="w-7 shrink-0 text-[11px] text-emerald-600">利润</span>
+                <span className="w-7 shrink-0 text-[13px] text-emerald-600">利润</span>
                 <div
                   className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100"
                   style={hidden ? HIDDEN_BAR_STYLE : undefined}
@@ -243,7 +243,7 @@ function ConcentrationPanel({
                   )}
                 </div>
                 <span
-                  className={`w-14 text-right text-xs font-medium tabular-nums ${row.profit >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}
+                  className={`w-14 text-right text-sm font-medium tabular-nums ${row.profit >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}
                 >
                   {maskPercentText(hidden, percent(row.profitShare))}
                 </span>
@@ -251,7 +251,7 @@ function ConcentrationPanel({
             </div>
           </div>
         ))}
-        <div className="flex items-center gap-4 border-t pt-3 text-xs text-muted-foreground">
+        <div className="flex items-center gap-4 border-t pt-3 text-sm text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
             <i className="h-2 w-2 rounded-sm bg-blue-500" />
             实收占比
@@ -278,22 +278,22 @@ function Top5CustomerTable({
   return (
     <div className="border-t pt-3">
       <div className="mb-1.5 flex items-baseline justify-between">
-        <h3 className="text-xs font-medium">TOP5 客户明细</h3>
-        <span className="text-[11px] text-muted-foreground">按实收降序</span>
+        <h3 className="text-sm font-medium">TOP5 客户明细</h3>
+        <span className="text-[13px] text-muted-foreground">按实收降序</span>
       </div>
       {customers.length === 0 ? (
-        <p className="py-3 text-center text-xs text-muted-foreground">所选范围暂无客户</p>
+        <p className="py-3 text-center text-sm text-muted-foreground">所选范围暂无客户</p>
       ) : (
-        <table className="w-full table-fixed text-xs">
+        <table className="w-full table-fixed text-sm">
           <colgroup>
             <col className="w-5" />
             <col />
-            <col className="w-[78px]" />
-            <col className="w-[72px]" />
-            <col className="w-[52px]" />
+            <col className="w-[96px]" />
+            <col className="w-[88px]" />
+            <col className="w-[60px]" />
           </colgroup>
           <thead>
-            <tr className="text-[11px] text-muted-foreground">
+            <tr className="text-[13px] text-muted-foreground">
               <th className="pb-1.5 text-left font-normal">#</th>
               <th className="pb-1.5 text-left font-normal">客户</th>
               <th className="pb-1.5 text-right font-normal">实收</th>
@@ -312,7 +312,7 @@ function Top5CustomerTable({
                       {customer.name}
                     </span>
                   </div>
-                  <div className="mt-0.5 truncate text-[10px] font-normal text-muted-foreground">
+                  <div className="mt-0.5 truncate text-[12px] font-normal text-muted-foreground">
                     {customer.country ? formatCountryName(customer.country) : UNKNOWN_COUNTRY_LABEL}
                   </div>
                 </td>
@@ -376,22 +376,22 @@ function CountryDetailPanel({
     <section className="rounded-xl border bg-card">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3">
         <div>
-          <h2 className="text-sm font-medium">国家 / 地区明细</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
+          <h2 className="text-base font-medium">国家 / 地区明细</h2>
+          <p className="mt-0.5 text-sm text-muted-foreground">
             按客户档案当前国家归集 · 实收占比以本页全部实收为分母
           </p>
         </div>
-        <span className="text-xs text-muted-foreground">
+        <span className="text-sm text-muted-foreground">
           覆盖 {maskCountText(hidden, analysis.totals.countryCount)} 个国家/地区
         </span>
       </div>
       <div className="overflow-x-auto p-5">
         {rows.length === 0 ? (
-          <div className="py-8 text-center text-sm text-muted-foreground">所选范围暂无客户国家</div>
+          <div className="py-8 text-center text-base text-muted-foreground">所选范围暂无客户国家</div>
         ) : (
-          <table className="w-full min-w-[560px] text-xs">
+          <table className="w-full min-w-[660px] text-sm">
             <thead>
-              <tr className="text-[11px] text-muted-foreground">
+              <tr className="text-[13px] text-muted-foreground">
                 <th className="w-6 pb-2 text-left font-normal">#</th>
                 <th className="pb-2 text-left font-normal">国家 / 地区</th>
                 <th className="w-14 pb-2 text-right font-normal">客户</th>
@@ -482,22 +482,22 @@ function CountryInsightPanel({
   return (
     <section className="rounded-xl border bg-card">
       <div className="border-b px-5 py-3">
-        <h2 className="text-sm font-medium">国家分析要点</h2>
-        <p className="mt-0.5 text-xs text-muted-foreground">市场集中度、利润效率与数据缺口</p>
+        <h2 className="text-base font-medium">国家分析要点</h2>
+        <p className="mt-0.5 text-sm text-muted-foreground">市场集中度、利润效率与数据缺口</p>
       </div>
-      <div className="space-y-3 p-5 text-xs">
+      <div className="space-y-3 p-5 text-sm">
         {topCountry ? (
           <div className="rounded-lg bg-muted/50 px-3 py-2.5">
-            <div className="text-[11px] text-muted-foreground">TOP1 市场</div>
+            <div className="text-[13px] text-muted-foreground">TOP1 市场</div>
             <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1">
               <CountryFlag country={topCountry.country} />
-              <span className="text-sm font-medium">{topCountry.name}</span>
+              <span className="text-base font-medium">{topCountry.name}</span>
               <span className="text-muted-foreground">
                 实收占比 {maskPercentText(hidden, percent(topCountry.receivedShare))} · 利润占比{' '}
                 {maskPercentText(hidden, percent(topCountry.profitShare))}
               </span>
             </div>
-            <div className="mt-1 text-[11px] text-muted-foreground">
+            <div className="mt-1 text-[13px] text-muted-foreground">
               {maskCountText(hidden, topCountry.customerCount)} 位客户 · 利润率{' '}
               <span className={`font-medium ${marginClass(topCountry.margin)}`}>
                 {maskPercentText(hidden, percent(topCountry.margin))}
@@ -510,14 +510,14 @@ function CountryInsightPanel({
 
         <div className="grid grid-cols-2 gap-2">
           <div className="rounded-lg border px-3 py-2">
-            <div className="text-[11px] text-muted-foreground">覆盖国家/地区</div>
-            <div className="mt-0.5 text-base font-semibold tabular-nums">
+            <div className="text-[13px] text-muted-foreground">覆盖国家/地区</div>
+            <div className="mt-0.5 text-lg font-semibold tabular-nums">
               {maskCountText(hidden, analysis.totals.countryCount)}
             </div>
           </div>
           <div className="rounded-lg border px-3 py-2">
-            <div className="text-[11px] text-muted-foreground">TOP3 实收占比</div>
-            <div className="mt-0.5 text-base font-semibold tabular-nums">
+            <div className="text-[13px] text-muted-foreground">TOP3 实收占比</div>
+            <div className="mt-0.5 text-lg font-semibold tabular-nums">
               {maskPercentText(hidden, percent(analysis.topThreeReceivedShare))}
             </div>
           </div>
@@ -525,7 +525,7 @@ function CountryInsightPanel({
 
         {bestMarginCountry && weakestMarginCountry && (
           <div className="rounded-lg border px-3 py-2">
-            <div className="text-[11px] text-muted-foreground">利润效率（实收占比 ≥ 5% 的国家）</div>
+            <div className="text-[13px] text-muted-foreground">利润效率（实收占比 ≥ 5% 的国家）</div>
             <div className="mt-1 space-y-1">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex min-w-0 items-center gap-1.5">
@@ -585,7 +585,7 @@ function QuadrantPanel({
   const { quadrant } = analysis
   const width = 680
   const height = 380
-  const padding = { top: 22, right: 24, bottom: 46, left: 56 }
+  const padding = { top: 26, right: 40, bottom: 52, left: 64 }
   const plotWidth = width - padding.left - padding.right
   const plotHeight = height - padding.top - padding.bottom
 
@@ -651,18 +651,18 @@ function QuadrantPanel({
     <section className="rounded-xl border bg-card">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3">
         <div>
-          <h2 className="text-sm font-medium">客户利润四象限</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
+          <h2 className="text-base font-medium">客户利润四象限</h2>
+          <p className="mt-0.5 text-sm text-muted-foreground">
             横轴为客户实收（对数），纵轴为订单利润率；以实收中位数和整体加权利润率分界
           </p>
         </div>
-        <span className="text-xs text-muted-foreground">
+        <span className="text-sm text-muted-foreground">
           有效样本 {maskCountText(hidden, quadrant.points.length)}
         </span>
       </div>
       <div className="p-5">
         {quadrant.points.length < 4 ? (
-          <div className="py-12 text-center text-sm text-muted-foreground">
+          <div className="py-12 text-center text-base text-muted-foreground">
             有效客户不足 4 位，暂不绘制四象限
           </div>
         ) : hidden ? (
@@ -714,7 +714,7 @@ function QuadrantPanel({
                   x={padding.left - 8}
                   y={tick.y + 3}
                   textAnchor="end"
-                  fontSize="10"
+                  fontSize="16"
                   fill="#64748b"
                 >
                   {tick.value.toFixed(0)}%
@@ -735,7 +735,7 @@ function QuadrantPanel({
                   x={tick.x}
                   y={padding.top + plotHeight + 16}
                   textAnchor="middle"
-                  fontSize="10"
+                  fontSize="16"
                   fill="#64748b"
                 >
                   {formatCnyCompact(tick.value)}
@@ -758,14 +758,14 @@ function QuadrantPanel({
               stroke="#94a3b8"
               strokeDasharray="4 4"
             />
-            <text x={padding.left + 6} y={padding.top + 14} fontSize="10" fill="#b45309">
+            <text x={padding.left + 6} y={padding.top + 14} fontSize="16" fill="#b45309">
               低实收 · 高利润
             </text>
             <text
               x={padding.left + plotWidth - 6}
               y={padding.top + 14}
               textAnchor="end"
-              fontSize="10"
+              fontSize="16"
               fill="#047857"
             >
               高实收 · 高利润
@@ -774,7 +774,7 @@ function QuadrantPanel({
               x={padding.left + plotWidth - 6}
               y={padding.top + plotHeight - 8}
               textAnchor="end"
-              fontSize="10"
+              fontSize="16"
               fill="#1d4ed8"
             >
               高实收 · 低利润
@@ -782,7 +782,7 @@ function QuadrantPanel({
             <text
               x={padding.left + 6}
               y={padding.top + plotHeight - 8}
-              fontSize="10"
+              fontSize="16"
               fill="#64748b"
             >
               低实收 · 低利润
@@ -812,7 +812,7 @@ function QuadrantPanel({
               x={padding.left + plotWidth / 2}
               y={height - 10}
               textAnchor="middle"
-              fontSize="10"
+              fontSize="16"
               fill="#94a3b8"
             >
               客户实收（元，对数刻度）
@@ -820,12 +820,12 @@ function QuadrantPanel({
           </svg>
         )}
         {sortedMargins.length >= 8 && (
-          <p className="mt-1 text-[11px] text-muted-foreground">
+          <p className="mt-1 text-[13px] text-muted-foreground">
             纵轴按 P5–P95 展示，超出范围的客户贴边绘制；悬停散点可查看真实利润率。
           </p>
         )}
         {labels.length > 0 && (
-          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[13px] text-muted-foreground">
             <span className="font-medium text-foreground">TOP5</span>
             {labels.map((point) => (
               <span
@@ -842,21 +842,21 @@ function QuadrantPanel({
             ))}
           </div>
         )}
-        <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="mt-3 grid gap-2 sm:grid-cols-2">
           {summary.map((item) => (
             <div key={item.key} className={`rounded-lg px-3 py-2 ${item.className}`}>
-              <div className="flex items-center justify-between text-xs font-medium">
+              <div className="flex items-center justify-between text-sm font-medium">
                 <span>{item.label}</span>
                 <span className="tabular-nums">
                   {maskCountText(hidden, quadrant.counts[item.key])}
                 </span>
               </div>
-              <div className="mt-0.5 text-[11px] opacity-75">{item.note}</div>
+              <div className="mt-0.5 text-[13px] opacity-75">{item.note}</div>
             </div>
           ))}
         </div>
         {quadrant.excludedCount > 0 && (
-          <p className="mt-2 text-xs text-muted-foreground">
+          <p className="mt-2 text-sm text-muted-foreground">
             另有 {maskCountText(hidden, quadrant.excludedCount)} 位客户因实收为 0 未纳入散点图。
           </p>
         )}
@@ -875,7 +875,7 @@ function CountryQuadrantPanel({
   const { quadrant } = analysis
   const width = 720
   const height = 380
-  const padding = { top: 22, right: 24, bottom: 46, left: 56 }
+  const padding = { top: 26, right: 40, bottom: 52, left: 64 }
   const plotWidth = width - padding.left - padding.right
   const plotHeight = height - padding.top - padding.bottom
 
@@ -943,18 +943,18 @@ function CountryQuadrantPanel({
     <section className="rounded-xl border bg-card">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3">
         <div>
-          <h2 className="text-sm font-medium">国家/地区利润四象限</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
+          <h2 className="text-base font-medium">国家/地区利润四象限</h2>
+          <p className="mt-0.5 text-sm text-muted-foreground">
             仅国际站 · 横轴为国家实收（对数），纵轴为国家订单利润率；以国家实收中位数和参与绘图国家的加权利润率分界
           </p>
         </div>
-        <span className="text-xs text-muted-foreground">
+        <span className="text-sm text-muted-foreground">
           有效样本 {maskCountText(hidden, quadrant.points.length)}
         </span>
       </div>
       <div className="p-5">
         {quadrant.points.length < 4 ? (
-          <div className="py-12 text-center text-sm text-muted-foreground">
+          <div className="py-12 text-center text-base text-muted-foreground">
             有效国家不足 4 个，暂不绘制四象限
           </div>
         ) : hidden ? (
@@ -1006,7 +1006,7 @@ function CountryQuadrantPanel({
                   x={padding.left - 8}
                   y={tick.y + 3}
                   textAnchor="end"
-                  fontSize="10"
+                  fontSize="12"
                   fill="#64748b"
                 >
                   {tick.value.toFixed(0)}%
@@ -1027,7 +1027,7 @@ function CountryQuadrantPanel({
                   x={tick.x}
                   y={padding.top + plotHeight + 16}
                   textAnchor="middle"
-                  fontSize="10"
+                  fontSize="12"
                   fill="#64748b"
                 >
                   {formatCnyCompact(tick.value)}
@@ -1050,14 +1050,14 @@ function CountryQuadrantPanel({
               stroke="#94a3b8"
               strokeDasharray="4 4"
             />
-            <text x={padding.left + 6} y={padding.top + 14} fontSize="10" fill="#b45309">
+            <text x={padding.left + 6} y={padding.top + 14} fontSize="12" fill="#b45309">
               低实收 · 高利润
             </text>
             <text
               x={padding.left + plotWidth - 6}
               y={padding.top + 14}
               textAnchor="end"
-              fontSize="10"
+              fontSize="12"
               fill="#047857"
             >
               高实收 · 高利润
@@ -1066,7 +1066,7 @@ function CountryQuadrantPanel({
               x={padding.left + plotWidth - 6}
               y={padding.top + plotHeight - 8}
               textAnchor="end"
-              fontSize="10"
+              fontSize="12"
               fill="#1d4ed8"
             >
               高实收 · 低利润
@@ -1074,7 +1074,7 @@ function CountryQuadrantPanel({
             <text
               x={padding.left + 6}
               y={padding.top + plotHeight - 8}
-              fontSize="10"
+              fontSize="12"
               fill="#64748b"
             >
               低实收 · 低利润
@@ -1104,7 +1104,7 @@ function CountryQuadrantPanel({
               x={padding.left + plotWidth / 2}
               y={height - 10}
               textAnchor="middle"
-              fontSize="10"
+              fontSize="12"
               fill="#94a3b8"
             >
               国家实收（元，对数刻度）
@@ -1112,12 +1112,12 @@ function CountryQuadrantPanel({
           </svg>
         )}
         {sortedMargins.length >= 8 && (
-          <p className="mt-1 text-[11px] text-muted-foreground">
+          <p className="mt-1 text-[13px] text-muted-foreground">
             纵轴按 P5–P95 展示，超出范围的国家贴边绘制；悬停散点可查看真实利润率。
           </p>
         )}
         {topCountries.length > 0 && (
-          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[13px] text-muted-foreground">
             <span className="font-medium text-foreground">TOP5 国家</span>
             {topCountries.map((point) => (
               <span
@@ -1134,20 +1134,20 @@ function CountryQuadrantPanel({
             ))}
           </div>
         )}
-        <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="mt-3 grid gap-2 sm:grid-cols-2">
           {summary.map((item) => (
             <div key={item.key} className={`rounded-lg px-3 py-2 ${item.className}`}>
-              <div className="flex items-center justify-between text-xs font-medium">
+              <div className="flex items-center justify-between text-sm font-medium">
                 <span>{item.label}</span>
                 <span className="tabular-nums">
                   {maskCountText(hidden, quadrant.counts[item.key])}
                 </span>
               </div>
-              <div className="mt-0.5 text-[11px] opacity-75">{item.note}</div>
+              <div className="mt-0.5 text-[13px] opacity-75">{item.note}</div>
             </div>
           ))}
         </div>
-        <p className="mt-2 text-xs text-muted-foreground">
+        <p className="mt-2 text-sm text-muted-foreground">
           未填写国家不参与绘图
           {quadrant.excludedCount > 0
             ? `；另有 ${maskCountText(hidden, quadrant.excludedCount)} 个国家/地区因实收为 0 或利润率不可计算未纳入。`
@@ -1169,17 +1169,17 @@ function OrderTierPanel({
     <section className="rounded-xl border bg-card">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3">
         <div>
-          <h2 className="text-sm font-medium">单据金额分层</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
+          <h2 className="text-base font-medium">单据金额分层</h2>
+          <p className="mt-0.5 text-sm text-muted-foreground">
             按订单实收分档 · 订单数 {maskCountText(hidden, analysis.totals.orderCount)}
           </p>
         </div>
-        <span className="text-xs text-muted-foreground">P25 / P50 / P75 / P90 动态分档</span>
+        <span className="text-sm text-muted-foreground">P25 / P50 / P75 / P90 动态分档</span>
       </div>
       <div className="overflow-x-auto p-5">
-        <table className="w-full min-w-[520px] text-sm">
+        <table className="w-full min-w-[600px] text-base">
           <thead>
-            <tr className="border-b text-xs text-muted-foreground">
+            <tr className="border-b text-sm text-muted-foreground">
               <th className="pb-2 text-left font-medium">金额分层</th>
               <th className="pb-2 text-right font-medium">订单数</th>
               <th className="pb-2 text-right font-medium">实收</th>
@@ -1191,19 +1191,19 @@ function OrderTierPanel({
           <tbody>
             {analysis.orderTiers.map((tier, index) => (
               <tr key={tier.key} className="border-b last:border-0">
-                <td className="py-2.5 pr-2 text-xs">
+                <td className="py-2.5 pr-2 text-sm">
                   {hidden ? `分层 ${index + 1}` : tier.label}
                 </td>
-                <td className="py-2.5 text-right text-xs tabular-nums">
+                <td className="py-2.5 text-right text-sm tabular-nums">
                   {maskCountText(hidden, tier.orderCount)}
                 </td>
-                <td className="py-2.5 text-right text-xs tabular-nums">
+                <td className="py-2.5 text-right text-sm tabular-nums">
                   {maskMoneyText(hidden, money(tier.received))}
                 </td>
-                <td className="py-2.5 text-right text-xs tabular-nums">
+                <td className="py-2.5 text-right text-sm tabular-nums">
                   {maskMoneyText(hidden, money(tier.profit))}
                 </td>
-                <td className={`py-2.5 text-right text-xs tabular-nums ${marginClass(tier.margin)}`}>
+                <td className={`py-2.5 text-right text-sm tabular-nums ${marginClass(tier.margin)}`}>
                   {maskPercentText(hidden, percent(tier.margin))}
                 </td>
                 <td className="py-2.5 pl-4">
@@ -1221,7 +1221,7 @@ function OrderTierPanel({
                         />
                       )}
                     </div>
-                    <span className="w-12 text-right text-[11px] tabular-nums text-muted-foreground">
+                    <span className="w-12 text-right text-[13px] tabular-nums text-muted-foreground">
                       {maskPercentText(hidden, percent(tier.receivedShare))}
                     </span>
                   </div>
@@ -1230,7 +1230,7 @@ function OrderTierPanel({
             ))}
             {analysis.orderTiers.length === 0 && (
               <tr>
-                <td colSpan={6} className="py-8 text-center text-sm text-muted-foreground">
+                <td colSpan={6} className="py-8 text-center text-base text-muted-foreground">
                   暂无订单
                 </td>
               </tr>
@@ -1294,23 +1294,23 @@ export function CustomerProfitPreview({
         </button>
         <div className="min-w-0 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
+            <div className="inline-flex rounded-full bg-primary/10 px-2.5 py-1 text-sm font-semibold text-primary">
               利润分析 · 客户维度
             </div>
-            <span className="rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground">
+            <span className="rounded-full border px-2 py-0.5 text-[13px] text-muted-foreground">
               只读预览
             </span>
             <Link
               href="/finance/profit"
-              className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+              className="inline-flex items-center gap-1 text-sm text-primary hover:underline"
             >
               <ArrowLeft className="h-3 w-3" />
               返回利润核算
             </Link>
           </div>
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">客户利润分析</h1>
-            <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
+            <h1 className="text-3xl font-semibold tracking-tight">客户利润分析</h1>
+            <p className="mt-1 max-w-3xl text-base leading-6 text-muted-foreground">
               沿用利润核算口径，按客户汇总已双结清商品行的实收与订单利润，并按订单币种区分
               1688（人民币订单）与国际站（美元订单）。不改变订单利润计算，金额统一折算为人民币，
               客户名称优先取下单时快照。
@@ -1328,7 +1328,7 @@ export function CustomerProfitPreview({
 
       <section className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-xl border bg-card px-4 py-3">
         <div className="flex items-center gap-3">
-          <span className="text-xs font-medium text-muted-foreground">业务线</span>
+          <span className="text-sm font-medium text-muted-foreground">业务线</span>
           <div className="inline-flex rounded-lg border bg-muted/40 p-0.5" role="group" aria-label="按业务线筛选">
             {([
               ['all', '全部', allOrderCount],
@@ -1340,21 +1340,21 @@ export function CustomerProfitPreview({
                 type="button"
                 onClick={() => setLineFilter(value)}
                 aria-pressed={lineFilter === value}
-                className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                className={`rounded-md px-3 py-1 text-sm font-medium transition-colors ${
                   lineFilter === value
                     ? 'bg-background text-foreground shadow-sm'
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
                 {label}
-                <span className="ml-1 text-[11px] font-normal tabular-nums text-muted-foreground">
+                <span className="ml-1 text-[13px] font-normal tabular-nums text-muted-foreground">
                   {maskCountText(hidden, count)}
                 </span>
               </button>
             ))}
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground">
           {businessLines.map((item) => (
             <span key={item.line} className="tabular-nums">
               <span className="font-medium text-foreground">{item.label}</span>
@@ -1422,7 +1422,7 @@ export function CustomerProfitPreview({
         <OrderTierPanel analysis={analysis} hidden={hidden} />
       </div>
 
-      <section className="rounded-xl border border-dashed bg-muted/20 px-5 py-4 text-xs leading-6 text-muted-foreground">
+      <section className="rounded-xl border border-dashed bg-muted/20 px-5 py-4 text-sm leading-6 text-muted-foreground">
         <p>
           <b className="font-medium text-foreground">口径说明：</b>
           仅统计订单未作废、商品行已完成成本结清和提成结清（确认状态）的记录；美元订单还需已填写结清汇率，金额统一折算为人民币。

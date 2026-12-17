@@ -94,11 +94,11 @@ function Metric({
   return (
     <Card className={accent ? 'border-primary/25 bg-primary/[0.04]' : undefined}>
       <CardContent className="p-4">
-        <div className={`text-sm ${accent ? 'text-primary' : 'text-muted-foreground'}`}>{label}</div>
-        <div className={`mt-1 text-xl font-semibold tabular-nums ${accent ? 'text-primary' : ''}`}>
+        <div className={`text-base ${accent ? 'text-primary' : 'text-muted-foreground'}`}>{label}</div>
+        <div className={`mt-1 text-2xl font-semibold tabular-nums ${accent ? 'text-primary' : ''}`}>
           {value}
         </div>
-        {note && <div className="mt-1 text-xs leading-5 text-muted-foreground">{note}</div>}
+        {note && <div className="mt-1 text-sm leading-5 text-muted-foreground">{note}</div>}
       </CardContent>
     </Card>
   )
@@ -107,7 +107,7 @@ function Metric({
 function HiddenBlock({ label = '数据已隐藏' }: { label?: string }) {
   return (
     <div
-      className="flex h-full min-h-24 w-full items-center justify-center rounded-lg text-xs font-medium text-muted-foreground"
+      className="flex h-full min-h-24 w-full items-center justify-center rounded-lg text-sm font-medium text-muted-foreground"
       style={HIDDEN_BAR_STYLE}
     >
       {label}
@@ -121,7 +121,7 @@ function ShippingLegend({
   slices: ProductCategoryShippingSlice[]
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
       {slices.map((slice) => (
         <span key={slice.key} className="inline-flex items-center gap-1.5">
           <i
@@ -164,8 +164,8 @@ function CategoryShippingPivot({
     <section className="rounded-xl border bg-card">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b px-5 py-3">
         <div>
-          <h2 className="text-sm font-medium">品类 × 发货分类 透视</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
+          <h2 className="text-base font-medium">品类 × 发货分类 透视</h2>
+          <p className="mt-0.5 text-sm text-muted-foreground">
             行为产品品类，列为该品类内各发货分类的{' '}
             {metric === 'received' ? '实收' : '利润'}；单元格底色越深表示占比越高
           </p>
@@ -181,7 +181,7 @@ function CategoryShippingPivot({
                 type="button"
                 onClick={() => setMetric(value)}
                 aria-pressed={metric === value}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                className={`rounded-md px-2.5 py-1 text-sm font-medium transition-colors ${
                   metric === value
                     ? 'bg-background text-foreground shadow-sm'
                     : 'text-muted-foreground hover:text-foreground'
@@ -198,13 +198,13 @@ function CategoryShippingPivot({
       </div>
       <div className="max-h-[430px] overflow-auto px-5 pb-5 pt-3">
         {categories.length === 0 ? (
-          <div className="py-10 text-center text-sm text-muted-foreground">
+          <div className="py-10 text-center text-base text-muted-foreground">
             所选范围暂无已双结清商品行
           </div>
         ) : (
-          <table className="w-full min-w-[900px] border-separate border-spacing-0 text-sm">
+          <table className="w-full min-w-[980px] border-separate border-spacing-0 text-base">
             <thead className="sticky top-0 z-10 bg-card">
-              <tr className="text-xs text-muted-foreground">
+              <tr className="text-sm text-muted-foreground">
                 <th className="border-b pb-2 pr-3 text-left font-medium">产品品类</th>
                 {activeColumns.map((slice) => (
                   <th key={slice.key} className="border-b px-1.5 pb-2 text-right font-medium">
@@ -232,11 +232,11 @@ function CategoryShippingPivot({
                         <span className="max-w-[180px] truncate font-medium" title={category.name}>
                           {category.name}
                         </span>
-                        <span className="shrink-0 rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">
+                        <span className="shrink-0 rounded bg-muted px-1 py-0.5 text-[12px] text-muted-foreground">
                           {maskCountText(hidden, category.productCount)} SKU
                         </span>
                       </div>
-                      <div className="mt-0.5 text-[11px] tabular-nums text-muted-foreground">
+                      <div className="mt-0.5 text-[13px] tabular-nums text-muted-foreground">
                         实收 {maskMoneyText(hidden, money(category.received))}
                       </div>
                     </td>
@@ -251,7 +251,7 @@ function CategoryShippingPivot({
                           className="border-b px-1 py-1.5 text-right align-middle"
                         >
                           <div
-                            className={`rounded px-1.5 py-1 text-xs tabular-nums ${
+                            className={`rounded px-1.5 py-1 text-sm tabular-nums ${
                               metric === 'profit' && value < 0 ? 'text-rose-600' : ''
                             }`}
                             style={
@@ -269,15 +269,15 @@ function CategoryShippingPivot({
                         </td>
                       )
                     })}
-                    <td className="border-b px-1.5 py-2 text-right text-xs font-medium tabular-nums">
+                    <td className="border-b px-1.5 py-2 text-right text-sm font-medium tabular-nums">
                       {maskMoneyText(hidden, money(rowValue(category)))}
                     </td>
                     <td
-                      className={`border-b px-1.5 py-2 text-right text-xs tabular-nums ${marginClass(category.margin)}`}
+                      className={`border-b px-1.5 py-2 text-right text-sm tabular-nums ${marginClass(category.margin)}`}
                     >
                       {maskPercentText(hidden, percent(category.margin))}
                     </td>
-                    <td className="border-b py-2 pl-1.5 text-right text-xs tabular-nums text-muted-foreground">
+                    <td className="border-b py-2 pl-1.5 text-right text-sm tabular-nums text-muted-foreground">
                       {maskCountText(hidden, category.orderCount)}
                     </td>
                   </tr>
@@ -286,7 +286,7 @@ function CategoryShippingPivot({
             </tbody>
             <tfoot className="font-medium">
               <tr>
-                <td className="sticky bottom-0 bg-card py-2 pr-3 text-xs shadow-[0_-1px_0_#e5e7eb]">
+                <td className="sticky bottom-0 bg-card py-2 pr-3 text-sm shadow-[0_-1px_0_#e5e7eb]">
                   合计
                 </td>
                 {activeColumns.map((column) => {
@@ -297,7 +297,7 @@ function CategoryShippingPivot({
                   return (
                     <td
                       key={column.key}
-                      className="sticky bottom-0 bg-card px-1.5 py-2 text-right text-xs tabular-nums shadow-[0_-1px_0_#e5e7eb]"
+                      className="sticky bottom-0 bg-card px-1.5 py-2 text-right text-sm tabular-nums shadow-[0_-1px_0_#e5e7eb]"
                     >
                       {value === 0 && metric === 'received'
                         ? '—'
@@ -305,7 +305,7 @@ function CategoryShippingPivot({
                     </td>
                   )
                 })}
-                <td className="sticky bottom-0 bg-card px-1.5 py-2 text-right text-xs tabular-nums shadow-[0_-1px_0_#e5e7eb]">
+                <td className="sticky bottom-0 bg-card px-1.5 py-2 text-right text-sm tabular-nums shadow-[0_-1px_0_#e5e7eb]">
                   {maskMoneyText(
                     hidden,
                     money(
@@ -314,11 +314,11 @@ function CategoryShippingPivot({
                   )}
                 </td>
                 <td
-                  className={`sticky bottom-0 bg-card px-1.5 py-2 text-right text-xs tabular-nums shadow-[0_-1px_0_#e5e7eb] ${marginClass(analysis.totals.margin)}`}
+                  className={`sticky bottom-0 bg-card px-1.5 py-2 text-right text-sm tabular-nums shadow-[0_-1px_0_#e5e7eb] ${marginClass(analysis.totals.margin)}`}
                 >
                   {maskPercentText(hidden, percent(analysis.totals.margin))}
                 </td>
-                <td className="sticky bottom-0 bg-card py-2 pl-1.5 text-right text-xs tabular-nums text-muted-foreground shadow-[0_-1px_0_#e5e7eb]">
+                <td className="sticky bottom-0 bg-card py-2 pl-1.5 text-right text-sm tabular-nums text-muted-foreground shadow-[0_-1px_0_#e5e7eb]">
                   {maskCountText(hidden, analysis.totals.orderCount)}
                 </td>
               </tr>
@@ -345,8 +345,8 @@ function TopCategoryPanel({
   return (
     <section className="rounded-xl border bg-card">
       <div className="border-b px-5 py-3">
-        <h2 className="text-sm font-medium">品类实收 TOP10 · 发货分类构成</h2>
-        <p className="mt-0.5 text-xs text-muted-foreground">
+        <h2 className="text-base font-medium">品类实收 TOP10 · 发货分类构成</h2>
+        <p className="mt-0.5 text-sm text-muted-foreground">
           按品类实收降序 · 色块为该品类在各发货分类上的实收拆分
         </p>
         <div className="mt-2">
@@ -355,7 +355,7 @@ function TopCategoryPanel({
       </div>
       <div className="space-y-3 p-5">
         {categories.length === 0 && (
-          <div className="py-8 text-center text-sm text-muted-foreground">
+          <div className="py-8 text-center text-base text-muted-foreground">
             所选范围暂无已双结清商品行
           </div>
         )}
@@ -364,25 +364,25 @@ function TopCategoryPanel({
           const segments = category.shipping.filter((slice) => slice.received > 0)
           return (
             <div key={category.key} className="space-y-1.5">
-              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
-                <span className="w-5 shrink-0 text-xs tabular-nums text-muted-foreground">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-base">
+                <span className="w-5 shrink-0 text-sm tabular-nums text-muted-foreground">
                   {index + 1}
                 </span>
                 <span className="min-w-0 flex-1 truncate font-medium" title={category.name}>
                   {category.name}
                 </span>
-                <span className="text-xs tabular-nums text-muted-foreground">
+                <span className="text-sm tabular-nums text-muted-foreground">
                   {maskCountText(hidden, category.productCount)} SKU ·{' '}
                   {maskCountText(hidden, category.orderCount)} 单
                 </span>
-                <span className="text-xs tabular-nums text-muted-foreground">
+                <span className="text-sm tabular-nums text-muted-foreground">
                   实收 {maskMoneyText(hidden, money(category.received))}
                 </span>
-                <span className="text-xs tabular-nums text-muted-foreground">
+                <span className="text-sm tabular-nums text-muted-foreground">
                   利润 {maskMoneyText(hidden, money(category.profit))}
                 </span>
                 <span
-                  className={`rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums ${marginClass(category.margin)} ${marginPillClass(category.margin)}`}
+                  className={`rounded-full px-1.5 py-0.5 text-[13px] font-medium tabular-nums ${marginClass(category.margin)} ${marginPillClass(category.margin)}`}
                 >
                   {maskPercentText(hidden, percent(category.margin))}
                 </span>
@@ -410,7 +410,7 @@ function TopCategoryPanel({
                 </div>
               )}
               {!hidden && category.profit < 0 && (
-                <p className="pl-7 text-[11px] text-rose-600">该品类整体亏损</p>
+                <p className="pl-7 text-[13px] text-rose-600">该品类整体亏损</p>
               )}
             </div>
           )
@@ -437,14 +437,14 @@ function ShippingStructurePanel({
   return (
     <section className="rounded-xl border bg-card">
       <div className="border-b px-5 py-3">
-        <h2 className="text-sm font-medium">发货分类结构</h2>
-        <p className="mt-0.5 text-xs text-muted-foreground">
+        <h2 className="text-base font-medium">发货分类结构</h2>
+        <p className="mt-0.5 text-sm text-muted-foreground">
           当前业务线下各发货分类的整体贡献 · 点击行可筛选
         </p>
       </div>
       <div className="space-y-4 p-5">
         {visible.length === 0 ? (
-          <div className="py-8 text-center text-sm text-muted-foreground">所选范围暂无商品行</div>
+          <div className="py-8 text-center text-base text-muted-foreground">所选范围暂无商品行</div>
         ) : (
           <>
             <div className="flex h-3 overflow-hidden rounded-full bg-slate-100">
@@ -464,9 +464,9 @@ function ShippingStructurePanel({
                 ))}
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[360px] text-sm">
+              <table className="w-full min-w-[400px] text-base">
                 <thead>
-                  <tr className="border-b text-xs text-muted-foreground">
+                  <tr className="border-b text-sm text-muted-foreground">
                     <th className="pb-2 text-left font-medium">发货分类</th>
                     <th className="pb-2 text-right font-medium">实收</th>
                     <th className="pb-2 text-right font-medium">利润</th>
@@ -489,29 +489,29 @@ function ShippingStructurePanel({
                         title={isActive ? '再次点击取消筛选' : `只看${slice.label}`}
                       >
                         <td className="py-2 pr-2">
-                          <div className="flex items-center gap-1.5 text-xs">
+                          <div className="flex items-center gap-1.5 text-sm">
                             <i
                               className="h-2 w-2 shrink-0 rounded-sm"
                               style={{ backgroundColor: SHIPPING_COLORS[slice.key] }}
                             />
                             <span className={isActive ? 'font-medium' : ''}>{slice.label}</span>
-                            <span className="text-[11px] tabular-nums text-muted-foreground">
+                            <span className="text-[13px] tabular-nums text-muted-foreground">
                               {maskPercentText(hidden, percent(share))}
                             </span>
                           </div>
                         </td>
-                        <td className="py-2 text-right text-xs tabular-nums">
+                        <td className="py-2 text-right text-sm tabular-nums">
                           {maskMoneyText(hidden, money(slice.received))}
                         </td>
-                        <td className="py-2 text-right text-xs tabular-nums">
+                        <td className="py-2 text-right text-sm tabular-nums">
                           {maskMoneyText(hidden, money(slice.profit))}
                         </td>
                         <td
-                          className={`py-2 text-right text-xs tabular-nums ${marginClass(slice.margin)}`}
+                          className={`py-2 text-right text-sm tabular-nums ${marginClass(slice.margin)}`}
                         >
                           {maskPercentText(hidden, percent(slice.margin))}
                         </td>
-                        <td className="py-2 pl-2 text-right text-xs tabular-nums text-muted-foreground">
+                        <td className="py-2 pl-2 text-right text-sm tabular-nums text-muted-foreground">
                           {maskCountText(hidden, slice.orderCount)}
                         </td>
                       </tr>
@@ -521,7 +521,7 @@ function ShippingStructurePanel({
               </table>
             </div>
             {active !== 'all' && (
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-[13px] text-muted-foreground">
                 当前只看「{SHIPPING_CATEGORY_OPTIONS.find((item) => item.key === active)?.label}
                 」，上方筛选栏可切回全部发货分类。
               </p>
@@ -543,15 +543,15 @@ function ConcentrationPanel({
   return (
     <section className="rounded-xl border bg-card">
       <div className="border-b px-5 py-3">
-        <h2 className="text-sm font-medium">品类利润集中度</h2>
-        <p className="mt-0.5 text-xs text-muted-foreground">
+        <h2 className="text-base font-medium">品类利润集中度</h2>
+        <p className="mt-0.5 text-sm text-muted-foreground">
           按品类实收降序累计 · 共 {maskCountText(hidden, analysis.totals.categoryCount)} 个品类
         </p>
       </div>
       <div className="space-y-3 p-5">
         {analysis.concentration.map((row) => (
           <div key={row.label} className="grid grid-cols-[76px_1fr] items-center gap-3">
-            <div className="text-xs text-muted-foreground">
+            <div className="text-sm text-muted-foreground">
               <div className="font-medium text-foreground">{row.label}</div>
               <div>{maskCountText(hidden, row.count)} 个</div>
             </div>
@@ -568,7 +568,7 @@ function ConcentrationPanel({
                     />
                   )}
                 </div>
-                <span className="w-14 text-right text-xs tabular-nums text-muted-foreground">
+                <span className="w-14 text-right text-sm tabular-nums text-muted-foreground">
                   {maskPercentText(hidden, percent(row.receivedShare))}
                 </span>
               </div>
@@ -584,14 +584,14 @@ function ConcentrationPanel({
                     />
                   )}
                 </div>
-                <span className="w-14 text-right text-xs tabular-nums text-muted-foreground">
+                <span className="w-14 text-right text-sm tabular-nums text-muted-foreground">
                   {maskPercentText(hidden, percent(row.profitShare))}
                 </span>
               </div>
             </div>
           </div>
         ))}
-        <div className="flex items-center gap-4 border-t pt-3 text-xs text-muted-foreground">
+        <div className="flex items-center gap-4 border-t pt-3 text-sm text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
             <i className="h-2 w-2 rounded-sm bg-blue-500" />
             实收占比
@@ -617,17 +617,17 @@ function MarginBucketPanel({
     <section className="rounded-xl border bg-card">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3">
         <div>
-          <h2 className="text-sm font-medium">品类利润率分布</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
+          <h2 className="text-base font-medium">品类利润率分布</h2>
+          <p className="mt-0.5 text-sm text-muted-foreground">
             按品类利润率分档 · 品类数 {maskCountText(hidden, analysis.totals.categoryCount)}
           </p>
         </div>
-        <span className="text-xs text-muted-foreground">实收为 0 的品类不参与分档</span>
+        <span className="text-sm text-muted-foreground">实收为 0 的品类不参与分档</span>
       </div>
       <div className="overflow-x-auto p-5">
-        <table className="w-full min-w-[520px] text-sm">
+        <table className="w-full min-w-[600px] text-base">
           <thead>
-            <tr className="border-b text-xs text-muted-foreground">
+            <tr className="border-b text-sm text-muted-foreground">
               <th className="pb-2 text-left font-medium">利润率档位</th>
               <th className="pb-2 text-right font-medium">品类数</th>
               <th className="pb-2 text-right font-medium">实收</th>
@@ -639,19 +639,19 @@ function MarginBucketPanel({
           <tbody>
             {analysis.marginBuckets.map((bucket) => (
               <tr key={bucket.key} className="border-b last:border-0">
-                <td className={`py-2.5 pr-2 text-xs ${marginClass(bucket.key === 'loss' ? -1 : bucket.margin)}`}>
+                <td className={`py-2.5 pr-2 text-sm ${marginClass(bucket.key === 'loss' ? -1 : bucket.margin)}`}>
                   {bucket.label}
                 </td>
-                <td className="py-2.5 text-right text-xs tabular-nums">
+                <td className="py-2.5 text-right text-sm tabular-nums">
                   {maskCountText(hidden, bucket.categoryCount)}
                 </td>
-                <td className="py-2.5 text-right text-xs tabular-nums">
+                <td className="py-2.5 text-right text-sm tabular-nums">
                   {maskMoneyText(hidden, money(bucket.received))}
                 </td>
-                <td className="py-2.5 text-right text-xs tabular-nums">
+                <td className="py-2.5 text-right text-sm tabular-nums">
                   {maskMoneyText(hidden, money(bucket.profit))}
                 </td>
-                <td className={`py-2.5 text-right text-xs tabular-nums ${marginClass(bucket.margin)}`}>
+                <td className={`py-2.5 text-right text-sm tabular-nums ${marginClass(bucket.margin)}`}>
                   {maskPercentText(hidden, percent(bucket.margin))}
                 </td>
                 <td className="py-2.5 pl-4">
@@ -671,7 +671,7 @@ function MarginBucketPanel({
                         />
                       )}
                     </div>
-                    <span className="w-12 text-right text-[11px] tabular-nums text-muted-foreground">
+                    <span className="w-12 text-right text-[13px] tabular-nums text-muted-foreground">
                       {maskPercentText(hidden, percent(bucket.profitShare))}
                     </span>
                   </div>
@@ -681,7 +681,7 @@ function MarginBucketPanel({
           </tbody>
         </table>
         {analysis.marginBuckets.every((bucket) => bucket.categoryCount === 0) && (
-          <p className="py-6 text-center text-sm text-muted-foreground">所选范围暂无可分档品类</p>
+          <p className="py-6 text-center text-base text-muted-foreground">所选范围暂无可分档品类</p>
         )}
       </div>
     </section>
@@ -702,10 +702,10 @@ function QuadrantChart({
   const [hoveredKey, setHoveredKey] = useState<string | null>(null)
   const width = 700
   const height = 380
-  const padding = { top: 20, right: 20, bottom: 42, left: 46 }
+  const padding = { top: 20, right: 36, bottom: 42, left: 46 }
   const plotWidth = width - padding.left - padding.right
   const plotHeight = height - padding.top - padding.bottom
-  const labelFontSize = 10
+  const labelFontSize = 12
 
   // 坐标刻度与标签避让只随数据变化；悬停切换时不再重复计算。
   const geometry = useMemo(() => {
@@ -849,15 +849,15 @@ function QuadrantChart({
     <div className="p-5">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <div>
-          <h3 className="text-sm font-medium">{title}</h3>
-          <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p>
+          <h3 className="text-base font-medium">{title}</h3>
+          <p className="mt-0.5 text-sm text-muted-foreground">{subtitle}</p>
         </div>
-        <span className="text-xs text-muted-foreground">
+        <span className="text-sm text-muted-foreground">
           有效样本 {maskCountText(hidden, quadrant.points.length)}
         </span>
       </div>
         {quadrant.points.length < 4 ? (
-          <div className="py-12 text-center text-sm text-muted-foreground">
+          <div className="py-12 text-center text-base text-muted-foreground">
             该板块有效品类不足 4 个，暂不绘制四象限
           </div>
         ) : hidden ? (
@@ -910,7 +910,7 @@ function QuadrantChart({
                   x={padding.left - 8}
                   y={tick.y + 3}
                   textAnchor="end"
-                  fontSize="10"
+                  fontSize="12"
                   fill="#64748b"
                 >
                   {tick.value.toFixed(0)}%
@@ -931,7 +931,7 @@ function QuadrantChart({
                   x={tick.x}
                   y={padding.top + plotHeight + 16}
                   textAnchor="middle"
-                  fontSize="10"
+                  fontSize="12"
                   fill="#64748b"
                 >
                   {formatCnyCompact(tick.value)}
@@ -954,14 +954,14 @@ function QuadrantChart({
               stroke="#94a3b8"
               strokeDasharray="4 4"
             />
-            <text x={padding.left + 6} y={padding.top + 14} fontSize="10" fill="#b45309">
+            <text x={padding.left + 6} y={padding.top + 14} fontSize="12" fill="#b45309">
               低实收 · 高利润
             </text>
             <text
               x={padding.left + plotWidth - 6}
               y={padding.top + 14}
               textAnchor="end"
-              fontSize="10"
+              fontSize="12"
               fill="#047857"
             >
               高实收 · 高利润
@@ -970,7 +970,7 @@ function QuadrantChart({
               x={padding.left + plotWidth - 6}
               y={padding.top + plotHeight - 8}
               textAnchor="end"
-              fontSize="10"
+              fontSize="12"
               fill="#1d4ed8"
             >
               高实收 · 低利润
@@ -978,7 +978,7 @@ function QuadrantChart({
             <text
               x={padding.left + 6}
               y={padding.top + plotHeight - 8}
-              fontSize="10"
+              fontSize="12"
               fill="#64748b"
             >
               低实收 · 低利润
@@ -1040,7 +1040,7 @@ function QuadrantChart({
               x={padding.left + plotWidth / 2}
               y={height - 8}
               textAnchor="middle"
-              fontSize="10"
+              fontSize="12"
               fill="#94a3b8"
             >
               品类实收（元，对数刻度）
@@ -1048,7 +1048,7 @@ function QuadrantChart({
           </svg>
           {hoveredItem && (
             <div
-              className="pointer-events-none absolute z-10 w-max max-w-[230px] rounded-lg border bg-card px-3 py-2 text-xs shadow-lg"
+              className="pointer-events-none absolute z-10 w-max max-w-[230px] rounded-lg border bg-card px-3 py-2 text-sm shadow-lg"
               style={{
                 left: `${Math.min(82, Math.max(18, (hoveredItem.cx / width) * 100))}%`,
                 top: `${(hoveredItem.cy / height) * 100}%`,
@@ -1082,7 +1082,7 @@ function QuadrantChart({
                   </span>
                 </div>
               </div>
-              <div className="mt-1 text-[11px] text-muted-foreground">
+              <div className="mt-1 text-[13px] text-muted-foreground">
                 {quadrantNameOf(hoveredItem.point)}
               </div>
             </div>
@@ -1090,25 +1090,25 @@ function QuadrantChart({
           </div>
         )}
         {marginCount >= 8 && (
-          <p className="mt-1 text-[11px] text-muted-foreground">
+          <p className="mt-1 text-[13px] text-muted-foreground">
             纵轴按 P5–P95 展示，超出范围的品类贴边绘制；悬停圆点可查看实收、利润与真实利润率。
           </p>
         )}
         <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
           {summary.map((item) => (
             <div key={item.key} className={`rounded-lg px-3 py-2 ${item.className}`}>
-              <div className="flex items-center justify-between text-xs font-medium">
+              <div className="flex items-center justify-between text-sm font-medium">
                 <span>{item.label}</span>
                 <span className="tabular-nums">
                   {maskCountText(hidden, quadrant.counts[item.key])}
                 </span>
               </div>
-              <div className="mt-0.5 text-[11px] opacity-75">{item.note}</div>
+              <div className="mt-0.5 text-[13px] opacity-75">{item.note}</div>
             </div>
           ))}
         </div>
         {quadrant.excludedCount > 0 && (
-          <p className="mt-2 text-xs text-muted-foreground">
+          <p className="mt-2 text-sm text-muted-foreground">
             另有 {maskCountText(hidden, quadrant.excludedCount)} 个品类因实收为 0 未纳入散点图。
           </p>
         )}
@@ -1128,8 +1128,8 @@ function QuadrantPanel({
   return (
     <section className="rounded-xl border bg-card">
       <div className="border-b px-5 py-3">
-        <h2 className="text-sm font-medium">品类利润四象限（分板块）</h2>
-        <p className="mt-0.5 text-xs text-muted-foreground">
+        <h2 className="text-base font-medium">品类利润四象限（分板块）</h2>
+        <p className="mt-0.5 text-sm text-muted-foreground">
           定制与现货各自独立分界：横轴为板块内品类实收（对数），纵轴为板块内订单利润率，取板块内实收中位数与整体加权利润率
         </p>
       </div>
@@ -1147,7 +1147,7 @@ function QuadrantPanel({
           hidden={hidden}
         />
       </div>
-      <p className="border-t px-5 py-3 text-[11px] text-muted-foreground">
+      <p className="border-t px-5 py-3 text-[13px] text-muted-foreground">
         外采与未分类不计入这两张图；板块划分不受上方发货分类筛选影响。
       </p>
     </section>
@@ -1253,23 +1253,23 @@ export function ProductProfitPreview({
         </button>
         <div className="min-w-0 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
+            <div className="inline-flex rounded-full bg-primary/10 px-2.5 py-1 text-sm font-semibold text-primary">
               利润分析 · 品类维度
             </div>
-            <span className="rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground">
+            <span className="rounded-full border px-2 py-0.5 text-[13px] text-muted-foreground">
               只读预览
             </span>
             <Link
               href="/finance/profit"
-              className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+              className="inline-flex items-center gap-1 text-sm text-primary hover:underline"
             >
               <ArrowLeft className="h-3 w-3" />
               返回利润核算
             </Link>
           </div>
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">产品品类利润分布</h1>
-            <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
+            <h1 className="text-3xl font-semibold tracking-tight">产品品类利润分布</h1>
+            <p className="mt-1 max-w-3xl text-base leading-6 text-muted-foreground">
               沿用利润核算口径，按产品品类（产品分组）汇总已双结清商品行的实收与订单利润，并在品类内区分
               现货 / 现货样品 / 定制打样 / 定制 / 外采 等发货分类；支持按订单币种区分 1688（人民币订单）与
               国际站（美元订单）。金额统一折算为人民币。
@@ -1288,7 +1288,7 @@ export function ProductProfitPreview({
       <section className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-xl border bg-card px-4 py-3">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <div className="flex items-center gap-3">
-            <span className="text-xs font-medium text-muted-foreground">业务线</span>
+            <span className="text-sm font-medium text-muted-foreground">业务线</span>
             <div className="inline-flex rounded-lg border bg-muted/40 p-0.5" role="group" aria-label="按业务线筛选">
               {([
                 ['all', '全部', allOrderCount],
@@ -1300,14 +1300,14 @@ export function ProductProfitPreview({
                   type="button"
                   onClick={() => selectLine(value)}
                   aria-pressed={lineFilter === value}
-                  className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                  className={`rounded-md px-3 py-1 text-sm font-medium transition-colors ${
                     lineFilter === value
                       ? 'bg-background text-foreground shadow-sm'
                       : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   {label}
-                  <span className="ml-1 text-[11px] font-normal tabular-nums text-muted-foreground">
+                  <span className="ml-1 text-[13px] font-normal tabular-nums text-muted-foreground">
                     {maskCountText(hidden, count)}
                   </span>
                 </button>
@@ -1315,13 +1315,13 @@ export function ProductProfitPreview({
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <span className="text-xs font-medium text-muted-foreground">发货分类</span>
+            <span className="text-sm font-medium text-muted-foreground">发货分类</span>
             <div className="inline-flex flex-wrap gap-1" role="group" aria-label="按发货分类筛选">
               <button
                 type="button"
                 onClick={() => setShippingFilter('all')}
                 aria-pressed={shippingFilter === 'all'}
-                className={`rounded-md border px-2 py-1 text-xs font-medium transition-colors ${
+                className={`rounded-md border px-2 py-1 text-sm font-medium transition-colors ${
                   shippingFilter === 'all'
                     ? 'border-primary/40 bg-primary/[0.06] text-primary'
                     : 'border-transparent text-muted-foreground hover:text-foreground'
@@ -1337,7 +1337,7 @@ export function ProductProfitPreview({
                     type="button"
                     onClick={() => toggleShipping(slice.key)}
                     aria-pressed={shippingFilter === slice.key}
-                    className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium transition-colors ${
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-sm font-medium transition-colors ${
                       shippingFilter === slice.key
                         ? 'border-primary/40 bg-primary/[0.06] text-primary'
                         : 'border-transparent text-muted-foreground hover:text-foreground'
@@ -1348,7 +1348,7 @@ export function ProductProfitPreview({
                       style={{ backgroundColor: SHIPPING_COLORS[slice.key] }}
                     />
                     {slice.label}
-                    <span className="text-[11px] font-normal tabular-nums opacity-75">
+                    <span className="text-[13px] font-normal tabular-nums opacity-75">
                       {maskCountText(hidden, slice.lineCount)}
                     </span>
                   </button>
@@ -1356,7 +1356,7 @@ export function ProductProfitPreview({
             </div>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground">
           {businessLines.map((item) => (
             <span key={item.line} className="tabular-nums">
               <span className="font-medium text-foreground">{item.label}</span>
@@ -1440,7 +1440,7 @@ export function ProductProfitPreview({
         hidden={hidden}
       />
 
-      <section className="rounded-xl border border-dashed bg-muted/20 px-5 py-4 text-xs leading-6 text-muted-foreground">
+      <section className="rounded-xl border border-dashed bg-muted/20 px-5 py-4 text-sm leading-6 text-muted-foreground">
         <p>
           <b className="font-medium text-foreground">口径说明：</b>
           仅统计订单未作废、商品行已完成成本结清和提成结清（确认状态）的记录；美元订单还需已填写结清汇率，金额统一折算为人民币。
