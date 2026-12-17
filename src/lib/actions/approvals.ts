@@ -31,6 +31,7 @@ const saveRuleSchema = z
       'item_adjust',
       'void_order',
       'cost_override',
+      'customer.create_duplicate',
     ]),
     name: z.string().trim().min(1, '请输入规则名称').max(80, '规则名称最多 80 字'),
     enabled: z.boolean(),
@@ -56,6 +57,7 @@ function refreshApprovalPaths() {
   revalidatePath('/finance/daily-orders')
   revalidatePath('/finance/costs')
   revalidatePath('/finance/settled-orders')
+  revalidatePath('/customers')
 }
 
 export async function decideApproval(input: {

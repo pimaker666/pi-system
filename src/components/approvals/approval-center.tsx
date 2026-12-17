@@ -19,6 +19,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { cancelApproval, decideApproval, retryApproval } from '@/lib/actions/approvals'
 import { cn, formatDate } from '@/lib/utils'
 import type {
+  ApprovalCustomerCreationDetail,
   ApprovalInboxItem,
   ApprovalInboxScope,
   ApprovalRequestStatus,
@@ -55,6 +56,66 @@ const STATUS_VARIANTS: Record<
 function orderHref(item: ApprovalInboxItem) {
   if (item.entity_type !== 'business_order') return null
   return `/finance/daily-orders/${item.entity_id}`
+}
+
+
+const MATCH_LABELS: Record<string, string> = {
+  name: '名称相近',
+  email: '邮箱相同',
+  phone: '电话相同',
+}
+
+function CustomerCreationDetailBlock({
+  detail,
+}: {
+  detail: ApprovalCustomerCreationDetail
+}) {
+  const rows: Array<[string, string | null | undefined]> = [
+    ['客户名称', detail.name],
+    ['公司', detail.company],
+    ['联系人', detail.contact_person],
+    ['国家/地区', detail.country],
+    ['邮箱', detail.email],
+    ['电话', detail.phone],
+    ['地址', [detail.state, detail.city, detail.address, detail.postal_code].filter(Boolean).join(' ')],
+    ['品牌', detail.brand_name],
+    ['备注', detail.remarks],
+  ]
+  const visibleRows = rows.filter(([, value]) => value)
+  const matches = detail.duplicate_matches ?? []
+  return (
+    <div className="mt-3 space-y-3 rounded-md border bg-muted/30 p-3 text-xs">
+      <div className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+        {visibleRows.map(([label, value]) => (
+          <div key={label} className="flex gap-2">
+            <span className="shrink-0 text-muted-foreground">{label}：</span>
+            <span className="break-all text-foreground">{value}</span>
+          </div>
+        ))}
+      </div>
+      {matches.length > 0 && (
+        <div className="space-y-1.5 border-t pt-2">
+          <p className="font-medium text-amber-800">查重命中已有客户</p>
+          {matches.map((match, index) => (
+            <div key={match.id ?? index} className="flex flex-wrap items-center gap-1.5">
+              <span className="font-medium text-foreground">{match.name ?? '未知客户'}</span>
+              {(match.match_types ?? []).map((type) => (
+                <span
+                  key={type}
+                  className="inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-900"
+                >
+                  {MATCH_LABELS[type] ?? type}
+                </span>
+              ))}
+              <span className="inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600">
+                {match.pool_status === 'public' ? '公海客户' : '私海客户'}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }
 
 export function ApprovalCenter({
@@ -214,6 +275,8 @@ export function ApprovalCenter({
                   </Badge>
                 </div>
 
+                {item.detail && <CustomerCreationDetailBlock detail={item.detail} />}
+
                 <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
                   {href && (
                     <Button asChild variant="ghost" size="sm">
@@ -287,6 +350,7 @@ export function ApprovalCenter({
             <p className="text-sm font-medium">
               {decision?.item.summary}
             </p>
+            {decision?.item.detail && <CustomerCreationDetailBlock detail={decision.item.detail} />}
             <Textarea
               value={note}
               disabled={pending}

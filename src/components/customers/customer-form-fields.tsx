@@ -15,7 +15,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { ImageAttachmentTile } from '@/components/shared/image-attachment-items'
-import { createCustomer, updateCustomer } from '@/lib/actions/customers'
+import { createCustomer, checkCustomerDuplicates, updateCustomer } from '@/lib/actions/customers'
+import { duplicateMatchLabels, type DuplicateCustomerMatch } from '@/lib/customer-duplicates'
 import {
   getImageAssetMeta,
   registerImageAssetMeta,
@@ -84,6 +85,9 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
     remarks: customer?.remarks ?? '',
   })
 
+  const [duplicateMatches, setDuplicateMatches] = useState<DuplicateCustomerMatch[]>([])
+  const [duplicateChecking, setDuplicateChecking] = useState(false)
+  const [allowDuplicateSubmit, setAllowDuplicateSubmit] = useState(false)
   const [showPaste, setShowPaste] = useState(false)
   const [pasteText, setPasteText] = useState('')
   const [showCitySuggestions, setShowCitySuggestions] = useState(false)
@@ -95,8 +99,38 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
     usePostalLookup({ country: form.country })
 
   function update(field: keyof FormState, value: string) {
+    if (field === 'name' || field === 'email' || field === 'phone') {
+      setAllowDuplicateSubmit(false)
+    }
     setForm((prev) => ({ ...prev, [field]: value }))
   }
+
+  // 新建客户时实时查重；命中后仅提醒，不阻止确认后提交管理员审批。
+  useEffect(() => {
+    if (customer) return
+    const name = form.name.trim()
+    const email = form.email.trim()
+    const phone = form.phone.trim()
+    if (!name && !email && phone.replace(/\D/g, '').length < 3) {
+      setDuplicateMatches([])
+      setDuplicateChecking(false)
+      return
+    }
+    let cancelled = false
+    setDuplicateChecking(true)
+    const timer = setTimeout(async () => {
+      const result = await checkCustomerDuplicates({ name, email, phone })
+      if (cancelled) return
+      setDuplicateChecking(false)
+      if (result.ok) {
+        setDuplicateMatches(result.duplicates ?? [])
+      }
+    }, 500)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [customer, form.name, form.email, form.phone])
 
   // Auto-lookup when city changes
   function handleCityChange(value: string) {
@@ -302,15 +336,49 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
       }
     }
 
+    if (!customer) {
+      if (duplicateMatches.length > 0 && !allowDuplicateSubmit) {
+        toast.warning('发现重复客户，请先勾选确认后再提交（需管理员审批）')
+        return
+      }
+      if (duplicateMatches.length > 0 && allowDuplicateSubmit) {
+        formData.set('duplicate_confirmed', '1')
+      }
+    }
+
     formData.set('group_id', groupId === NO_GROUP ? '' : groupId)
+    if (customer) {
+      const customerId = customer.id
+      startTransition(async () => {
+        const result = await updateCustomer(customerId, formData)
+        if (result.ok) {
+          toast.success('客户已更新')
+          onSuccess?.(result.id, result.customer)
+        } else {
+          const firstFieldError = Object.values(result.fieldErrors ?? {}).flat()[0]
+          toast.error(firstFieldError ?? result.error ?? '保存失败')
+        }
+      })
+      return
+    }
     startTransition(async () => {
-      const result = customer
-        ? await updateCustomer(customer.id, formData)
-        : await createCustomer(formData)
+      const result = await createCustomer(formData)
       if (result.ok) {
-        toast.success(customer ? '客户已更新' : '客户已创建')
+        if (result.pendingApproval) {
+          toast.success(result.message ?? '查重命中，已提交管理员审批')
+          setDuplicateMatches([])
+          setAllowDuplicateSubmit(false)
+        } else {
+          toast.success('客户已创建')
+        }
         onSuccess?.(result.id, result.customer)
       } else {
+        if (result.requiresDuplicateConfirm) {
+          setDuplicateMatches(result.duplicates ?? [])
+          setAllowDuplicateSubmit(false)
+          toast.warning(result.error ?? '发现重复客户，请确认后继续新建（需管理员审批）')
+          return
+        }
         const firstFieldError = Object.values(result.fieldErrors ?? {}).flat()[0]
         toast.error(firstFieldError ?? result.error ?? '保存失败')
       }
@@ -625,8 +693,65 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
         />
       </div>
 
+      {!customer && (duplicateMatches.length > 0 || duplicateChecking) && (
+        <div className="space-y-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+          <div className="flex items-center gap-2 font-medium">
+            <span>查重提醒</span>
+            {duplicateChecking && <span className="text-xs font-normal">正在查重…</span>}
+          </div>
+          {duplicateMatches.length > 0 && (
+            <>
+              <div className="space-y-2">
+                {duplicateMatches.map((match) => (
+                  <div key={match.id} className="rounded-md border border-amber-200 bg-white/70 p-2.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-medium">{match.name}</span>
+                      {duplicateMatchLabels(match.match_types).map((label) => (
+                        <span
+                          key={label}
+                          className="inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-900"
+                        >
+                          {label}
+                        </span>
+                      ))}
+                      <span className="inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600">
+                        {match.pool_status === 'public' ? '公海客户' : '私海客户'}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                      {match.company && <span>{match.company}</span>}
+                      {match.country && <span>{match.country}</span>}
+                      {match.owner_name && <span>归属：{match.owner_name}</span>}
+                      {match.email && <span>{match.email}</span>}
+                      {match.phone && <span>{match.phone}</span>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <label className="flex cursor-pointer items-start gap-2 text-xs leading-relaxed">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4"
+                  checked={allowDuplicateSubmit}
+                  onChange={(event) => setAllowDuplicateSubmit(event.target.checked)}
+                />
+                <span>
+                  我已知晓存在重复客户，仍要继续新建；提交后需管理员审批，审批通过后客户才会正式创建并归入我的私海。
+                </span>
+              </label>
+            </>
+          )}
+        </div>
+      )}
+
       <Button type="submit" disabled={pending || uploading} className="w-full">
-        {pending ? '保存中…' : uploading ? '上传中…' : '保存'}
+        {pending
+          ? '保存中…'
+          : uploading
+            ? '上传中…'
+            : !customer && duplicateMatches.length > 0 && allowDuplicateSubmit
+              ? '确认并提交管理员审批'
+              : '保存'}
       </Button>
     </form>
   )

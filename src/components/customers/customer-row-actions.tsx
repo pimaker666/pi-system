@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { Pencil, Trash2, ArrowRightLeft, Copy, Tag } from 'lucide-react'
+import { Pencil, Trash2, ArrowRightLeft, Copy, Tag, Globe } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -31,7 +31,13 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { CustomerFormFields } from './customer-form-fields'
-import { deleteCustomer, transferCustomer, copyCustomer, updateCustomerTagColor } from '@/lib/actions/customers'
+import {
+  deleteCustomer,
+  transferCustomer,
+  copyCustomer,
+  updateCustomerTagColor,
+  releaseCustomersToPublic,
+} from '@/lib/actions/customers'
 import type { Customer, CustomerGroup, CustomerCommissionTag } from '@/types'
 import type { OwnerOption } from '@/components/shared/owner-filter'
 
@@ -41,16 +47,19 @@ export function CustomerRowActions({
   isAdmin = false,
   owners = [],
   customerTags = [],
+  currentUserId,
 }: {
   customer: Customer
   groups: CustomerGroup[]
   isAdmin?: boolean
   owners?: OwnerOption[]
   customerTags?: CustomerCommissionTag[]
+  currentUserId?: string
 }) {
   const router = useRouter()
   const [editOpen, setEditOpen] = useState(false)
   const [delOpen, setDelOpen] = useState(false)
+  const [releaseOpen, setReleaseOpen] = useState(false)
   const [moveOpen, setMoveOpen] = useState(false)
   const [tagOpen, setTagOpen] = useState(false)
   const [tagColor, setTagColor] = useState(customer.tag_color ?? '')
@@ -70,6 +79,22 @@ export function CustomerRowActions({
         router.refresh()
       } else {
         toast.error(result.error ?? '删除失败')
+      }
+    })
+  }
+
+  const canReleaseToPublic =
+    customer.pool_status !== 'public' && (isAdmin || Boolean(currentUserId && customer.created_by === currentUserId))
+
+  function handleRelease() {
+    startTransition(async () => {
+      const result = await releaseCustomersToPublic([customer.id])
+      if (result.ok) {
+        toast.success(`已移入公海：${customer.name}`)
+        setReleaseOpen(false)
+        router.refresh()
+      } else {
+        toast.error(result.error ?? '移入公海失败')
       }
     })
   }
@@ -116,6 +141,18 @@ export function CustomerRowActions({
 
   return (
     <div className="flex justify-end gap-1">
+      {canReleaseToPublic && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 text-amber-700"
+          title="移入公海"
+          aria-label="移入公海"
+          onClick={() => setReleaseOpen(true)}
+        >
+          <Globe className="h-4 w-4" />
+        </Button>
+      )}
       {targets.length > 0 && (
         <>
           <Button
@@ -279,6 +316,29 @@ export function CustomerRowActions({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={releaseOpen} onOpenChange={setReleaseOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>将客户「{customer.name}」移入公海？</AlertDialogTitle>
+            <AlertDialogDescription>
+              移入后归属人将清空，所有业务都可以在公海看到并捡入私海；历史订单、PI 和资料不会删除。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault()
+                handleRelease()
+              }}
+              disabled={pending}
+            >
+              {pending ? '处理中…' : '确定移入公海'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={delOpen} onOpenChange={setDelOpen}>
         <AlertDialogContent>

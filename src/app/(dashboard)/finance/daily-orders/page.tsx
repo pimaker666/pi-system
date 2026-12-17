@@ -136,7 +136,7 @@ async function DailyOrderLedgerSection({
   canShip: boolean
 }) {
   const summary = await summaryPromise
-  const customersQuery = supabase.from('customers').select('*').is('deleted_at', null)
+  const customersQuery = supabase.from('customers').select('*').is('deleted_at', null).eq('pool_status', 'private')
   const [ledger, customersResult, customerGroupsResult] = await Promise.all([
     fetchBusinessDailyLedgerPage(supabase, filters, summary.orderIds),
     ['admin', 'finance'].includes(profile.role)

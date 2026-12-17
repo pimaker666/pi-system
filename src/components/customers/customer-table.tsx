@@ -133,6 +133,7 @@ export function CustomerTable({
   sortBy,
   sortDirection,
   usdCnyRate = null,
+  currentUserId,
 }: {
   customers: CustomerRow[]
   groups: CustomerGroup[]
@@ -144,6 +145,7 @@ export function CustomerTable({
   sortBy: CustomerSortField
   sortDirection: CustomerSortDirection
   usdCnyRate?: number | null
+  currentUserId?: string
 }) {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -535,6 +537,7 @@ export function CustomerTable({
                       isAdmin={isAdmin}
                       owners={transferOwners}
                       customerTags={customerTags}
+                      currentUserId={currentUserId}
                     />
                   </TableCell>
                 </TableRow>

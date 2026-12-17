@@ -13,6 +13,8 @@ import { Input } from '@/components/ui/input'
 import { NewCustomerButton } from '@/components/customers/new-customer-button'
 import { CustomerListClient } from '@/components/customers/customer-list-client'
 import { CustomerRecycleBin } from '@/components/customers/customer-recycle-bin'
+import { PublicCustomerPool } from '@/components/customers/public-customer-pool'
+import { CustomerDuplicateCheck } from '@/components/customers/customer-duplicate-check'
 import type {
   CustomerOrderStatsMap,
   CustomerRow,
@@ -89,9 +91,9 @@ async function fetchCustomerOrderStats(
 export default async function CustomersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; group?: string; country?: string; owner?: string; amountMin?: string; amountMax?: string; lastOrderFrom?: string; lastOrderTo?: string; sortBy?: string; sortDirection?: string; view?: string }>
+  searchParams: Promise<{ q?: string; group?: string; country?: string; owner?: string; amountMin?: string; amountMax?: string; lastOrderFrom?: string; lastOrderTo?: string; sortBy?: string; sortDirection?: string; view?: string; pool?: string }>
 }) {
-  const { q, group, country, owner, amountMin, amountMax, lastOrderFrom, lastOrderTo, sortBy: rawSortBy, sortDirection: rawSortDirection, view } = await searchParams
+  const { q, group, country, owner, amountMin, amountMax, lastOrderFrom, lastOrderTo, sortBy: rawSortBy, sortDirection: rawSortDirection, view, pool } = await searchParams
   // 分组/国家/账号支持多选（逗号分隔），空数组 = 全部
   const splitParam = (value: string | undefined) => value?.split(',').filter(Boolean) ?? []
   const groupValues = splitParam(group)
@@ -102,6 +104,7 @@ export default async function CustomersPage({
     : 'amount'
   const sortDirection = rawSortDirection === 'asc' ? 'asc' : 'desc'
   const isTrash = view === 'trash'
+  const isPublicPool = !isTrash && pool === 'public'
   const profile = await getCurrentProfile()
   const isAdmin = profile?.role === 'admin'
   // 回收站仅管理员可见：入口隐藏 + 直链访问弹回列表。
@@ -111,11 +114,11 @@ export default async function CustomersPage({
   let customerQuery = supabase
     .from('customers')
     .select('*, customer_groups(name)')
-    .order(isTrash ? 'deleted_at' : 'created_at', { ascending: false })
+    .order(isTrash ? 'deleted_at' : isPublicPool ? 'public_released_at' : 'created_at', { ascending: false })
 
   customerQuery = isTrash
     ? customerQuery.not('deleted_at', 'is', null)
-    : customerQuery.is('deleted_at', null)
+    : customerQuery.is('deleted_at', null).eq('pool_status', isPublicPool ? 'public' : 'private')
 
   if (q?.trim()) {
     const term = q.trim()
@@ -135,21 +138,45 @@ export default async function CustomersPage({
     }
     if (countryValues.length > 0) customerQuery = customerQuery.in('country', countryValues)
   }
-  if (isAdmin && ownerValues.length > 0) customerQuery = customerQuery.in('created_by', ownerValues)
+  if (isAdmin && !isTrash && !isPublicPool && ownerValues.length > 0) {
+    customerQuery = customerQuery.in('created_by', ownerValues)
+  }
 
-  const [{ data: customerData }, { data: groupData }, { data: profileData }, { data: countryData }, { data: tagData }] = await Promise.all([
+  const [
+    { data: customerData },
+    { data: groupData },
+    { data: profileData },
+    { data: countryData },
+    { data: tagData },
+    { count: privateCount },
+    { count: publicCount },
+  ] = await Promise.all([
     customerQuery,
     supabase.from('customer_groups').select('*').order('name'),
     supabase
       .from('profiles')
       .select('id, full_name, email, chinese_name, role, status')
       .order('full_name'),
-    supabase.from('customers').select('country').is('deleted_at', null),
+    supabase
+      .from('customers')
+      .select('country')
+      .is('deleted_at', null)
+      .eq('pool_status', isPublicPool ? 'public' : 'private'),
     supabase
       .from('finance_customer_commission_tags')
       .select('tag_color, label, product_commission_rate, sort_order')
       .order('sort_order', { ascending: true })
       .order('label', { ascending: true }),
+    supabase
+      .from('customers')
+      .select('id', { count: 'exact', head: true })
+      .is('deleted_at', null)
+      .eq('pool_status', 'private'),
+    supabase
+      .from('customers')
+      .select('id', { count: 'exact', head: true })
+      .is('deleted_at', null)
+      .eq('pool_status', 'public'),
   ])
 
   let customers = (customerData ?? []) as CustomerRow[]
@@ -183,7 +210,7 @@ export default async function CustomersPage({
     stats?.lastYearAmounts.reduce((sum, item) => sum + item.amount, 0) ?? 0
   // 排序时逐对比较，今天基准与天数先按客户算一次，避免反复构建 Intl 格式化器
   const daysSinceLastOrder = new Map<string, number | undefined>()
-  if (!isTrash) {
+  if (!isTrash && !isPublicPool) {
     const todayKey = getBusinessDateKey()
     for (const customer of customers) {
       daysSinceLastOrder.set(
@@ -192,7 +219,7 @@ export default async function CustomersPage({
       )
     }
   }
-  if (!isTrash) {
+  if (!isTrash && !isPublicPool) {
     customers = customers.filter((customer) => {
       const stats = statsMap[customer.id]
       if (Number.isFinite(minAmount) && minAmount > 0 && amountTotal(stats) < minAmount) return false
@@ -242,6 +269,13 @@ export default async function CustomersPage({
     ),
   ).sort()
 
+  const publicLastOrderMap: Record<string, string | null> = {}
+  if (isPublicPool) {
+    for (const customer of customers) {
+      publicLastOrderMap[customer.id] = statsMap[customer.id]?.lastOrderDate ?? null
+    }
+  }
+
   const viewTab = (href: string, active: boolean, label: string) => (
     <Link
       href={href}
@@ -260,11 +294,15 @@ export default async function CustomersPage({
         <h1 className="text-2xl font-semibold">{isTrash ? '客户回收站' : '客户'}</h1>
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1 rounded-md border p-0.5">
-            {viewTab('/customers', !isTrash, '客户列表')}
+            {viewTab('/customers', !isTrash && !isPublicPool, `私海客户 ${privateCount ?? 0}`)}
+            {viewTab('/customers?pool=public', isPublicPool, `公海客户 ${publicCount ?? 0}`)}
             {isAdmin && viewTab('/customers?view=trash', isTrash, '回收站')}
           </div>
           {!isTrash && (
             <>
+              <Button asChild variant="outline">
+                <a href="#customer-duplicate-check">客户查重</a>
+              </Button>
               <Button asChild variant="outline">
                 <Link href="/customers/groups">
                   <UsersRound className="h-4 w-4" />
@@ -288,8 +326,33 @@ export default async function CustomersPage({
           </form>
           <CustomerRecycleBin customers={customers} owners={owners} isAdmin={isAdmin} />
         </>
+      ) : isPublicPool ? (
+        <>
+          <PublicCustomerPool
+            customers={customers}
+            groups={groups}
+            countries={countries}
+            q={q ?? ''}
+            group={groupValues}
+            country={countryValues}
+            lastOrderMap={publicLastOrderMap}
+          />
+          <CustomerDuplicateCheck />
+        </>
       ) : (
         <>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-4 py-2.5 text-xs text-muted-foreground">
+            <span>
+              <b className="font-medium text-foreground">私海客户</b>：仅归属人、上级主管与管理员可见
+            </span>
+            <span className="flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-1.5">
+                <i className="inline-block h-1.5 w-1.5 rounded-full bg-blue-600" />
+                归属人可见
+              </span>
+              <span>点「移入公海」后全员可见</span>
+            </span>
+          </div>
           <CustomerListClient
             customers={customers}
             groups={groups}
@@ -309,7 +372,9 @@ export default async function CustomersPage({
             customerTags={customerTags}
             sortBy={sortBy}
             sortDirection={sortDirection}
+            currentUserId={profile?.id}
           />
+          <CustomerDuplicateCheck />
         </>
       )}
     </div>

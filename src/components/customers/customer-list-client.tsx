@@ -31,6 +31,7 @@ interface Props {
   customerTags: CustomerCommissionTag[]
   sortBy: CustomerSortField
   sortDirection: CustomerSortDirection
+  currentUserId?: string
 }
 
 export function CustomerListClient({
@@ -52,6 +53,7 @@ export function CustomerListClient({
   customerTags,
   sortBy,
   sortDirection,
+  currentUserId,
 }: Props) {
   const [exchangeRate, setExchangeRate] = useState('')
   const usdCnyRate = useMemo(() => {
@@ -88,6 +90,7 @@ export function CustomerListClient({
         sortBy={sortBy}
         sortDirection={sortDirection}
         usdCnyRate={usdCnyRate}
+        currentUserId={currentUserId}
       />
     </>
   )

@@ -22,6 +22,28 @@ export type ApprovalActionKey =
   | 'item_adjust'
   | 'void_order'
   | 'cost_override'
+  | 'customer.create_duplicate'
+
+export interface ApprovalCustomerCreationDetail {
+  name?: string
+  company?: string | null
+  contact_person?: string | null
+  country?: string | null
+  email?: string | null
+  phone?: string | null
+  address?: string | null
+  city?: string | null
+  state?: string | null
+  postal_code?: string | null
+  brand_name?: string | null
+  remarks?: string | null
+  duplicate_matches?: Array<{
+    id?: string
+    name?: string
+    match_types?: string[]
+    pool_status?: string
+  }>
+}
 export type ApprovalRequestStatus =
   | 'pending'
   | 'approved'
@@ -81,6 +103,7 @@ export interface ApprovalInboxItem {
   apply_error: string | null
   current_step: number
   order_number: string | null
+  detail?: ApprovalCustomerCreationDetail | null
   can_decide: boolean
   steps: ApprovalStepView[]
 }
@@ -1926,6 +1949,14 @@ export interface Customer {
   /** 回收站标记。null = 正常客户，非 null = 已移入回收站。 */
   deleted_at: string | null
   deleted_by: string | null
+  /** private = 私海（归属 created_by）；public = 公海（所有已审核账号可见）。 */
+  pool_status: 'private' | 'public'
+  public_released_at: string | null
+  public_released_by: string | null
+  public_release_source: 'manual' | 'departure' | null
+  public_released_from_user_id: string | null
+  public_released_from_name: string | null
+  public_release_reason: string | null
   created_by: string | null
   created_at: string
   updated_at: string

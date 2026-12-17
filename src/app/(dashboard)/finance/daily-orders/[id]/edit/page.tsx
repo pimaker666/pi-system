@@ -65,8 +65,8 @@ export default async function EditBusinessOrderPage({
     profile.role === 'finance'
       ? Promise.resolve({ data: [] as Customer[], error: null })
       : profile.role === 'admin'
-        ? supabase.from('customers').select('*').is('deleted_at', null).order('name')
-        : supabase.from('customers').select('*').is('deleted_at', null).eq('created_by', profile.id).order('name'),
+        ? supabase.from('customers').select('*').is('deleted_at', null).eq('pool_status', 'private').order('name')
+        : supabase.from('customers').select('*').is('deleted_at', null).eq('pool_status', 'private').eq('created_by', profile.id).order('name'),
     profile.role === 'finance'
       ? Promise.resolve({ data: [] as CustomerGroup[], error: null })
       : supabase.from('customer_groups').select('*').order('name'),
@@ -102,6 +102,13 @@ export default async function EditBusinessOrderPage({
       remarks: null,
       group_id: null,
       created_by: order.salesperson_id,
+      pool_status: 'private',
+      public_released_at: null,
+      public_released_by: null,
+      public_release_source: null,
+      public_released_from_user_id: null,
+      public_released_from_name: null,
+      public_release_reason: null,
       created_at: order.created_at,
       updated_at: order.updated_at,
       deleted_at: null,

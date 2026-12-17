@@ -53,6 +53,11 @@ const ACTION_META: { key: ApprovalActionKey; label: string; description: string 
     label: '成本覆盖',
     description: '财务手工修改已发货订单行的成本时触发审批。',
   },
+  {
+    key: 'customer.create_duplicate',
+    label: '重复客户新建审批',
+    description: '新建客户查重命中已有客户且提交人确认继续新建时，需管理员审批通过后才会正式创建。',
+  },
 ]
 
 const DEFAULT_ROLES: Record<ApprovalActionKey, UserRole[]> = {
@@ -61,6 +66,7 @@ const DEFAULT_ROLES: Record<ApprovalActionKey, UserRole[]> = {
   item_adjust: ['admin'],
   void_order: ['admin', 'finance'],
   cost_override: ['admin'],
+  'customer.create_duplicate': ['admin'],
 }
 
 interface RuleDraft {
@@ -77,7 +83,7 @@ function toDraft(actionKey: ApprovalActionKey, rule: ApprovalRule | undefined): 
   const meta = ACTION_META.find((entry) => entry.key === actionKey)
   const rawAmount = rule?.conditions?.amount_gte
   const amountGte =
-    actionKey === 'business_order.review'
+    actionKey === 'business_order.review' || actionKey === 'customer.create_duplicate'
       ? ''
       : typeof rawAmount === 'number' || typeof rawAmount === 'string'
         ? String(rawAmount)
@@ -189,7 +195,9 @@ export function ApprovalRuleSettings({
               <div
                 className={cn(
                   'grid gap-4',
-                  meta.key === 'business_order.review' ? '' : 'md:grid-cols-2',
+                  meta.key === 'business_order.review' || meta.key === 'customer.create_duplicate'
+                    ? ''
+                    : 'md:grid-cols-2',
                 )}
               >
                 <div className="space-y-1">
@@ -201,7 +209,7 @@ export function ApprovalRuleSettings({
                     onChange={(event) => update(meta.key, { name: event.target.value })}
                   />
                 </div>
-                {meta.key !== 'business_order.review' && (
+                {meta.key !== 'business_order.review' && meta.key !== 'customer.create_duplicate' && (
                   <div className="space-y-1">
                     <label className={fieldLabel}>金额阈值（订单总金额 ≥）</label>
                     <Input

@@ -1,11 +1,13 @@
 'use server'
 
+import { randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { requireAdmin, requireProfile } from '@/lib/auth'
 import { formatCountryName } from '@/lib/country-flags'
 import { customerSchema, newCustomerSchema } from '@/schemas/customer'
+import type { DuplicateCustomerMatch } from '@/lib/customer-duplicates'
 import type { Customer } from '@/types'
 import type { ActionResult } from './products'
 
@@ -87,9 +89,44 @@ function normalize(data: ReturnType<typeof customerSchema.parse>) {
   }
 }
 
+export interface CheckCustomerDuplicatesInput {
+  name?: string
+  email?: string
+  phone?: string
+  excludeId?: string | null
+}
+
+/** 按客户名称 / 邮箱 / 电话查重；他人私海客户的联系方式由数据库脱敏。 */
+export async function checkCustomerDuplicates(
+  input: CheckCustomerDuplicatesInput,
+): Promise<ActionResult & { duplicates?: DuplicateCustomerMatch[] }> {
+  await requireProfile()
+  const supabase = await createClient()
+  const { data, error } = await supabase.rpc('check_customer_duplicates', {
+    p_name: input.name ?? '',
+    p_email: input.email ?? '',
+    p_phone: input.phone ?? '',
+    p_exclude_id: input.excludeId || null,
+  })
+  if (error) return { ok: false, error: error.message }
+  return { ok: true, duplicates: (data ?? []) as DuplicateCustomerMatch[] }
+}
+
+export type CreateCustomerResult = Omit<ActionResult, 'pendingApproval'> & {
+  id?: string
+  customer?: Customer
+  /** 查重命中且尚未确认继续新建时返回，客户端展示提醒后可再次提交。 */
+  requiresDuplicateConfirm?: boolean
+  duplicates?: DuplicateCustomerMatch[]
+  /** 查重命中并确认后已提交管理员审批，客户尚未正式创建。 */
+  pendingApproval?: boolean
+  requestId?: string
+  message?: string
+}
+
 export async function createCustomer(
   formData: FormData,
-): Promise<ActionResult & { id?: string; customer?: Customer }> {
+): Promise<CreateCustomerResult> {
   const profile = await requireProfile()
   const parsed = parseNewCustomer(formData)
   if (!parsed.success) {
@@ -100,15 +137,123 @@ export async function createCustomer(
   }
 
   const supabase = await createClient()
+  const normalized = normalize(parsed.data)
+  const { data: duplicateData, error: duplicateError } = await supabase.rpc(
+    'check_customer_duplicates',
+    {
+      p_name: normalized.name,
+      p_email: normalized.email ?? '',
+      p_phone: normalized.phone ?? '',
+      p_exclude_id: null,
+    },
+  )
+  if (duplicateError) return { ok: false, error: duplicateError.message }
+  const duplicates = (duplicateData ?? []) as DuplicateCustomerMatch[]
+  const duplicateConfirmed = formData.get('duplicate_confirmed') === '1'
+
+  if (duplicates.length > 0) {
+    if (!duplicateConfirmed) {
+      return {
+        ok: false,
+        requiresDuplicateConfirm: true,
+        duplicates,
+        error: '发现重复客户，请确认后继续新建（需管理员审批）',
+      }
+    }
+
+    const entityId = randomUUID()
+    const payload = {
+      name: normalized.name,
+      company: normalized.company,
+      email: normalized.email,
+      phone: normalized.phone,
+      address: normalized.address,
+      city: normalized.city,
+      state: normalized.state,
+      postal_code: normalized.postal_code,
+      country: normalized.country,
+      contact_person: normalized.contact_person,
+      brand_name: normalized.brand_name,
+      logo_urls: normalized.logo_urls,
+      remarks: normalized.remarks,
+      group_id: normalized.group_id,
+      duplicate_matches: duplicates.map((match) => ({
+        id: match.id,
+        name: match.name,
+        pool_status: match.pool_status,
+        match_types: match.match_types,
+      })),
+    }
+    const summaryParts = [
+      normalized.name,
+      normalized.email || normalized.phone,
+      normalized.country,
+      `命中 ${duplicates.length} 条重复客户`,
+    ].filter(Boolean)
+    const { data: requestId, error: approvalError } = await supabase.rpc(
+      'approval_request_create',
+      {
+        p_action_key: 'customer.create_duplicate',
+        p_entity_type: 'customer_creation',
+        p_entity_id: entityId,
+        p_payload: payload,
+        p_summary: `新建重复客户：${summaryParts.join(' · ')}`,
+        p_amount: null,
+      },
+    )
+    if (approvalError) return { ok: false, error: approvalError.message }
+
+    revalidatePath('/approvals')
+    revalidatePath('/customers')
+    return {
+      ok: true,
+      pendingApproval: true,
+      requestId: String(requestId),
+      duplicates,
+      message: '查重命中，已提交管理员审批；审批通过后客户才会正式创建',
+    }
+  }
+
   const { data, error } = await supabase
     .from('customers')
-    .insert({ ...normalize(parsed.data), created_by: profile.id })
+    .insert({ ...normalized, created_by: profile.id })
     .select('*')
     .single()
   if (error) return { ok: false, error: error.message }
 
   revalidatePath('/customers')
   return { ok: true, id: data.id, customer: data }
+}
+
+/** 将本人负责的客户（管理员可操作任意客户）手动移入公海。 */
+export async function releaseCustomersToPublic(
+  ids: string[],
+): Promise<ActionResult & { count?: number }> {
+  await requireProfile()
+  if (!ids.length) return { ok: false, error: '请选择要移入公海的客户' }
+  const supabase = await createClient()
+  const { data, error } = await supabase.rpc('release_customers_to_public', {
+    p_customer_ids: ids,
+  })
+  if (error) return { ok: false, error: error.message }
+  revalidatePath('/customers')
+  revalidatePath('/approvals')
+  return { ok: true, count: Number(data ?? 0) }
+}
+
+/** 从公海捡入私海，归当前账号负责；并发时只允许一人成功。 */
+export async function claimPublicCustomer(
+  id: string,
+): Promise<ActionResult> {
+  await requireProfile()
+  if (!id) return { ok: false, error: '客户不存在' }
+  const supabase = await createClient()
+  const { error } = await supabase.rpc('claim_public_customer', {
+    p_customer_id: id,
+  })
+  if (error) return { ok: false, error: error.message }
+  revalidatePath('/customers')
+  return { ok: true }
 }
 
 export async function updateCustomer(
