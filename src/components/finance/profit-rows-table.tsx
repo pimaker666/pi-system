@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
 import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, Download } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -73,6 +74,11 @@ function shippingLabel(category: string | null | undefined) {
 
 function isReceivedLossWarning(row: BusinessOrderProfitRow) {
   return Number(row.received_amount) > 0 && Number(row.profit_amount) < 0
+}
+
+/** 跳到「成本已结算」明细，用搜索框关键字（支持订单号/平台单号/发货单号）定位到该订单。 */
+function settledOrdersHref(keyword: string) {
+  return `/finance/settled-orders?q=${encodeURIComponent(keyword)}`
 }
 
 /** 分类筛选项：按固定业务顺序（现货→现货样品→定制打样→定制→外采）排，未知分类排后面，未分类放最后。 */
@@ -418,17 +424,29 @@ export function ProfitRowsTable({
                       aria-hidden
                     />
                   )}
-                  <span>{row.external_order_number || row.order_number}</span>
+                  <Link
+                    href={settledOrdersHref(row.external_order_number || row.order_number)}
+                    className="hover:underline"
+                    title="在成本已结算中查看该订单明细"
+                  >
+                    {row.external_order_number || row.order_number}
+                  </Link>
                 </span>
               </TableCell>
-              {/* 发货单号：取订单登记的 daily_shipping_number，未登记显示占位符；超长截断，悬停看全。 */}
+              {/* 发货单号：取订单登记的 daily_shipping_number，未登记显示占位符；超长截断，悬停看全。
+                  有单号时点击同样跳到成本已结算并按该单号过滤。 */}
               <TableCell className="whitespace-nowrap">
-                <span
-                  className="block max-w-[140px] truncate"
-                  title={row.shipping_number || undefined}
-                >
-                  {row.shipping_number || '—'}
-                </span>
+                {row.shipping_number ? (
+                  <Link
+                    href={settledOrdersHref(row.shipping_number)}
+                    className="block max-w-[140px] truncate hover:underline"
+                    title={`${row.shipping_number}（在成本已结算中查看该订单明细）`}
+                  >
+                    {row.shipping_number}
+                  </Link>
+                ) : (
+                  <span className="block max-w-[140px] truncate">—</span>
+                )}
               </TableCell>
               {/* 商品名与 SKU 同行：原先 SKU 单独占第二行，把每行行高撑高约 20px。
                   名称过长时截断；SKU 优先保留，超长才截断，悬停均可看全。

@@ -453,6 +453,7 @@ export async function fetchSettledOrders(
       const haystack = [
         row.order_number,
         row.external_order_number ?? '',
+        row.shipping_number ?? '',
         row.product_name_snapshot,
         row.product_sku,
         row.product_name,

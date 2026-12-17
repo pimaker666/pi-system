@@ -167,7 +167,7 @@ export function SettledOrderFiltersForm({
           id="settled-q"
           value={q}
           onChange={(event) => setQ(event.target.value)}
-          placeholder="订单号/平台单号/产品/SKU"
+          placeholder="订单号/平台单号/发货单号/产品/SKU"
         />
       </div>
       <div className="flex items-center gap-2">
