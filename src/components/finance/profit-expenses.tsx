@@ -22,7 +22,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import {
   maskCountText,
@@ -57,6 +65,9 @@ const CNY = new Intl.NumberFormat('zh-CN', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 })
+
+/** 费用明细默认展示的前几项数量。 */
+const DEFAULT_VISIBLE_ENTRIES = 3
 
 function money(value: number) {
   return `¥${CNY.format(value)}`
@@ -161,6 +172,12 @@ export function ProfitExpenses({
   const [newCategoryName, setNewCategoryName] = useState('')
   const [renamingCode, setRenamingCode] = useState<string | null>(null)
   const [renamingName, setRenamingName] = useState('')
+  // 费用明细默认只展示前 3 项，其余折叠，点「展开其他项」后再显示全部。
+  const [entriesExpanded, setEntriesExpanded] = useState(false)
+  const hiddenEntryCount = Math.max(0, overview.entries.length - DEFAULT_VISIBLE_ENTRIES)
+  const visibleEntries = entriesExpanded
+    ? overview.entries
+    : overview.entries.slice(0, DEFAULT_VISIBLE_ENTRIES)
 
   const totals = useMemo(() => totalsFromExpenseEntries(overview.entries), [overview.entries])
   const statsShops = useMemo(
@@ -660,7 +677,7 @@ export function ProfitExpenses({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {overview.entries.map((entry) => {
+          {visibleEntries.map((entry) => {
             const allocated = entry.allocations.filter((allocation) => allocation.shop_id)
             const unallocated = entry.allocations.filter((allocation) => !allocation.shop_id)
             return (
@@ -767,6 +784,26 @@ export function ProfitExpenses({
             </TableRow>
           )}
         </TableBody>
+        {hiddenEntryCount > 0 && (
+          <TableFooter>
+            <TableRow className="hover:bg-transparent">
+              <TableCell colSpan={6} className="py-2 text-center">
+                <button
+                  type="button"
+                  onClick={() => setEntriesExpanded((value) => !value)}
+                  aria-expanded={entriesExpanded}
+                  className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-primary hover:bg-primary/5"
+                >
+                  {entriesExpanded ? '收起其他项' : `展开其他项（${hiddenEntryCount}）`}
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform ${entriesExpanded ? 'rotate-180' : ''}`}
+                    aria-hidden="true"
+                  />
+                </button>
+              </TableCell>
+            </TableRow>
+          </TableFooter>
+        )}
       </Table>
 
       <Dialog
