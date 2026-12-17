@@ -25,6 +25,7 @@ export function CountryFlag({
       width={20}
       height={15}
       loading="lazy"
+      decoding="async"
       referrerPolicy="no-referrer"
       className={cn('inline-block h-3.5 w-5 shrink-0 rounded-[2px] object-cover align-[-2px]', className)}
     />

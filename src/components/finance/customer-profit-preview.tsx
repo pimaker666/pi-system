@@ -10,23 +10,18 @@ import {
   maskMoneyText,
   maskPercentText,
 } from '@/components/finance/profit-privacy'
-import {
-  buildCustomerProfitAnalysis,
-  filterRowsByBusinessLine,
-  formatCnyCompact,
-  summarizeCustomerBusinessLines,
-  type CustomerBusinessLine,
-  type CustomerProfitAnalysis,
-} from '@/lib/customer-profit-analysis'
+import { formatCnyCompact } from '@/lib/customer-profit-analysis'
 import { CountryFlag } from '@/components/shared/country-flag'
 import { formatCountryName } from '@/lib/country-flags'
 import {
-  buildCustomerCountryAnalysis,
   UNKNOWN_COUNTRY_LABEL,
-  type CustomerCountryAnalysis,
   type CustomerCountryProfit,
 } from '@/lib/customer-country-analysis'
-import type { BusinessOrderProfitRow } from '@/lib/business-order-profit-query'
+import type {
+  BusinessLineViewKey,
+  CustomerCountryAnalysisView,
+  CustomerProfitAnalysisView,
+} from '@/lib/customer-profit-view'
 import {
   profitRangeLabel,
   profitYearOptions,
@@ -104,7 +99,7 @@ function Top10Panel({
   analysis,
   hidden,
 }: {
-  analysis: CustomerProfitAnalysis
+  analysis: CustomerProfitAnalysisView
   hidden: boolean
 }) {
   const customers = analysis.topCustomers
@@ -198,7 +193,7 @@ function ConcentrationPanel({
   analysis,
   hidden,
 }: {
-  analysis: CustomerProfitAnalysis
+  analysis: CustomerProfitAnalysisView
   hidden: boolean
 }) {
   return (
@@ -272,7 +267,7 @@ function Top5CustomerTable({
   analysis,
   hidden,
 }: {
-  analysis: CustomerProfitAnalysis
+  analysis: CustomerProfitAnalysisView
   hidden: boolean
 }) {
   const customers = analysis.topCustomers.slice(0, 5)
@@ -345,7 +340,7 @@ function CountryDetailPanel({
   analysis,
   hidden,
 }: {
-  analysis: CustomerCountryAnalysis
+  analysis: CustomerCountryAnalysisView
   hidden: boolean
 }) {
   const top = analysis.namedCountries.slice(0, 8)
@@ -472,7 +467,7 @@ function CountryInsightPanel({
   analysis,
   hidden,
 }: {
-  analysis: CustomerCountryAnalysis
+  analysis: CustomerCountryAnalysisView
   hidden: boolean
 }) {
   const { topCountry, bestMarginCountry, weakestMarginCountry, unknownCountry } = analysis
@@ -580,7 +575,7 @@ function QuadrantPanel({
   analysis,
   hidden,
 }: {
-  analysis: CustomerProfitAnalysis
+  analysis: CustomerProfitAnalysisView
   hidden: boolean
 }) {
   const { quadrant } = analysis
@@ -870,7 +865,7 @@ function OrderTierPanel({
   analysis,
   hidden,
 }: {
-  analysis: CustomerProfitAnalysis
+  analysis: CustomerProfitAnalysisView
   hidden: boolean
 }) {
   return (
@@ -951,19 +946,22 @@ function OrderTierPanel({
 }
 
 export function CustomerProfitPreview({
-  initialRows,
+  analyses,
+  countryAnalyses,
   initialYear,
   initialMonthCodes,
   currentYear,
 }: {
-  initialRows: BusinessOrderProfitRow[]
+  /** 服务端预先聚合好的分析视图，切换业务线不再重算或回传原始行。 */
+  analyses: Record<BusinessLineViewKey, CustomerProfitAnalysisView>
+  countryAnalyses: Record<BusinessLineViewKey, CustomerCountryAnalysisView>
   initialYear: string
   initialMonthCodes: string[]
   currentYear: string
 }) {
   const [dataVisible, setDataVisible] = useState(false)
   const hidden = !dataVisible
-  const [lineFilter, setLineFilter] = useState<CustomerBusinessLine | 'all'>('all')
+  const [lineFilter, setLineFilter] = useState<BusinessLineViewKey>('all')
   const range: ProfitRange = useMemo(
     () => ({
       year: initialYear,
@@ -977,20 +975,10 @@ export function CustomerProfitPreview({
     }),
     [initialYear, initialMonthCodes],
   )
-  const lineRows = useMemo(
-    () => filterRowsByBusinessLine(initialRows, lineFilter),
-    [initialRows, lineFilter],
-  )
-  const analysis = useMemo(() => buildCustomerProfitAnalysis(lineRows), [lineRows])
-  const countryAnalysis = useMemo(() => buildCustomerCountryAnalysis(lineRows), [lineRows])
-  const businessLines = useMemo(
-    () => summarizeCustomerBusinessLines(initialRows),
-    [initialRows],
-  )
-  const allOrderCount = useMemo(
-    () => new Set(initialRows.map((row) => row.order_id)).size,
-    [initialRows],
-  )
+  const analysis = analyses[lineFilter]
+  const countryAnalysis = countryAnalyses[lineFilter]
+  const businessLines = analyses.all.businessLines
+  const allOrderCount = analyses.all.totals.orderCount
   const lineLabel =
     lineFilter === 'all' ? '全部业务线' : lineFilter === 'cn' ? '1688' : '国际站'
 

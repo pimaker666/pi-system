@@ -81,6 +81,44 @@ function normalizeProfitRows(data: unknown): BusinessOrderProfitRow[] {
   })
 }
 
+const ATTACH_BATCH_CONCURRENCY = 6
+
+/**
+ * 按批次读取附加信息，批次之间受控并发。
+ * 全年范围下订单/商品行可能上千条，串行 await 每批 100 条会产生几十次串行往返。
+ */
+async function forEachBatch<T>(
+  items: T[],
+  size: number,
+  worker: (batch: T[]) => Promise<void>,
+): Promise<void> {
+  if (items.length === 0) return
+  const batches: T[][] = []
+  for (let index = 0; index < items.length; index += size) {
+    batches.push(items.slice(index, index + size))
+  }
+  let cursor = 0
+  const runners = Array.from(
+    { length: Math.min(ATTACH_BATCH_CONCURRENCY, batches.length) },
+    async () => {
+      while (cursor < batches.length) {
+        const batch = batches[cursor]
+        cursor += 1
+        await worker(batch)
+      }
+    },
+  )
+  await Promise.all(runners)
+}
+
+/** 并行挂载的各步骤字段互不重叠，按位置合并回一行。 */
+function mergeProfitRowExtras(
+  base: BusinessOrderProfitRow[],
+  extras: BusinessOrderProfitRow[],
+): BusinessOrderProfitRow[] {
+  return base.map((row, index) => ({ ...row, ...extras[index] }))
+}
+
 interface CommissionAttributionRow {
   item_id: string
   salesperson_commission_amount: number | string
@@ -99,8 +137,7 @@ async function attachCommissionAttributions(
   if (itemIds.length === 0) return rows
 
   const attrMap = new Map<string, CommissionAttributionRow>()
-  for (let index = 0; index < itemIds.length; index += 200) {
-    const batch = itemIds.slice(index, index + 200)
+  await forEachBatch(itemIds, 200, async (batch) => {
     const { data, error } = await supabase.rpc(
       'get_business_order_profit_commission_attributions',
       { p_item_ids: batch },
@@ -109,7 +146,7 @@ async function attachCommissionAttributions(
     for (const attr of (data ?? []) as CommissionAttributionRow[]) {
       attrMap.set(attr.item_id, attr)
     }
-  }
+  })
 
   return rows.map((row) => {
     const attr = row.item_id ? attrMap.get(row.item_id) : undefined
@@ -152,15 +189,14 @@ async function attachProfitProductDisplay(
   if (itemIds.length === 0) return rows
 
   const itemMap = new Map<string, ProfitItemDisplayRow>()
-  for (let index = 0; index < itemIds.length; index += 200) {
-    const batch = itemIds.slice(index, index + 200)
+  await forEachBatch(itemIds, 200, async (batch) => {
     const { data, error } = await supabase
       .from('business_order_items')
       .select('id, source_type, product_id, sku_snapshot')
       .in('id', batch)
     if (error) throw new Error(`利润核算商品信息读取失败：${error.message}`)
     for (const item of (data ?? []) as ProfitItemDisplayRow[]) itemMap.set(item.id, item)
-  }
+  })
 
   const hasOrdinaryProduct = [...itemMap.values()].some(
     (item) => item.source_type !== 'custom' && item.product_id,
@@ -206,15 +242,14 @@ async function attachProductGroups(
   if (itemIds.length === 0) return rows
 
   const itemMap = new Map<string, ProfitItemGroupRow>()
-  for (let index = 0; index < itemIds.length; index += GROUP_ID_BATCH_SIZE) {
-    const batch = itemIds.slice(index, index + GROUP_ID_BATCH_SIZE)
+  await forEachBatch(itemIds, GROUP_ID_BATCH_SIZE, async (batch) => {
     const { data, error } = await supabase
       .from('business_order_items')
       .select('id, product_id, custom_product_id')
       .in('id', batch)
     if (error) throw new Error(`利润核算商品品类读取失败：${error.message}`)
     for (const item of (data ?? []) as ProfitItemGroupRow[]) itemMap.set(item.id, item)
-  }
+  })
 
   const productIds = [
     ...new Set(
@@ -232,8 +267,7 @@ async function attachProductGroups(
   ]
 
   const productGroupByProduct = new Map<string, string | null>()
-  for (let index = 0; index < productIds.length; index += GROUP_ID_BATCH_SIZE) {
-    const batch = productIds.slice(index, index + GROUP_ID_BATCH_SIZE)
+  await forEachBatch(productIds, GROUP_ID_BATCH_SIZE, async (batch) => {
     const { data, error } = await supabase
       .from('products')
       .select('id, group_id')
@@ -242,11 +276,10 @@ async function attachProductGroups(
     for (const product of (data ?? []) as { id: string; group_id: string | null }[]) {
       productGroupByProduct.set(product.id, product.group_id ?? null)
     }
-  }
+  })
 
   const latestGroupByCustomProduct = new Map<string, string | null>()
-  for (let index = 0; index < customProductIds.length; index += GROUP_ID_BATCH_SIZE) {
-    const batch = customProductIds.slice(index, index + GROUP_ID_BATCH_SIZE)
+  await forEachBatch(customProductIds, GROUP_ID_BATCH_SIZE, async (batch) => {
     const seen = new Set<string>()
     for (let from = 0; ; from += GROUP_PAGE_SIZE) {
       const { data, error } = await supabase
@@ -271,7 +304,7 @@ async function attachProductGroups(
       }
       if (page.length < GROUP_PAGE_SIZE || seen.size >= batch.length) break
     }
-  }
+  })
 
   const groupIds = [
     ...new Set(
@@ -281,8 +314,7 @@ async function attachProductGroups(
     ),
   ]
   const groupNameById = new Map<string, string>()
-  for (let index = 0; index < groupIds.length; index += GROUP_ID_BATCH_SIZE) {
-    const batch = groupIds.slice(index, index + GROUP_ID_BATCH_SIZE)
+  await forEachBatch(groupIds, GROUP_ID_BATCH_SIZE, async (batch) => {
     const { data, error } = await supabase
       .from('product_groups')
       .select('id, name')
@@ -291,7 +323,7 @@ async function attachProductGroups(
     for (const group of (data ?? []) as { id: string; name: string | null }[]) {
       if (group.name?.trim()) groupNameById.set(group.id, group.name.trim())
     }
-  }
+  })
 
   return rows.map((row) => {
     const item = row.item_id ? itemMap.get(row.item_id) : undefined
@@ -320,8 +352,7 @@ async function attachShopIds(
     string,
     { shop_id: string | null; shop_name: string | null; order_currency: 'CNY' | 'USD' | null }
   >()
-  for (let index = 0; index < orderIds.length; index += 100) {
-    const batch = orderIds.slice(index, index + 100)
+  await forEachBatch(orderIds, 100, async (batch) => {
     const { data, error } = await supabase
       .from('business_orders')
       .select('id, shop_id, shop_name_snapshot, currency')
@@ -339,7 +370,7 @@ async function attachShopIds(
         order_currency: order.currency ?? null,
       })
     }
-  }
+  })
 
   return rows.map((row) => {
     const shop = shopMap.get(row.order_id)
@@ -365,8 +396,7 @@ async function attachCustomerInfo(
     { customer_id: string | null; customer_name: string | null }
   >()
   const missingNameIds = new Set<string>()
-  for (let index = 0; index < orderIds.length; index += 100) {
-    const batch = orderIds.slice(index, index + 100)
+  await forEachBatch(orderIds, 100, async (batch) => {
     const { data, error } = await supabase
       .from('business_orders')
       .select('id, customer_id, customer_snapshot')
@@ -388,14 +418,12 @@ async function attachCustomerInfo(
         customer_name: snapshotName,
       })
     }
-  }
+  })
 
   // 历史订单可能没有客户名称快照，用客户档案当前名称兜底，避免都落到「未绑定客户」。
   const currentNames = new Map<string, string>()
   if (missingNameIds.size > 0) {
-    const ids = [...missingNameIds]
-    for (let index = 0; index < ids.length; index += 100) {
-      const batch = ids.slice(index, index + 100)
+    await forEachBatch([...missingNameIds], 100, async (batch) => {
       const { data, error } = await supabase
         .from('customers')
         .select('id, name')
@@ -404,7 +432,7 @@ async function attachCustomerInfo(
       for (const customer of (data ?? []) as { id: string; name: string | null }[]) {
         if (customer.name?.trim()) currentNames.set(customer.id, customer.name.trim())
       }
-    }
+    })
   }
 
   return rows.map((row) => {
@@ -430,8 +458,7 @@ async function attachCustomerCountry(
   if (orderIds.length === 0) return rows
 
   const countryMap = new Map<string, string | null>()
-  for (let index = 0; index < orderIds.length; index += 1000) {
-    const batch = orderIds.slice(index, index + 1000)
+  await forEachBatch(orderIds, 1000, async (batch) => {
     const { data, error } = await supabase.rpc('get_business_orders_customer_country', {
       p_order_ids: batch,
     })
@@ -439,7 +466,7 @@ async function attachCustomerCountry(
     for (const item of (data ?? []) as { order_id: string; country: string | null }[]) {
       countryMap.set(item.order_id, item.country)
     }
-  }
+  })
 
   return rows.map((row) => ({
     ...row,
@@ -461,11 +488,14 @@ export async function queryBusinessOrderProfitRows(
     p_shop_ids: input.shopIds?.length ? input.shopIds : null,
   })
   if (error) throw new Error(`利润核算读取失败：${error.message}`)
-  const rows = await attachCommissionAttributions(
-    supabase,
-    await attachProfitProductDisplay(supabase, normalizeProfitRows(data)),
-  )
-  return attachShopIds(supabase, rows)
+  const base = normalizeProfitRows(data)
+  // 三个挂载步骤字段互不重叠，并行执行，避免串行往返。
+  const [displayRows, attributionRows, shopRows] = await Promise.all([
+    attachProfitProductDisplay(supabase, base),
+    attachCommissionAttributions(supabase, base),
+    attachShopIds(supabase, base),
+  ])
+  return mergeProfitRowExtras(mergeProfitRowExtras(displayRows, attributionRows), shopRows)
 }
 
 export async function queryBusinessOrderProfitRowsFiltered(
@@ -498,14 +528,18 @@ export async function queryBusinessOrderProfitRowsFiltered(
     p_shipping_categories: input.shippingCategories?.length ? input.shippingCategories : null,
   })
   if (error) throw new Error(`利润核算读取失败：${error.message}`)
-  const rows = await attachCommissionAttributions(
-    supabase,
-    await attachProfitProductDisplay(supabase, normalizeProfitRows(data)),
-  )
-  let result = rows
-  if (options?.attachCustomerInfo) result = await attachCustomerInfo(supabase, result)
-  if (options?.attachCustomerCountry) result = await attachCustomerCountry(supabase, result)
-  if (options?.attachProductGroups) result = await attachProductGroups(supabase, result)
-  if (options?.attachShopIds) result = await attachShopIds(supabase, result)
+  const base = normalizeProfitRows(data)
+  const [displayRows, attributionRows] = await Promise.all([
+    attachProfitProductDisplay(supabase, base),
+    attachCommissionAttributions(supabase, base),
+  ])
+  let result = mergeProfitRowExtras(displayRows, attributionRows)
+  const extraTasks: Array<Promise<BusinessOrderProfitRow[]>> = []
+  if (options?.attachCustomerInfo) extraTasks.push(attachCustomerInfo(supabase, result))
+  if (options?.attachCustomerCountry) extraTasks.push(attachCustomerCountry(supabase, result))
+  if (options?.attachProductGroups) extraTasks.push(attachProductGroups(supabase, result))
+  if (options?.attachShopIds) extraTasks.push(attachShopIds(supabase, result))
+  const extras = await Promise.all(extraTasks)
+  for (const extra of extras) result = mergeProfitRowExtras(result, extra)
   return result
 }

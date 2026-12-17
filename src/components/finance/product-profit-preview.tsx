@@ -699,48 +699,116 @@ function QuadrantPanel({
   const padding = { top: 20, right: 20, bottom: 42, left: 46 }
   const plotWidth = width - padding.left - padding.right
   const plotHeight = height - padding.top - padding.bottom
+  const labelFontSize = 10
 
-  const margins = quadrant.points.map((point) => point.marginValue)
-  const sortedMargins = [...margins].sort((left, right) => left - right)
-  const marginLow =
-    sortedMargins.length >= 8
-      ? sortedMargins[Math.floor((sortedMargins.length - 1) * 0.05)]
-      : Math.min(...margins, 0)
-  const marginHigh =
-    sortedMargins.length >= 8
-      ? sortedMargins[Math.ceil((sortedMargins.length - 1) * 0.95)]
-      : Math.max(...margins, 5)
-  const rawMinY = Math.min(0, quadrant.marginSplit, marginLow)
-  const rawMaxY = Math.max(5, quadrant.marginSplit, marginHigh)
-  const yPad = Math.max(2, (rawMaxY - rawMinY) * 0.12)
-  const minY = rawMinY - yPad
-  const maxY = rawMaxY + yPad
+  // 坐标刻度与标签避让只随数据变化；悬停切换时不再重复计算。
+  const geometry = useMemo(() => {
+    const margins = quadrant.points.map((point) => point.marginValue)
+    const sortedMargins = [...margins].sort((left, right) => left - right)
+    const marginLow =
+      sortedMargins.length >= 8
+        ? sortedMargins[Math.floor((sortedMargins.length - 1) * 0.05)]
+        : Math.min(...margins, 0)
+    const marginHigh =
+      sortedMargins.length >= 8
+        ? sortedMargins[Math.ceil((sortedMargins.length - 1) * 0.95)]
+        : Math.max(...margins, 5)
+    const rawMinY = Math.min(0, quadrant.marginSplit, marginLow)
+    const rawMaxY = Math.max(5, quadrant.marginSplit, marginHigh)
+    const yPad = Math.max(2, (rawMaxY - rawMinY) * 0.12)
+    const minY = rawMinY - yPad
+    const maxY = rawMaxY + yPad
 
-  const logs = quadrant.points.map((point) => Math.log10(point.xValue))
-  const rawMinX = Math.min(...logs)
-  const rawMaxX = Math.max(...logs)
-  const xPad = Math.max(0.05, (rawMaxX - rawMinX) * 0.06)
-  const minX = rawMinX - xPad
-  const maxX = rawMaxX + xPad
+    const logs = quadrant.points.map((point) => Math.log10(point.xValue))
+    const rawMinX = Math.min(...logs)
+    const rawMaxX = Math.max(...logs)
+    const xPad = Math.max(0.05, (rawMaxX - rawMinX) * 0.06)
+    const minX = rawMinX - xPad
+    const maxX = rawMaxX + xPad
 
-  const plotX = (value: number) =>
-    padding.left + ((Math.log10(value) - minX) / (maxX - minX)) * plotWidth
-  const plotY = (value: number) =>
-    padding.top + (1 - (value - minY) / (maxY - minY)) * plotHeight
+    const plotX = (value: number) =>
+      padding.left + ((Math.log10(value) - minX) / (maxX - minX)) * plotWidth
+    const plotY = (value: number) =>
+      padding.top + (1 - (value - minY) / (maxY - minY)) * plotHeight
 
-  const splitX = plotX(Math.max(1, quadrant.amountSplit))
-  const splitY = plotY(quadrant.marginSplit)
+    const splitX = plotX(Math.max(1, quadrant.amountSplit))
+    const splitY = plotY(quadrant.marginSplit)
 
-  const xTicks = Array.from({ length: 4 }, (_, index) => {
-    const logValue = minX + ((maxX - minX) * index) / 3
-    return { value: 10 ** logValue, x: plotX(10 ** logValue) }
-  })
-  const yTicks = Array.from({ length: 5 }, (_, index) => {
-    const value = minY + ((maxY - minY) * index) / 4
-    return { value, y: plotY(value) }
-  })
+    const xTicks = Array.from({ length: 4 }, (_, index) => {
+      const logValue = minX + ((maxX - minX) * index) / 3
+      return { value: 10 ** logValue, x: plotX(10 ** logValue) }
+    })
+    const yTicks = Array.from({ length: 5 }, (_, index) => {
+      const value = minY + ((maxY - minY) * index) / 4
+      return { value, y: plotY(value) }
+    })
 
-  const maxReceived = quadrant.points[0]?.received ?? 1
+    const maxReceived = quadrant.points[0]?.received ?? 1
+    const pointsPlotted = quadrant.points
+      .map((point) => {
+        const radius = 4 + Math.min(5, Math.sqrt(point.received / maxReceived) * 5)
+        const plottedMargin = Math.min(rawMaxY, Math.max(rawMinY, point.marginValue))
+        return { point, radius, cx: plotX(point.xValue), cy: plotY(plottedMargin) }
+      })
+      .sort((left, right) => left.cx - right.cx)
+
+    // 给每个圆点排一个不互相遮挡的品类名标签
+    const textWidth = (text: string) => {
+      let sum = 0
+      for (const ch of text) sum += ch.charCodeAt(0) > 255 ? labelFontSize : labelFontSize * 0.58
+      return sum
+    }
+    // 避让区域：已摆放的标签 + 所有圆点本身
+    const placedLabelBoxes: Array<{ x1: number; y1: number; x2: number; y2: number }> =
+      pointsPlotted.map(({ cx, cy, radius }) => ({
+        x1: cx - radius - 2,
+        y1: cy - radius - 2,
+        x2: cx + radius + 2,
+        y2: cy + radius + 2,
+      }))
+    const labelLayout = new Map<string, { x: number; y: number; anchor: 'start' | 'end' }>()
+    for (const item of pointsPlotted) {
+      const boxWidth = textWidth(item.point.name)
+      const gap = item.radius + 4
+      const sides: Array<{ anchor: 'start' | 'end'; x: number }> = []
+      if (item.cx + gap + boxWidth <= width - 4) sides.push({ anchor: 'start', x: item.cx + gap })
+      if (item.cx - gap - boxWidth >= 4) sides.push({ anchor: 'end', x: item.cx - gap })
+      if (sides.length === 0) {
+        sides.push({
+          anchor: 'start',
+          x: Math.max(4, Math.min(width - 4 - boxWidth, item.cx + gap)),
+        })
+      }
+      const offsets = [3.5, -8, 15, -19, 26, -30, 38, -42]
+      let chosen: { x: number; y: number; anchor: 'start' | 'end' } | null = null
+      for (const side of sides) {
+        const x1 = side.anchor === 'start' ? side.x : side.x - boxWidth
+        const x2 = x1 + boxWidth
+        for (const offset of offsets) {
+          const y = Math.min(height - 24, Math.max(padding.top + 9, item.cy + offset))
+          const box = { x1: x1 - 1, y1: y - labelFontSize + 1, x2: x2 + 1, y2: y + 2 }
+          const overlaps = placedLabelBoxes.some(
+            (other) =>
+              box.x1 < other.x2 && box.x2 > other.x1 && box.y1 < other.y2 && box.y2 > other.y1,
+          )
+          if (!overlaps) {
+            chosen = { x: side.x, y, anchor: side.anchor }
+            placedLabelBoxes.push(box)
+            break
+          }
+        }
+        if (chosen) break
+      }
+      if (!chosen) {
+        const side = sides[0]
+        chosen = { x: side.x, y: item.cy + 3.5, anchor: side.anchor }
+      }
+      labelLayout.set(item.point.key, chosen)
+    }
+
+    return { splitX, splitY, xTicks, yTicks, pointsPlotted, labelLayout, marginCount: margins.length }
+  }, [quadrant])
+  const { splitX, splitY, xTicks, yTicks, pointsPlotted, labelLayout, marginCount } = geometry
   const pointColor = (point: { xValue: number; marginValue: number }) => {
     const highAmount = point.xValue >= quadrant.amountSplit
     const highMargin = point.marginValue >= quadrant.marginSplit
@@ -756,69 +824,6 @@ function QuadrantPanel({
     if (highAmount) return '走量品类 · 高实收 · 低利润'
     if (highMargin) return '潜力品类 · 低实收 · 高利润'
     return '长尾品类 · 低实收 · 低利润'
-  }
-
-  const pointsPlotted = quadrant.points
-    .map((point) => {
-      const radius = 4 + Math.min(5, Math.sqrt(point.received / maxReceived) * 5)
-      const plottedMargin = Math.min(rawMaxY, Math.max(rawMinY, point.marginValue))
-      return { point, radius, cx: plotX(point.xValue), cy: plotY(plottedMargin) }
-    })
-    .sort((left, right) => left.cx - right.cx)
-
-  // 给每个圆点排一个不互相遮挡的品类名标签
-  const labelFontSize = 10
-  const textWidth = (text: string) => {
-    let sum = 0
-    for (const ch of text) sum += ch.charCodeAt(0) > 255 ? labelFontSize : labelFontSize * 0.58
-    return sum
-  }
-  // 避让区域：已摆放的标签 + 所有圆点本身
-  const placedLabelBoxes: Array<{ x1: number; y1: number; x2: number; y2: number }> =
-    pointsPlotted.map(({ cx, cy, radius }) => ({
-      x1: cx - radius - 2,
-      y1: cy - radius - 2,
-      x2: cx + radius + 2,
-      y2: cy + radius + 2,
-    }))
-  const labelLayout = new Map<string, { x: number; y: number; anchor: 'start' | 'end' }>()
-  for (const item of pointsPlotted) {
-    const boxWidth = textWidth(item.point.name)
-    const gap = item.radius + 4
-    const sides: Array<{ anchor: 'start' | 'end'; x: number }> = []
-    if (item.cx + gap + boxWidth <= width - 4) sides.push({ anchor: 'start', x: item.cx + gap })
-    if (item.cx - gap - boxWidth >= 4) sides.push({ anchor: 'end', x: item.cx - gap })
-    if (sides.length === 0) {
-      sides.push({
-        anchor: 'start',
-        x: Math.max(4, Math.min(width - 4 - boxWidth, item.cx + gap)),
-      })
-    }
-    const offsets = [3.5, -8, 15, -19, 26, -30, 38, -42]
-    let chosen: { x: number; y: number; anchor: 'start' | 'end' } | null = null
-    for (const side of sides) {
-      const x1 = side.anchor === 'start' ? side.x : side.x - boxWidth
-      const x2 = x1 + boxWidth
-      for (const offset of offsets) {
-        const y = Math.min(height - 24, Math.max(padding.top + 9, item.cy + offset))
-        const box = { x1: x1 - 1, y1: y - labelFontSize + 1, x2: x2 + 1, y2: y + 2 }
-        const overlaps = placedLabelBoxes.some(
-          (other) =>
-            box.x1 < other.x2 && box.x2 > other.x1 && box.y1 < other.y2 && box.y2 > other.y1,
-        )
-        if (!overlaps) {
-          chosen = { x: side.x, y, anchor: side.anchor }
-          placedLabelBoxes.push(box)
-          break
-        }
-      }
-      if (chosen) break
-    }
-    if (!chosen) {
-      const side = sides[0]
-      chosen = { x: side.x, y: item.cy + 3.5, anchor: side.anchor }
-    }
-    labelLayout.set(item.point.key, chosen)
   }
 
   const hoveredItem = pointsPlotted.find((item) => item.point.key === hoveredKey) ?? null
@@ -1081,7 +1086,7 @@ function QuadrantPanel({
           )}
           </div>
         )}
-        {sortedMargins.length >= 8 && (
+        {marginCount >= 8 && (
           <p className="mt-1 text-[11px] text-muted-foreground">
             纵轴按 P5–P95 展示，超出范围的品类贴边绘制；悬停圆点可查看实收、利润与真实利润率。
           </p>
