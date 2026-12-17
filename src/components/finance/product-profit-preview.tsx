@@ -693,9 +693,10 @@ function QuadrantPanel({
   hidden: boolean
 }) {
   const { quadrant } = analysis
-  const width = 680
-  const height = 380
-  const padding = { top: 22, right: 24, bottom: 46, left: 56 }
+  const [hoveredKey, setHoveredKey] = useState<string | null>(null)
+  const width = 640
+  const height = 340
+  const padding = { top: 20, right: 20, bottom: 42, left: 46 }
   const plotWidth = width - padding.left - padding.right
   const plotHeight = height - padding.top - padding.bottom
 
@@ -739,7 +740,6 @@ function QuadrantPanel({
     return { value, y: plotY(value) }
   })
 
-  const labels = [...quadrant.points].sort((left, right) => right.received - left.received).slice(0, 5)
   const maxReceived = quadrant.points[0]?.received ?? 1
   const pointColor = (point: { xValue: number; marginValue: number }) => {
     const highAmount = point.xValue >= quadrant.amountSplit
@@ -749,6 +749,83 @@ function QuadrantPanel({
     if (highMargin) return '#d97706'
     return '#94a3b8'
   }
+  const quadrantNameOf = (point: { xValue: number; marginValue: number }) => {
+    const highAmount = point.xValue >= quadrant.amountSplit
+    const highMargin = point.marginValue >= quadrant.marginSplit
+    if (highAmount && highMargin) return '核心品类 · 高实收 · 高利润'
+    if (highAmount) return '走量品类 · 高实收 · 低利润'
+    if (highMargin) return '潜力品类 · 低实收 · 高利润'
+    return '长尾品类 · 低实收 · 低利润'
+  }
+
+  const pointsPlotted = quadrant.points
+    .map((point) => {
+      const radius = 4 + Math.min(5, Math.sqrt(point.received / maxReceived) * 5)
+      const plottedMargin = Math.min(rawMaxY, Math.max(rawMinY, point.marginValue))
+      return { point, radius, cx: plotX(point.xValue), cy: plotY(plottedMargin) }
+    })
+    .sort((left, right) => left.cx - right.cx)
+
+  // 给每个圆点排一个不互相遮挡的品类名标签
+  const labelFontSize = 10
+  const textWidth = (text: string) => {
+    let sum = 0
+    for (const ch of text) sum += ch.charCodeAt(0) > 255 ? labelFontSize : labelFontSize * 0.58
+    return sum
+  }
+  // 避让区域：已摆放的标签 + 所有圆点本身
+  const placedLabelBoxes: Array<{ x1: number; y1: number; x2: number; y2: number }> =
+    pointsPlotted.map(({ cx, cy, radius }) => ({
+      x1: cx - radius - 2,
+      y1: cy - radius - 2,
+      x2: cx + radius + 2,
+      y2: cy + radius + 2,
+    }))
+  const labelLayout = new Map<string, { x: number; y: number; anchor: 'start' | 'end' }>()
+  for (const item of pointsPlotted) {
+    const boxWidth = textWidth(item.point.name)
+    const gap = item.radius + 4
+    const sides: Array<{ anchor: 'start' | 'end'; x: number }> = []
+    if (item.cx + gap + boxWidth <= width - 4) sides.push({ anchor: 'start', x: item.cx + gap })
+    if (item.cx - gap - boxWidth >= 4) sides.push({ anchor: 'end', x: item.cx - gap })
+    if (sides.length === 0) {
+      sides.push({
+        anchor: 'start',
+        x: Math.max(4, Math.min(width - 4 - boxWidth, item.cx + gap)),
+      })
+    }
+    const offsets = [3.5, -8, 15, -19, 26, -30, 38, -42]
+    let chosen: { x: number; y: number; anchor: 'start' | 'end' } | null = null
+    for (const side of sides) {
+      const x1 = side.anchor === 'start' ? side.x : side.x - boxWidth
+      const x2 = x1 + boxWidth
+      for (const offset of offsets) {
+        const y = Math.min(height - 24, Math.max(padding.top + 9, item.cy + offset))
+        const box = { x1: x1 - 1, y1: y - labelFontSize + 1, x2: x2 + 1, y2: y + 2 }
+        const overlaps = placedLabelBoxes.some(
+          (other) =>
+            box.x1 < other.x2 && box.x2 > other.x1 && box.y1 < other.y2 && box.y2 > other.y1,
+        )
+        if (!overlaps) {
+          chosen = { x: side.x, y, anchor: side.anchor }
+          placedLabelBoxes.push(box)
+          break
+        }
+      }
+      if (chosen) break
+    }
+    if (!chosen) {
+      const side = sides[0]
+      chosen = { x: side.x, y: item.cy + 3.5, anchor: side.anchor }
+    }
+    labelLayout.set(item.point.key, chosen)
+  }
+
+  const hoveredItem = pointsPlotted.find((item) => item.point.key === hoveredKey) ?? null
+  const orderedPlotted = [...pointsPlotted].sort(
+    (left, right) =>
+      Number(left.point.key === hoveredKey) - Number(right.point.key === hoveredKey),
+  )
 
   const summary = [
     { key: 'core', label: '核心品类', note: '高实收 · 高利润', className: 'text-emerald-700 bg-emerald-50' },
@@ -776,13 +853,14 @@ function QuadrantPanel({
             有效品类不足 4 个，暂不绘制四象限
           </div>
         ) : hidden ? (
-          <div className="h-[300px]">
+          <div className="h-[260px]">
             <HiddenBlock />
           </div>
         ) : (
+          <div className="relative mx-auto w-full max-w-[600px]">
           <svg
             viewBox={`0 0 ${width} ${height}`}
-            className="h-auto w-full"
+            className="block h-auto w-full"
             role="img"
             aria-label="品类利润四象限散点图"
           >
@@ -898,29 +976,61 @@ function QuadrantPanel({
               低实收 · 低利润
             </text>
 
-            {quadrant.points.map((point) => {
-              const radius = 4 + Math.min(5, Math.sqrt(point.received / maxReceived) * 5)
-              const plottedMargin = Math.min(rawMaxY, Math.max(rawMinY, point.marginValue))
+            {pointsPlotted.map(({ point, cx, cy }) => {
+              const layout = labelLayout.get(point.key)
+              if (!layout) return null
               return (
-                <circle
-                  key={point.key}
-                  cx={plotX(point.xValue)}
-                  cy={plotY(plottedMargin)}
-                  r={radius}
-                  fill={pointColor(point)}
-                  fillOpacity="0.7"
+                <text
+                  key={`label-${point.key}`}
+                  x={layout.x}
+                  y={layout.y}
+                  textAnchor={layout.anchor}
+                  fontSize={labelFontSize}
+                  fill="#475569"
                   stroke="#ffffff"
-                  strokeWidth="1.2"
+                  strokeWidth="2.5"
+                  strokeLinejoin="round"
+                  paintOrder="stroke"
+                  style={{ pointerEvents: 'none' }}
                 >
-                  <title>
-                    {`${point.name}：实收 ${money(point.received)}，利润 ${money(point.profit)}，利润率 ${percent(point.marginValue)}`}
-                  </title>
-                </circle>
+                  {point.name}
+                </text>
+              )
+            })}
+            {orderedPlotted.map(({ point, radius, cx, cy }) => {
+              const active = hoveredKey === point.key
+              return (
+                <g
+                  key={point.key}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${point.name}，实收 ${money(point.received)}，利润 ${money(point.profit)}，利润率 ${percent(point.marginValue)}`}
+                  className="cursor-pointer outline-none"
+                  onMouseEnter={() => setHoveredKey(point.key)}
+                  onMouseLeave={() =>
+                    setHoveredKey((current) => (current === point.key ? null : current))
+                  }
+                  onFocus={() => setHoveredKey(point.key)}
+                  onBlur={() =>
+                    setHoveredKey((current) => (current === point.key ? null : current))
+                  }
+                >
+                  <circle cx={cx} cy={cy} r={radius + 7} fill="transparent" />
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={active ? radius + 1 : radius}
+                    fill={pointColor(point)}
+                    fillOpacity={active ? 0.95 : 0.7}
+                    stroke="#ffffff"
+                    strokeWidth="1.2"
+                  />
+                </g>
               )
             })}
             <text
               x={padding.left + plotWidth / 2}
-              y={height - 10}
+              y={height - 8}
               textAnchor="middle"
               fontSize="10"
               fill="#94a3b8"
@@ -928,29 +1038,53 @@ function QuadrantPanel({
               品类实收（元，对数刻度）
             </text>
           </svg>
+          {hoveredItem && (
+            <div
+              className="pointer-events-none absolute z-10 w-max max-w-[230px] rounded-lg border bg-card px-3 py-2 text-xs shadow-lg"
+              style={{
+                left: `${Math.min(82, Math.max(18, (hoveredItem.cx / width) * 100))}%`,
+                top: `${(hoveredItem.cy / height) * 100}%`,
+                transform: 'translate(-50%, calc(-100% - 10px))',
+              }}
+            >
+              <div className="flex items-center gap-1.5 font-medium">
+                <i
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: pointColor(hoveredItem.point) }}
+                />
+                <span className="break-words">{hoveredItem.point.name}</span>
+              </div>
+              <div className="mt-1.5 space-y-0.5 tabular-nums text-muted-foreground">
+                <div className="flex justify-between gap-4">
+                  <span>实收</span>
+                  <span className="font-medium text-foreground">
+                    {money(hoveredItem.point.received)}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <span>利润</span>
+                  <span className="font-medium text-foreground">
+                    {money(hoveredItem.point.profit)}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <span>利润率</span>
+                  <span className={`font-medium ${marginClass(hoveredItem.point.marginValue)}`}>
+                    {percent(hoveredItem.point.marginValue)}
+                  </span>
+                </div>
+              </div>
+              <div className="mt-1 text-[11px] text-muted-foreground">
+                {quadrantNameOf(hoveredItem.point)}
+              </div>
+            </div>
+          )}
+          </div>
         )}
         {sortedMargins.length >= 8 && (
           <p className="mt-1 text-[11px] text-muted-foreground">
-            纵轴按 P5–P95 展示，超出范围的品类贴边绘制；悬停散点可查看真实利润率。
+            纵轴按 P5–P95 展示，超出范围的品类贴边绘制；悬停圆点可查看实收、利润与真实利润率。
           </p>
-        )}
-        {labels.length > 0 && (
-          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-            <span className="font-medium text-foreground">TOP5</span>
-            {labels.map((point) => (
-              <span
-                key={`chip-${point.key}`}
-                className="inline-flex max-w-full items-center gap-1 rounded-full bg-muted/60 px-2 py-0.5"
-              >
-                <i
-                  className="h-1.5 w-1.5 shrink-0 rounded-full"
-                  style={{ backgroundColor: pointColor(point) }}
-                />
-                <span className="max-w-[140px] truncate text-foreground">{point.name}</span>
-                <span className="tabular-nums">{maskPercentText(hidden, percent(point.marginValue))}</span>
-              </span>
-            ))}
-          </div>
         )}
         <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
           {summary.map((item) => (
