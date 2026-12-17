@@ -2,7 +2,12 @@ import type {
   CustomerProfitAnalysis,
   CustomerQuadrantPoint,
 } from './customer-profit-analysis.ts'
-import type { CustomerCountryAnalysis } from './customer-country-analysis.ts'
+import type {
+  CustomerCountryAnalysis,
+  CustomerCountryQuadrant,
+  CustomerCountryQuadrantPoint,
+} from './customer-country-analysis.ts'
+import { buildCustomerCountryQuadrant } from './customer-country-analysis.ts'
 
 /** 业务线视图键：all=全部，cn=1688，intl=国际站。 */
 export type BusinessLineViewKey = 'all' | 'cn' | 'intl'
@@ -31,8 +36,20 @@ export type CustomerProfitAnalysisView = Omit<
   quadrant: CustomerProfitQuadrantView
 }
 
+/** 国家四象限散点同样只保留渲染字段。 */
+export type CustomerCountryQuadrantPointView = Pick<
+  CustomerCountryQuadrantPoint,
+  'key' | 'name' | 'country' | 'received' | 'profit' | 'marginValue' | 'xValue'
+>
+
+export type CustomerCountryQuadrantView = Omit<CustomerCountryQuadrant, 'points'> & {
+  points: CustomerCountryQuadrantPointView[]
+}
+
 /** 国家/地区分析的客户端视图：countries 与 namedCountries 重复，只保留后者。 */
-export type CustomerCountryAnalysisView = Omit<CustomerCountryAnalysis, 'countries'>
+export type CustomerCountryAnalysisView = Omit<CustomerCountryAnalysis, 'countries'> & {
+  quadrant: CustomerCountryQuadrantView
+}
 
 export function toCustomerProfitAnalysisView(
   analysis: CustomerProfitAnalysis,
@@ -65,6 +82,7 @@ export function toCustomerProfitAnalysisView(
 export function toCustomerCountryAnalysisView(
   analysis: CustomerCountryAnalysis,
 ): CustomerCountryAnalysisView {
+  const quadrant = buildCustomerCountryQuadrant(analysis.namedCountries)
   return {
     namedCountries: analysis.namedCountries,
     unknownCountry: analysis.unknownCountry,
@@ -73,5 +91,20 @@ export function toCustomerCountryAnalysisView(
     topThreeReceivedShare: analysis.topThreeReceivedShare,
     bestMarginCountry: analysis.bestMarginCountry,
     weakestMarginCountry: analysis.weakestMarginCountry,
+    quadrant: {
+      amountSplit: quadrant.amountSplit,
+      marginSplit: quadrant.marginSplit,
+      counts: quadrant.counts,
+      excludedCount: quadrant.excludedCount,
+      points: quadrant.points.map((point) => ({
+        key: point.key,
+        name: point.name,
+        country: point.country,
+        received: point.received,
+        profit: point.profit,
+        marginValue: point.marginValue,
+        xValue: point.xValue,
+      })),
+    },
   }
 }

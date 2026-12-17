@@ -45,11 +45,91 @@ export interface CustomerCountryAnalysis {
   weakestMarginCountry: CustomerCountryProfit | null
 }
 
+export interface CustomerCountryQuadrantPoint {
+  key: string
+  name: string
+  country: string | null
+  received: number
+  profit: number
+  margin: number | null
+  customerCount: number
+  /** 仅包含已填写国家、实收为正且利润率可计算的国家。 */
+  xValue: number
+  marginValue: number
+}
+
+export interface CustomerCountryQuadrant {
+  points: CustomerCountryQuadrantPoint[]
+  /** 以国家实收中位数划分高/低金额。 */
+  amountSplit: number
+  /** 以参与绘图国家的加权利润率划分高/低利润。 */
+  marginSplit: number
+  counts: {
+    core: number
+    scale: number
+    potential: number
+    longTail: number
+  }
+  excludedCount: number
+}
+
 const round4 = (value: number) => Math.round((value + Number.EPSILON) * 10000) / 10000
 
 function safeMargin(profit: number, received: number): number | null {
   if (!Number.isFinite(received) || received <= 0) return null
   return round4((profit / received) * 100)
+}
+
+function median(values: number[]): number {
+  if (values.length === 0) return 0
+  const sorted = [...values].sort((left, right) => left - right)
+  const middle = Math.floor(sorted.length / 2)
+  return sorted.length % 2 === 0
+    ? (sorted[middle - 1] + sorted[middle]) / 2
+    : sorted[middle]
+}
+
+/** 国际站国家四象限：未填写国家不参与绘图。 */
+export function buildCustomerCountryQuadrant(
+  countries: CustomerCountryProfit[],
+): CustomerCountryQuadrant {
+  const named = countries.filter((item) => item.country !== null)
+  const points: CustomerCountryQuadrantPoint[] = named
+    .filter(
+      (item) =>
+        item.received > 0 && item.margin !== null && Number.isFinite(item.margin),
+    )
+    .map((item) => ({
+      key: item.key,
+      name: item.name,
+      country: item.country,
+      received: item.received,
+      profit: item.profit,
+      margin: item.margin,
+      customerCount: item.customerCount,
+      xValue: item.received,
+      marginValue: item.margin as number,
+    }))
+  const receivedSum = points.reduce((sum, point) => sum + point.received, 0)
+  const profitSum = points.reduce((sum, point) => sum + point.profit, 0)
+  const amountSplit = median(points.map((point) => point.xValue))
+  const marginSplit = receivedSum > 0 ? round4((profitSum / receivedSum) * 100) : 0
+  const counts = { core: 0, scale: 0, potential: 0, longTail: 0 }
+  for (const point of points) {
+    const highAmount = point.xValue >= amountSplit
+    const highMargin = point.marginValue >= marginSplit
+    if (highAmount && highMargin) counts.core += 1
+    else if (highAmount) counts.scale += 1
+    else if (highMargin) counts.potential += 1
+    else counts.longTail += 1
+  }
+  return {
+    points,
+    amountSplit,
+    marginSplit,
+    counts,
+    excludedCount: named.length - points.length,
+  }
 }
 
 /** 国家归集键：优先 ISO 代码（合并 USA/美国 等写法），无法识别时按原文。 */

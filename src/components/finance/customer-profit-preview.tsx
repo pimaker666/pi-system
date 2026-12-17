@@ -865,6 +865,299 @@ function QuadrantPanel({
   )
 }
 
+function CountryQuadrantPanel({
+  analysis,
+  hidden,
+}: {
+  analysis: CustomerCountryAnalysisView
+  hidden: boolean
+}) {
+  const { quadrant } = analysis
+  const width = 720
+  const height = 380
+  const padding = { top: 22, right: 24, bottom: 46, left: 56 }
+  const plotWidth = width - padding.left - padding.right
+  const plotHeight = height - padding.top - padding.bottom
+
+  const margins = quadrant.points.map((point) => point.marginValue)
+  const sortedMargins = [...margins].sort((left, right) => left - right)
+  const marginLow =
+    sortedMargins.length >= 8
+      ? sortedMargins[Math.floor((sortedMargins.length - 1) * 0.05)]
+      : Math.min(...margins, 0)
+  const marginHigh =
+    sortedMargins.length >= 8
+      ? sortedMargins[Math.ceil((sortedMargins.length - 1) * 0.95)]
+      : Math.max(...margins, 5)
+  const rawMinY = Math.min(0, quadrant.marginSplit, marginLow)
+  const rawMaxY = Math.max(5, quadrant.marginSplit, marginHigh)
+  const yPad = Math.max(2, (rawMaxY - rawMinY) * 0.12)
+  const minY = rawMinY - yPad
+  const maxY = rawMaxY + yPad
+
+  const logs = quadrant.points.map((point) => Math.log10(point.xValue))
+  const rawMinX = Math.min(...logs)
+  const rawMaxX = Math.max(...logs)
+  const xPad = Math.max(0.05, (rawMaxX - rawMinX) * 0.06)
+  const minX = rawMinX - xPad
+  const maxX = rawMaxX + xPad
+
+  const plotX = (value: number) =>
+    padding.left + ((Math.log10(value) - minX) / (maxX - minX)) * plotWidth
+  const plotY = (value: number) =>
+    padding.top + (1 - (value - minY) / (maxY - minY)) * plotHeight
+
+  const splitX = plotX(Math.max(1, quadrant.amountSplit))
+  const splitY = plotY(quadrant.marginSplit)
+
+  const xTicks = Array.from({ length: 4 }, (_, index) => {
+    const logValue = minX + ((maxX - minX) * index) / 3
+    return { value: 10 ** logValue, x: plotX(10 ** logValue) }
+  })
+  const yTicks = Array.from({ length: 5 }, (_, index) => {
+    const value = minY + ((maxY - minY) * index) / 4
+    return { value, y: plotY(value) }
+  })
+
+  const topCountries = [...quadrant.points]
+    .sort((left, right) => right.received - left.received)
+    .slice(0, 5)
+  const maxReceived = quadrant.points[0]?.received ?? 1
+  const pointColor = (point: { xValue: number; marginValue: number }) => {
+    const highAmount = point.xValue >= quadrant.amountSplit
+    const highMargin = point.marginValue >= quadrant.marginSplit
+    if (highAmount && highMargin) return '#059669'
+    if (highAmount) return '#2563eb'
+    if (highMargin) return '#d97706'
+    return '#94a3b8'
+  }
+
+  const summary = [
+    { key: 'core', label: '核心国家', note: '高实收 · 高利润', className: 'text-emerald-700 bg-emerald-50' },
+    { key: 'scale', label: '规模国家', note: '高实收 · 低利润', className: 'text-blue-700 bg-blue-50' },
+    { key: 'potential', label: '潜力国家', note: '低实收 · 高利润', className: 'text-amber-700 bg-amber-50' },
+    { key: 'longTail', label: '长尾国家', note: '低实收 · 低利润', className: 'text-slate-600 bg-slate-100' },
+  ] as const
+
+  return (
+    <section className="rounded-xl border bg-card">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3">
+        <div>
+          <h2 className="text-sm font-medium">国家/地区利润四象限</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            仅国际站 · 横轴为国家实收（对数），纵轴为国家订单利润率；以国家实收中位数和参与绘图国家的加权利润率分界
+          </p>
+        </div>
+        <span className="text-xs text-muted-foreground">
+          有效样本 {maskCountText(hidden, quadrant.points.length)}
+        </span>
+      </div>
+      <div className="p-5">
+        {quadrant.points.length < 4 ? (
+          <div className="py-12 text-center text-sm text-muted-foreground">
+            有效国家不足 4 个，暂不绘制四象限
+          </div>
+        ) : hidden ? (
+          <div className="h-[300px]">
+            <HiddenBlock />
+          </div>
+        ) : (
+          <svg
+            viewBox={`0 0 ${width} ${height}`}
+            className="h-auto w-full"
+            role="img"
+            aria-label="国家利润四象限散点图"
+          >
+            <rect
+              x={splitX}
+              y={padding.top}
+              width={padding.left + plotWidth - splitX}
+              height={Math.max(0, splitY - padding.top)}
+              fill="#ecfdf5"
+              opacity="0.55"
+            />
+            <rect
+              x={padding.left}
+              y={padding.top}
+              width={Math.max(0, splitX - padding.left)}
+              height={Math.max(0, splitY - padding.top)}
+              fill="#fffbeb"
+              opacity="0.55"
+            />
+            <rect
+              x={splitX}
+              y={splitY}
+              width={padding.left + plotWidth - splitX}
+              height={Math.max(0, padding.top + plotHeight - splitY)}
+              fill="#eff6ff"
+              opacity="0.55"
+            />
+            {yTicks.map((tick) => (
+              <g key={`y-${tick.value}`}>
+                <line
+                  x1={padding.left}
+                  x2={padding.left + plotWidth}
+                  y1={tick.y}
+                  y2={tick.y}
+                  stroke="#e2e8f0"
+                  strokeWidth="1"
+                />
+                <text
+                  x={padding.left - 8}
+                  y={tick.y + 3}
+                  textAnchor="end"
+                  fontSize="10"
+                  fill="#64748b"
+                >
+                  {tick.value.toFixed(0)}%
+                </text>
+              </g>
+            ))}
+            {xTicks.map((tick) => (
+              <g key={`x-${tick.x}`}>
+                <line
+                  x1={tick.x}
+                  x2={tick.x}
+                  y1={padding.top}
+                  y2={padding.top + plotHeight}
+                  stroke="#f1f5f9"
+                  strokeWidth="1"
+                />
+                <text
+                  x={tick.x}
+                  y={padding.top + plotHeight + 16}
+                  textAnchor="middle"
+                  fontSize="10"
+                  fill="#64748b"
+                >
+                  {formatCnyCompact(tick.value)}
+                </text>
+              </g>
+            ))}
+            <line
+              x1={splitX}
+              x2={splitX}
+              y1={padding.top}
+              y2={padding.top + plotHeight}
+              stroke="#94a3b8"
+              strokeDasharray="4 4"
+            />
+            <line
+              x1={padding.left}
+              x2={padding.left + plotWidth}
+              y1={splitY}
+              y2={splitY}
+              stroke="#94a3b8"
+              strokeDasharray="4 4"
+            />
+            <text x={padding.left + 6} y={padding.top + 14} fontSize="10" fill="#b45309">
+              低实收 · 高利润
+            </text>
+            <text
+              x={padding.left + plotWidth - 6}
+              y={padding.top + 14}
+              textAnchor="end"
+              fontSize="10"
+              fill="#047857"
+            >
+              高实收 · 高利润
+            </text>
+            <text
+              x={padding.left + plotWidth - 6}
+              y={padding.top + plotHeight - 8}
+              textAnchor="end"
+              fontSize="10"
+              fill="#1d4ed8"
+            >
+              高实收 · 低利润
+            </text>
+            <text
+              x={padding.left + 6}
+              y={padding.top + plotHeight - 8}
+              fontSize="10"
+              fill="#64748b"
+            >
+              低实收 · 低利润
+            </text>
+
+            {quadrant.points.map((point) => {
+              const radius = 4 + Math.min(4, Math.sqrt(point.received / maxReceived) * 4)
+              const plottedMargin = Math.min(rawMaxY, Math.max(rawMinY, point.marginValue))
+              return (
+                <circle
+                  key={point.key}
+                  cx={plotX(point.xValue)}
+                  cy={plotY(plottedMargin)}
+                  r={radius}
+                  fill={pointColor(point)}
+                  fillOpacity="0.7"
+                  stroke="#ffffff"
+                  strokeWidth="1.2"
+                >
+                  <title>
+                    {`${point.name}：实收 ${money(point.received)}，利润 ${money(point.profit)}，利润率 ${percent(point.marginValue)}`}
+                  </title>
+                </circle>
+              )
+            })}
+            <text
+              x={padding.left + plotWidth / 2}
+              y={height - 10}
+              textAnchor="middle"
+              fontSize="10"
+              fill="#94a3b8"
+            >
+              国家实收（元，对数刻度）
+            </text>
+          </svg>
+        )}
+        {sortedMargins.length >= 8 && (
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            纵轴按 P5–P95 展示，超出范围的国家贴边绘制；悬停散点可查看真实利润率。
+          </p>
+        )}
+        {topCountries.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+            <span className="font-medium text-foreground">TOP5 国家</span>
+            {topCountries.map((point) => (
+              <span
+                key={`chip-${point.key}`}
+                className="inline-flex max-w-full items-center gap-1 rounded-full bg-muted/60 px-2 py-0.5"
+              >
+                <i
+                  className="h-1.5 w-1.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: pointColor(point) }}
+                />
+                <span className="max-w-[140px] truncate text-foreground">{point.name}</span>
+                <span className="tabular-nums">{maskPercentText(hidden, percent(point.marginValue))}</span>
+              </span>
+            ))}
+          </div>
+        )}
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          {summary.map((item) => (
+            <div key={item.key} className={`rounded-lg px-3 py-2 ${item.className}`}>
+              <div className="flex items-center justify-between text-xs font-medium">
+                <span>{item.label}</span>
+                <span className="tabular-nums">
+                  {maskCountText(hidden, quadrant.counts[item.key])}
+                </span>
+              </div>
+              <div className="mt-0.5 text-[11px] opacity-75">{item.note}</div>
+            </div>
+          ))}
+        </div>
+        <p className="mt-2 text-xs text-muted-foreground">
+          未填写国家不参与绘图
+          {quadrant.excludedCount > 0
+            ? `；另有 ${maskCountText(hidden, quadrant.excludedCount)} 个国家/地区因实收为 0 或利润率不可计算未纳入。`
+            : '。'}
+        </p>
+      </div>
+    </section>
+  )
+}
+
 function OrderTierPanel({
   analysis,
   hidden,
@@ -1120,6 +1413,10 @@ export function CustomerProfitPreview({
         <CountryInsightPanel analysis={countryAnalysis} hidden={hidden} />
       </div>
 
+      {lineFilter === 'intl' && (
+        <CountryQuadrantPanel analysis={countryAnalysis} hidden={hidden} />
+      )}
+
       <div className="grid gap-4 xl:grid-cols-[1.25fr_1fr]">
         <QuadrantPanel analysis={analysis} hidden={hidden} />
         <OrderTierPanel analysis={analysis} hidden={hidden} />
@@ -1136,7 +1433,8 @@ export function CustomerProfitPreview({
         <p className="mt-1">
           客户集中度按实收降序累计；四象限以客户实收中位数和整体加权利润率为分界；单据金额分层按订单实收的 P25 / P50 / P75 / P90 动态分档。
           国家/地区取客户档案当前国家（未绑定客户或未填写国家归入「未填写国家」），按订单可见范围统计；
-          国家利润率极值只在实收占比 ≥ 5% 的国家之间比较，避免小样本失真。本页为只读聚合，不写回任何数据。
+          国家利润率极值只在实收占比 ≥ 5% 的国家之间比较，避免小样本失真。国际站额外提供国家/地区四象限：
+          以国家实收中位数和参与绘图国家的加权利润率分界，未填写国家不参与绘图。本页为只读聚合，不写回任何数据。
         </p>
       </section>
     </div>

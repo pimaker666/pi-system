@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 
 import {
   buildCustomerCountryAnalysis,
+  buildCustomerCountryQuadrant,
   UNKNOWN_COUNTRY_LABEL,
 } from '../src/lib/customer-country-analysis.ts'
 import type { BusinessOrderProfitRow } from '../src/lib/business-order-profit-query.ts'
@@ -113,6 +114,34 @@ test('国家实收/利润占比与 TOP3 集中度', () => {
   assert.ok(Math.abs((usa?.profitShare ?? 0) - 69.8324) < 0.0001)
   assert.equal(analysis.topCountry?.name, '美国')
   assert.ok(Math.abs(analysis.topThreeReceivedShare - 90.7407) < 0.0001)
+})
+
+test('国家四象限以国家实收中位数和加权利润率分界，未填写国家不参与', () => {
+  const analysis = buildCustomerCountryAnalysis(rows)
+  const quadrant = buildCustomerCountryQuadrant(analysis.namedCountries)
+  assert.equal(quadrant.points.length, 3)
+  assert.equal(quadrant.amountSplit, 300)
+  assert.ok(Math.abs(quadrant.marginSplit - 17.7551) < 0.0001)
+  assert.deepEqual(quadrant.counts, { core: 1, scale: 1, potential: 0, longTail: 1 })
+  assert.equal(
+    quadrant.points.some((point) => point.name === UNKNOWN_COUNTRY_LABEL),
+    false,
+  )
+  assert.equal(quadrant.excludedCount, 0)
+
+  const withZero = buildCustomerCountryAnalysis([
+    ...rows,
+    row({
+      order_id: 'order-zero',
+      customer_id: 'customer-6',
+      customer_country: '巴西',
+      received_amount: 0,
+      profit_amount: 0,
+    }),
+  ])
+  const zeroQuadrant = buildCustomerCountryQuadrant(withZero.namedCountries)
+  assert.equal(zeroQuadrant.points.length, 3)
+  assert.equal(zeroQuadrant.excludedCount, 1)
 })
 
 test('实收占比不足 5% 的国家不参与利润率极值比较', () => {
