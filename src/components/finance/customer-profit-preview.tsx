@@ -895,25 +895,43 @@ function CountryQuadrantPanel({
   const minY = rawMinY - yPad
   const maxY = rawMaxY + yPad
 
-  const logs = quadrant.points.map((point) => Math.log10(point.xValue))
+  const logs = quadrant.points.map((point) => Math.log10(Math.max(1, point.xValue)))
   const rawMinX = Math.min(...logs)
   const rawMaxX = Math.max(...logs)
   const xPad = Math.max(0.05, (rawMaxX - rawMinX) * 0.06)
   const minX = rawMinX - xPad
   const maxX = rawMaxX + xPad
 
-  const plotX = (value: number) =>
-    padding.left + ((Math.log10(value) - minX) / (maxX - minX)) * plotWidth
+  // 横轴以实收中位数为界分成左右等宽两段，各自按对数刻度铺开：
+  // 国家实收两极分化时，单段对数轴会把高实收国家压在半边窄带里。
+  const splitLog = Math.log10(Math.max(1, quadrant.amountSplit))
+  const centerX = padding.left + plotWidth / 2
+  const plotLogX = (logValue: number) => {
+    const clamped = Math.min(maxX, Math.max(minX, logValue))
+    if (clamped <= splitLog) {
+      const span = splitLog - minX
+      const ratio = span <= 0 ? 0 : (clamped - minX) / span
+      return padding.left + ratio * (centerX - padding.left)
+    }
+    const span = maxX - splitLog
+    const ratio = span <= 0 ? 0 : (clamped - splitLog) / span
+    return centerX + ratio * (padding.left + plotWidth - centerX)
+  }
+  const plotX = (value: number) => plotLogX(Math.log10(Math.max(1, value)))
   const plotY = (value: number) =>
     padding.top + (1 - (value - minY) / (maxY - minY)) * plotHeight
 
-  const splitX = plotX(Math.max(1, quadrant.amountSplit))
+  const splitX = centerX
   const splitY = plotY(quadrant.marginSplit)
 
-  const xTicks = Array.from({ length: 4 }, (_, index) => {
-    const logValue = minX + ((maxX - minX) * index) / 3
-    return { value: 10 ** logValue, x: plotX(10 ** logValue) }
-  })
+  const xTicks = [1 / 3, 2 / 3].flatMap((fraction) => {
+    const leftLog = minX + (splitLog - minX) * fraction
+    const rightLog = splitLog + (maxX - splitLog) * fraction
+    return [
+      { value: 10 ** leftLog, x: plotLogX(leftLog) },
+      { value: 10 ** rightLog, x: plotLogX(rightLog) },
+    ]
+  }).sort((left, right) => left.x - right.x)
   const yTicks = Array.from({ length: 5 }, (_, index) => {
     const value = minY + ((maxY - minY) * index) / 4
     return { value, y: plotY(value) }
@@ -1153,6 +1171,15 @@ function CountryQuadrantPanel({
                 </text>
               </g>
             ))}
+            <text
+              x={splitX}
+              y={padding.top + plotHeight + 16}
+              textAnchor="middle"
+              fontSize="12"
+              fill="#475569"
+            >
+              {formatCnyCompact(Math.max(1, quadrant.amountSplit))}
+            </text>
             <line
               x1={splitX}
               x2={splitX}
@@ -1245,7 +1272,7 @@ function CountryQuadrantPanel({
         )}
         {sortedMargins.length >= 8 && (
           <p className="mt-1 text-[13px] text-muted-foreground">
-            纵轴按 P5–P95 展示，超出范围的国家贴边绘制；悬停散点可查看真实利润率。
+            横轴以国家实收中位数为界分成左右等宽两段、各自按对数刻度展开；纵轴按 P5–P95 展示，超出范围的国家贴边绘制；悬停散点可查看真实利润率。
           </p>
         )}
         {topCountries.length > 0 && (
