@@ -15,12 +15,17 @@ export interface BusinessOrderProfitRow {
   external_order_number: string | null
   shop_name: string | null
   salesperson_name: string | null
+  /** 客户利润分析用；仅在查询时显式附加。 */
+  customer_id?: string | null
+  customer_name?: string | null
   product_name?: string | null
   product_sku?: string | null
   shipping_category?: string | null
   quantity?: number
   shop_id?: string | null
   currency: 'CNY'
+  /** 订单原始币种：CNY=1688，USD=国际站；客户利润分析按它拆分业务线，金额仍为折算后人民币。 */
+  order_currency?: 'CNY' | 'USD' | null
   received_amount: number
   product_received_amount: number
   product_cost: number
@@ -171,7 +176,7 @@ async function attachProfitProductDisplay(
   })
 }
 
-/** 利润 RPC 只返回店铺名，这里补上 shop_id，供月度费用按店铺分摊使用。 */
+/** 利润 RPC 只返回店铺名，这里补上 shop_id 与订单原始币种：前者供月度费用分摊，后者供客户利润分析区分 1688 / 国际站。 */
 async function attachShopIds(
   supabase: SupabaseClient,
   rows: BusinessOrderProfitRow[],
@@ -179,22 +184,27 @@ async function attachShopIds(
   const orderIds = [...new Set(rows.map((row) => row.order_id))]
   if (orderIds.length === 0) return rows
 
-  const shopMap = new Map<string, { shop_id: string | null; shop_name: string | null }>()
+  const shopMap = new Map<
+    string,
+    { shop_id: string | null; shop_name: string | null; order_currency: 'CNY' | 'USD' | null }
+  >()
   for (let index = 0; index < orderIds.length; index += 100) {
     const batch = orderIds.slice(index, index + 100)
     const { data, error } = await supabase
       .from('business_orders')
-      .select('id, shop_id, shop_name_snapshot')
+      .select('id, shop_id, shop_name_snapshot, currency')
       .in('id', batch)
     if (error) throw new Error(`利润核算店铺信息读取失败：${error.message}`)
     for (const order of (data ?? []) as {
       id: string
       shop_id: string | null
       shop_name_snapshot: string | null
+      currency: 'CNY' | 'USD' | null
     }[]) {
       shopMap.set(order.id, {
         shop_id: order.shop_id,
         shop_name: order.shop_name_snapshot,
+        order_currency: order.currency ?? null,
       })
     }
   }
@@ -205,6 +215,73 @@ async function attachShopIds(
       ...row,
       shop_id: shop?.shop_id ?? null,
       shop_name: row.shop_name ?? shop?.shop_name ?? null,
+      order_currency: shop?.order_currency ?? null,
+    }
+  })
+}
+
+/** 客户利润分析：按订单补客户 id 与下单时的客户名称快照，不改变原利润口径。 */
+async function attachCustomerInfo(
+  supabase: SupabaseClient,
+  rows: BusinessOrderProfitRow[],
+): Promise<BusinessOrderProfitRow[]> {
+  const orderIds = [...new Set(rows.map((row) => row.order_id))]
+  if (orderIds.length === 0) return rows
+
+  const customerMap = new Map<
+    string,
+    { customer_id: string | null; customer_name: string | null }
+  >()
+  const missingNameIds = new Set<string>()
+  for (let index = 0; index < orderIds.length; index += 100) {
+    const batch = orderIds.slice(index, index + 100)
+    const { data, error } = await supabase
+      .from('business_orders')
+      .select('id, customer_id, customer_snapshot')
+      .in('id', batch)
+    if (error) throw new Error(`利润核算客户信息读取失败：${error.message}`)
+    for (const order of (data ?? []) as {
+      id: string
+      customer_id: string | null
+      customer_snapshot: { name?: string | null; company?: string | null } | null
+    }[]) {
+      const snapshot = order.customer_snapshot
+      const snapshotName =
+        snapshot && typeof snapshot === 'object'
+          ? snapshot.name?.trim() || snapshot.company?.trim() || null
+          : null
+      if (!snapshotName && order.customer_id) missingNameIds.add(order.customer_id)
+      customerMap.set(order.id, {
+        customer_id: order.customer_id ?? null,
+        customer_name: snapshotName,
+      })
+    }
+  }
+
+  // 历史订单可能没有客户名称快照，用客户档案当前名称兜底，避免都落到「未绑定客户」。
+  const currentNames = new Map<string, string>()
+  if (missingNameIds.size > 0) {
+    const ids = [...missingNameIds]
+    for (let index = 0; index < ids.length; index += 100) {
+      const batch = ids.slice(index, index + 100)
+      const { data, error } = await supabase
+        .from('customers')
+        .select('id, name')
+        .in('id', batch)
+      if (error) throw new Error(`利润核算客户名称读取失败：${error.message}`)
+      for (const customer of (data ?? []) as { id: string; name: string | null }[]) {
+        if (customer.name?.trim()) currentNames.set(customer.id, customer.name.trim())
+      }
+    }
+  }
+
+  return rows.map((row) => {
+    const customer = customerMap.get(row.order_id)
+    const fallbackName = customer?.customer_id ? currentNames.get(customer.customer_id) : null
+    return {
+      ...row,
+      customer_id: customer?.customer_id ?? null,
+      customer_name: customer?.customer_name ?? fallbackName ?? null,
     }
   })
 }
@@ -243,6 +320,8 @@ export async function queryBusinessOrderProfitRowsFiltered(
   options?: {
     /** 利润年度看板需要按店铺归集费用，RPC 只返回店铺名时补一次 shop_id。 */
     attachShopIds?: boolean
+    /** 客户利润分析需要按客户归集，额外读取订单上的客户信息。 */
+    attachCustomerInfo?: boolean
   },
 ): Promise<BusinessOrderProfitRow[]> {
   const { data, error } = await supabase.rpc('get_business_order_profit_rows_filtered', {
@@ -258,5 +337,8 @@ export async function queryBusinessOrderProfitRowsFiltered(
     supabase,
     await attachProfitProductDisplay(supabase, normalizeProfitRows(data)),
   )
-  return options?.attachShopIds ? attachShopIds(supabase, rows) : rows
+  let result = rows
+  if (options?.attachCustomerInfo) result = await attachCustomerInfo(supabase, result)
+  if (options?.attachShopIds) result = await attachShopIds(supabase, result)
+  return result
 }

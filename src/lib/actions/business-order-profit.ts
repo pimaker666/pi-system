@@ -44,6 +44,28 @@ export async function getBusinessOrderProfitRowsForRange(input: {
   return rows.filter((row) => allowed.has(row.profit_period))
 }
 
+/** 客户利润分析：沿用利润年度看板口径，额外带上订单客户信息。 */
+export async function getCustomerProfitRowsForRange(input: {
+  periods: string[]
+}): Promise<BusinessOrderProfitRow[]> {
+  await requireFinancePage('profit')
+  const periods = [...new Set(input.periods.filter((period) => /^\d{4}-\d{2}$/.test(period)))]
+    .sort()
+    .slice(0, 24)
+  if (periods.length === 0) return []
+  const supabase = await createClient()
+  const rows = await queryBusinessOrderProfitRowsFiltered(
+    supabase,
+    {
+      dateFrom: periods[0],
+      dateTo: periods[periods.length - 1],
+    },
+    { attachShopIds: true, attachCustomerInfo: true },
+  )
+  const allowed = new Set(periods)
+  return rows.filter((row) => allowed.has(row.profit_period))
+}
+
 export async function getBusinessOrderProfitRowsForPerformance(input: {
   dateFrom?: string
   dateTo?: string

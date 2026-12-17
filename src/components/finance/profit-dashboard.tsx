@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Eye, EyeOff } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
@@ -470,8 +471,16 @@ export function ProfitDashboard({
             {dataVisible ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
           </button>
           <div className="min-w-0 space-y-2">
-            <div className="inline-flex rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
-              利润分析
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
+                利润分析
+              </div>
+              <Link
+                href="/finance/profit/customers"
+                className="inline-flex items-center rounded-full border bg-background px-2.5 py-1 text-xs text-primary transition-colors hover:border-primary/40 hover:bg-primary/5"
+              >
+                客户利润分析 →
+              </Link>
             </div>
             <div>
               <h1 className="text-2xl font-semibold tracking-tight">利润核算</h1>

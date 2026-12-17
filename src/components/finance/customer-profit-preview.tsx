@@ -1,0 +1,822 @@
+'use client'
+
+import { useMemo, useState, type ReactNode } from 'react'
+import Link from 'next/link'
+import { ArrowLeft, Eye, EyeOff } from 'lucide-react'
+import { Card, CardContent } from '@/components/ui/card'
+import { ProfitRangeFilter } from '@/components/finance/profit-range-filter'
+import {
+  maskCountText,
+  maskMoneyText,
+  maskPercentText,
+} from '@/components/finance/profit-privacy'
+import {
+  buildCustomerProfitAnalysis,
+  filterRowsByBusinessLine,
+  formatCnyCompact,
+  summarizeCustomerBusinessLines,
+  type CustomerBusinessLine,
+  type CustomerProfitAnalysis,
+} from '@/lib/customer-profit-analysis'
+import type { BusinessOrderProfitRow } from '@/lib/business-order-profit-query'
+import {
+  profitRangeLabel,
+  profitYearOptions,
+  type ProfitRange,
+} from '@/lib/profit-range'
+
+const MONEY = new Intl.NumberFormat('zh-CN', {
+  style: 'currency',
+  currency: 'CNY',
+  maximumFractionDigits: 0,
+})
+
+const money = (value: number) => MONEY.format(value)
+const percent = (value: number | null, digits = 1) =>
+  value === null || !Number.isFinite(value) ? '—' : `${value.toFixed(digits)}%`
+
+const HIDDEN_BAR_STYLE = {
+  backgroundImage:
+    'repeating-linear-gradient(135deg, #eef2f7 0, #eef2f7 8px, #e5eaf2 8px, #e5eaf2 16px)',
+}
+
+function marginClass(value: number | null) {
+  if (value === null) return 'text-muted-foreground'
+  if (value >= 20) return 'text-emerald-600'
+  if (value >= 0) return 'text-amber-600'
+  return 'text-rose-600'
+}
+
+function marginPillClass(value: number | null) {
+  if (value === null) return 'bg-muted'
+  if (value >= 20) return 'bg-emerald-50'
+  if (value >= 0) return 'bg-amber-50'
+  return 'bg-rose-50'
+}
+
+function Metric({
+  label,
+  value,
+  note,
+  accent,
+}: {
+  label: string
+  value: string
+  note?: ReactNode
+  accent?: boolean
+}) {
+  return (
+    <Card className={accent ? 'border-primary/25 bg-primary/[0.04]' : undefined}>
+      <CardContent className="p-4">
+        <div className={`text-sm ${accent ? 'text-primary' : 'text-muted-foreground'}`}>{label}</div>
+        <div className={`mt-1 text-xl font-semibold tabular-nums ${accent ? 'text-primary' : ''}`}>
+          {value}
+        </div>
+        {note && <div className="mt-1 text-xs leading-5 text-muted-foreground">{note}</div>}
+      </CardContent>
+    </Card>
+  )
+}
+
+function HiddenBlock({ label = '数据已隐藏' }: { label?: string }) {
+  return (
+    <div
+      className="flex h-full min-h-24 w-full items-center justify-center rounded-lg text-xs font-medium text-muted-foreground"
+      style={{
+        backgroundImage:
+          'repeating-linear-gradient(135deg, #eef2f7 0, #eef2f7 10px, #e5eaf2 10px, #e5eaf2 20px)',
+      }}
+    >
+      {label}
+    </div>
+  )
+}
+
+function Top10Panel({
+  analysis,
+  hidden,
+}: {
+  analysis: CustomerProfitAnalysis
+  hidden: boolean
+}) {
+  const customers = analysis.topCustomers
+  const maxReceived = customers[0]?.received ?? 0
+  return (
+    <section className="rounded-xl border bg-card">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3">
+        <div>
+          <h2 className="text-sm font-medium">客户实收 vs 订单利润 TOP10</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">按客户实收降序 · 利润率为订单利润 / 实收</p>
+        </div>
+        <div className="flex items-center gap-3 text-xs text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5">
+            <i className="h-2 w-2 rounded-sm bg-blue-500" />
+            实收
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <i className="h-2 w-2 rounded-sm bg-emerald-500" />
+            订单利润
+          </span>
+        </div>
+      </div>
+      <div className="space-y-3 p-5">
+        {customers.length === 0 && (
+          <div className="py-8 text-center text-sm text-muted-foreground">所选范围暂无已双结清商品行</div>
+        )}
+        {customers.map((customer, index) => {
+          const receivedWidth = maxReceived > 0 ? (customer.received / maxReceived) * 100 : 0
+          const profitWidth =
+            maxReceived > 0 ? Math.min(100, (Math.abs(customer.profit) / maxReceived) * 100) : 0
+          return (
+            <div key={customer.key} className="space-y-1.5">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
+                <span className="w-5 shrink-0 text-xs tabular-nums text-muted-foreground">
+                  {index + 1}
+                </span>
+                <span className="min-w-0 flex-1 truncate font-medium" title={customer.name}>
+                  {customer.name}
+                </span>
+                <span className="text-xs tabular-nums text-muted-foreground">
+                  实收 {maskMoneyText(hidden, money(customer.received))}
+                </span>
+                <span className="text-xs tabular-nums text-muted-foreground">
+                  利润 {maskMoneyText(hidden, money(customer.profit))}
+                </span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums ${marginClass(customer.margin)} ${marginPillClass(customer.margin)}`}
+                >
+                  {maskPercentText(hidden, percent(customer.margin))}
+                </span>
+              </div>
+              {hidden ? (
+                <div
+                  className="h-5 rounded"
+                  style={{
+                    backgroundImage:
+                      'repeating-linear-gradient(135deg, #eef2f7 0, #eef2f7 8px, #e5eaf2 8px, #e5eaf2 16px)',
+                  }}
+                />
+              ) : (
+                <div className="space-y-1">
+                  <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+                    <div
+                      className="h-full rounded-full bg-blue-500"
+                      style={{ width: `${Math.max(0, Math.min(100, receivedWidth))}%` }}
+                    />
+                  </div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
+                    <div
+                      className={`h-full rounded-full ${customer.profit >= 0 ? 'bg-emerald-500' : 'bg-rose-500'}`}
+                      style={{ width: `${profitWidth}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
+function ConcentrationPanel({
+  analysis,
+  hidden,
+}: {
+  analysis: CustomerProfitAnalysis
+  hidden: boolean
+}) {
+  return (
+    <section className="rounded-xl border bg-card">
+      <div className="border-b px-5 py-3">
+        <h2 className="text-sm font-medium">客户集中度</h2>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          按实收降序累计 · 共 {maskCountText(hidden, analysis.totals.customerCount)} 位客户
+        </p>
+      </div>
+      <div className="space-y-3 p-5">
+        {analysis.concentration.map((row) => (
+          <div key={row.label} className="grid grid-cols-[76px_1fr] items-center gap-3">
+            <div className="text-xs text-muted-foreground">
+              <div className="font-medium text-foreground">{row.label}</div>
+              <div>{maskCountText(hidden, row.count)} 家</div>
+            </div>
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2">
+                <div
+                  className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100"
+                  style={hidden ? HIDDEN_BAR_STYLE : undefined}
+                >
+                  {!hidden && (
+                    <div
+                      className="h-full rounded-full bg-blue-500"
+                      style={{ width: `${Math.max(0, Math.min(100, row.receivedShare))}%` }}
+                    />
+                  )}
+                </div>
+                <span className="w-14 text-right text-xs tabular-nums text-muted-foreground">
+                  {maskPercentText(hidden, percent(row.receivedShare))}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div
+                  className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100"
+                  style={hidden ? HIDDEN_BAR_STYLE : undefined}
+                >
+                  {!hidden && (
+                    <div
+                      className={`h-full rounded-full ${row.profit >= 0 ? 'bg-emerald-500' : 'bg-rose-500'}`}
+                      style={{ width: `${Math.max(0, Math.min(100, row.profitShare))}%` }}
+                    />
+                  )}
+                </div>
+                <span className="w-14 text-right text-xs tabular-nums text-muted-foreground">
+                  {maskPercentText(hidden, percent(row.profitShare))}
+                </span>
+              </div>
+            </div>
+          </div>
+        ))}
+        <div className="flex items-center gap-4 border-t pt-3 text-xs text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5">
+            <i className="h-2 w-2 rounded-sm bg-blue-500" />
+            实收占比
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <i className="h-2 w-2 rounded-sm bg-emerald-500" />
+            利润占比
+          </span>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function QuadrantPanel({
+  analysis,
+  hidden,
+}: {
+  analysis: CustomerProfitAnalysis
+  hidden: boolean
+}) {
+  const { quadrant } = analysis
+  const width = 680
+  const height = 380
+  const padding = { top: 22, right: 24, bottom: 46, left: 56 }
+  const plotWidth = width - padding.left - padding.right
+  const plotHeight = height - padding.top - padding.bottom
+
+  const margins = quadrant.points.map((point) => point.marginValue)
+  const sortedMargins = [...margins].sort((left, right) => left - right)
+  const marginLow =
+    sortedMargins.length >= 8
+      ? sortedMargins[Math.floor((sortedMargins.length - 1) * 0.05)]
+      : Math.min(...margins, 0)
+  const marginHigh =
+    sortedMargins.length >= 8
+      ? sortedMargins[Math.ceil((sortedMargins.length - 1) * 0.95)]
+      : Math.max(...margins, 5)
+  const rawMinY = Math.min(0, quadrant.marginSplit, marginLow)
+  const rawMaxY = Math.max(5, quadrant.marginSplit, marginHigh)
+  const yPad = Math.max(2, (rawMaxY - rawMinY) * 0.12)
+  const minY = rawMinY - yPad
+  const maxY = rawMaxY + yPad
+
+  const logs = quadrant.points.map((point) => Math.log10(point.xValue))
+  const rawMinX = Math.min(...logs)
+  const rawMaxX = Math.max(...logs)
+  const xPad = Math.max(0.05, (rawMaxX - rawMinX) * 0.06)
+  const minX = rawMinX - xPad
+  const maxX = rawMaxX + xPad
+
+  const plotX = (value: number) =>
+    padding.left + ((Math.log10(value) - minX) / (maxX - minX)) * plotWidth
+  const plotY = (value: number) =>
+    padding.top + (1 - (value - minY) / (maxY - minY)) * plotHeight
+
+  const splitX = plotX(Math.max(1, quadrant.amountSplit))
+  const splitY = plotY(quadrant.marginSplit)
+
+  const xTicks = Array.from({ length: 4 }, (_, index) => {
+    const logValue = minX + ((maxX - minX) * index) / 3
+    return { value: 10 ** logValue, x: plotX(10 ** logValue) }
+  })
+  const yTicks = Array.from({ length: 5 }, (_, index) => {
+    const value = minY + ((maxY - minY) * index) / 4
+    return { value, y: plotY(value) }
+  })
+
+  const labels = [...quadrant.points].sort((left, right) => right.received - left.received).slice(0, 5)
+  const maxReceived = quadrant.points[0]?.received ?? 1
+  const pointColor = (point: { xValue: number; marginValue: number }) => {
+    const highAmount = point.xValue >= quadrant.amountSplit
+    const highMargin = point.marginValue >= quadrant.marginSplit
+    if (highAmount && highMargin) return '#059669'
+    if (highAmount) return '#2563eb'
+    if (highMargin) return '#d97706'
+    return '#94a3b8'
+  }
+
+  const summary = [
+    { key: 'core', label: '核心客户', note: '高实收 · 高利润', className: 'text-emerald-700 bg-emerald-50' },
+    { key: 'scale', label: '规模客户', note: '高实收 · 低利润', className: 'text-blue-700 bg-blue-50' },
+    { key: 'potential', label: '潜力客户', note: '低实收 · 高利润', className: 'text-amber-700 bg-amber-50' },
+    { key: 'longTail', label: '长尾客户', note: '低实收 · 低利润', className: 'text-slate-600 bg-slate-100' },
+  ] as const
+
+  return (
+    <section className="rounded-xl border bg-card">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3">
+        <div>
+          <h2 className="text-sm font-medium">客户利润四象限</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            横轴为客户实收（对数），纵轴为订单利润率；以实收中位数和整体加权利润率分界
+          </p>
+        </div>
+        <span className="text-xs text-muted-foreground">
+          有效样本 {maskCountText(hidden, quadrant.points.length)}
+        </span>
+      </div>
+      <div className="p-5">
+        {quadrant.points.length < 4 ? (
+          <div className="py-12 text-center text-sm text-muted-foreground">
+            有效客户不足 4 位，暂不绘制四象限
+          </div>
+        ) : hidden ? (
+          <div className="h-[300px]">
+            <HiddenBlock />
+          </div>
+        ) : (
+          <svg
+            viewBox={`0 0 ${width} ${height}`}
+            className="h-auto w-full"
+            role="img"
+            aria-label="客户利润四象限散点图"
+          >
+            <rect
+              x={splitX}
+              y={padding.top}
+              width={padding.left + plotWidth - splitX}
+              height={Math.max(0, splitY - padding.top)}
+              fill="#ecfdf5"
+              opacity="0.55"
+            />
+            <rect
+              x={padding.left}
+              y={padding.top}
+              width={Math.max(0, splitX - padding.left)}
+              height={Math.max(0, splitY - padding.top)}
+              fill="#fffbeb"
+              opacity="0.55"
+            />
+            <rect
+              x={splitX}
+              y={splitY}
+              width={padding.left + plotWidth - splitX}
+              height={Math.max(0, padding.top + plotHeight - splitY)}
+              fill="#eff6ff"
+              opacity="0.55"
+            />
+            {yTicks.map((tick) => (
+              <g key={`y-${tick.value}`}>
+                <line
+                  x1={padding.left}
+                  x2={padding.left + plotWidth}
+                  y1={tick.y}
+                  y2={tick.y}
+                  stroke="#e2e8f0"
+                  strokeWidth="1"
+                />
+                <text
+                  x={padding.left - 8}
+                  y={tick.y + 3}
+                  textAnchor="end"
+                  fontSize="10"
+                  fill="#64748b"
+                >
+                  {tick.value.toFixed(0)}%
+                </text>
+              </g>
+            ))}
+            {xTicks.map((tick) => (
+              <g key={`x-${tick.x}`}>
+                <line
+                  x1={tick.x}
+                  x2={tick.x}
+                  y1={padding.top}
+                  y2={padding.top + plotHeight}
+                  stroke="#f1f5f9"
+                  strokeWidth="1"
+                />
+                <text
+                  x={tick.x}
+                  y={padding.top + plotHeight + 16}
+                  textAnchor="middle"
+                  fontSize="10"
+                  fill="#64748b"
+                >
+                  {formatCnyCompact(tick.value)}
+                </text>
+              </g>
+            ))}
+            <line
+              x1={splitX}
+              x2={splitX}
+              y1={padding.top}
+              y2={padding.top + plotHeight}
+              stroke="#94a3b8"
+              strokeDasharray="4 4"
+            />
+            <line
+              x1={padding.left}
+              x2={padding.left + plotWidth}
+              y1={splitY}
+              y2={splitY}
+              stroke="#94a3b8"
+              strokeDasharray="4 4"
+            />
+            <text x={padding.left + 6} y={padding.top + 14} fontSize="10" fill="#b45309">
+              低实收 · 高利润
+            </text>
+            <text
+              x={padding.left + plotWidth - 6}
+              y={padding.top + 14}
+              textAnchor="end"
+              fontSize="10"
+              fill="#047857"
+            >
+              高实收 · 高利润
+            </text>
+            <text
+              x={padding.left + plotWidth - 6}
+              y={padding.top + plotHeight - 8}
+              textAnchor="end"
+              fontSize="10"
+              fill="#1d4ed8"
+            >
+              高实收 · 低利润
+            </text>
+            <text
+              x={padding.left + 6}
+              y={padding.top + plotHeight - 8}
+              fontSize="10"
+              fill="#64748b"
+            >
+              低实收 · 低利润
+            </text>
+
+            {quadrant.points.map((point) => {
+              const radius = 4 + Math.min(4, Math.sqrt(point.received / maxReceived) * 4)
+              const plottedMargin = Math.min(rawMaxY, Math.max(rawMinY, point.marginValue))
+              return (
+                <circle
+                  key={point.key}
+                  cx={plotX(point.xValue)}
+                  cy={plotY(plottedMargin)}
+                  r={radius}
+                  fill={pointColor(point)}
+                  fillOpacity="0.7"
+                  stroke="#ffffff"
+                  strokeWidth="1.2"
+                >
+                  <title>
+                    {`${point.name}：实收 ${money(point.received)}，利润 ${money(point.profit)}，利润率 ${percent(point.marginValue)}`}
+                  </title>
+                </circle>
+              )
+            })}
+            <text
+              x={padding.left + plotWidth / 2}
+              y={height - 10}
+              textAnchor="middle"
+              fontSize="10"
+              fill="#94a3b8"
+            >
+              客户实收（元，对数刻度）
+            </text>
+          </svg>
+        )}
+        {sortedMargins.length >= 8 && (
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            纵轴按 P5–P95 展示，超出范围的客户贴边绘制；悬停散点可查看真实利润率。
+          </p>
+        )}
+        {labels.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+            <span className="font-medium text-foreground">TOP5</span>
+            {labels.map((point) => (
+              <span
+                key={`chip-${point.key}`}
+                className="inline-flex max-w-full items-center gap-1 rounded-full bg-muted/60 px-2 py-0.5"
+              >
+                <i
+                  className="h-1.5 w-1.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: pointColor(point) }}
+                />
+                <span className="max-w-[140px] truncate text-foreground">{point.name}</span>
+                <span className="tabular-nums">{maskPercentText(hidden, percent(point.marginValue))}</span>
+              </span>
+            ))}
+          </div>
+        )}
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          {summary.map((item) => (
+            <div key={item.key} className={`rounded-lg px-3 py-2 ${item.className}`}>
+              <div className="flex items-center justify-between text-xs font-medium">
+                <span>{item.label}</span>
+                <span className="tabular-nums">
+                  {maskCountText(hidden, quadrant.counts[item.key])}
+                </span>
+              </div>
+              <div className="mt-0.5 text-[11px] opacity-75">{item.note}</div>
+            </div>
+          ))}
+        </div>
+        {quadrant.excludedCount > 0 && (
+          <p className="mt-2 text-xs text-muted-foreground">
+            另有 {maskCountText(hidden, quadrant.excludedCount)} 位客户因实收为 0 未纳入散点图。
+          </p>
+        )}
+      </div>
+    </section>
+  )
+}
+
+function OrderTierPanel({
+  analysis,
+  hidden,
+}: {
+  analysis: CustomerProfitAnalysis
+  hidden: boolean
+}) {
+  return (
+    <section className="rounded-xl border bg-card">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3">
+        <div>
+          <h2 className="text-sm font-medium">单据金额分层</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            按订单实收分档 · 订单数 {maskCountText(hidden, analysis.totals.orderCount)}
+          </p>
+        </div>
+        <span className="text-xs text-muted-foreground">P25 / P50 / P75 / P90 动态分档</span>
+      </div>
+      <div className="overflow-x-auto p-5">
+        <table className="w-full min-w-[520px] text-sm">
+          <thead>
+            <tr className="border-b text-xs text-muted-foreground">
+              <th className="pb-2 text-left font-medium">金额分层</th>
+              <th className="pb-2 text-right font-medium">订单数</th>
+              <th className="pb-2 text-right font-medium">实收</th>
+              <th className="pb-2 text-right font-medium">利润</th>
+              <th className="pb-2 text-right font-medium">利润率</th>
+              <th className="w-28 pb-2 pl-4 text-left font-medium">实收占比</th>
+            </tr>
+          </thead>
+          <tbody>
+            {analysis.orderTiers.map((tier, index) => (
+              <tr key={tier.key} className="border-b last:border-0">
+                <td className="py-2.5 pr-2 text-xs">
+                  {hidden ? `分层 ${index + 1}` : tier.label}
+                </td>
+                <td className="py-2.5 text-right text-xs tabular-nums">
+                  {maskCountText(hidden, tier.orderCount)}
+                </td>
+                <td className="py-2.5 text-right text-xs tabular-nums">
+                  {maskMoneyText(hidden, money(tier.received))}
+                </td>
+                <td className="py-2.5 text-right text-xs tabular-nums">
+                  {maskMoneyText(hidden, money(tier.profit))}
+                </td>
+                <td className={`py-2.5 text-right text-xs tabular-nums ${marginClass(tier.margin)}`}>
+                  {maskPercentText(hidden, percent(tier.margin))}
+                </td>
+                <td className="py-2.5 pl-4">
+                  <div className="flex items-center gap-2">
+                    <div
+                      className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100"
+                      style={hidden ? HIDDEN_BAR_STYLE : undefined}
+                    >
+                      {!hidden && (
+                        <div
+                          className="h-full rounded-full bg-blue-500"
+                          style={{
+                            width: `${Math.max(0, Math.min(100, tier.receivedShare))}%`,
+                          }}
+                        />
+                      )}
+                    </div>
+                    <span className="w-12 text-right text-[11px] tabular-nums text-muted-foreground">
+                      {maskPercentText(hidden, percent(tier.receivedShare))}
+                    </span>
+                  </div>
+                </td>
+              </tr>
+            ))}
+            {analysis.orderTiers.length === 0 && (
+              <tr>
+                <td colSpan={6} className="py-8 text-center text-sm text-muted-foreground">
+                  暂无订单
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  )
+}
+
+export function CustomerProfitPreview({
+  initialRows,
+  initialYear,
+  initialMonthCodes,
+  currentYear,
+}: {
+  initialRows: BusinessOrderProfitRow[]
+  initialYear: string
+  initialMonthCodes: string[]
+  currentYear: string
+}) {
+  const [dataVisible, setDataVisible] = useState(false)
+  const hidden = !dataVisible
+  const [lineFilter, setLineFilter] = useState<CustomerBusinessLine | 'all'>('all')
+  const range: ProfitRange = useMemo(
+    () => ({
+      year: initialYear,
+      monthCodes: initialMonthCodes,
+      periods:
+        initialMonthCodes.length === 0
+          ? Array.from({ length: 12 }, (_, index) => `${initialYear}-${String(index + 1).padStart(2, '0')}`)
+          : initialMonthCodes.map((code) => `${initialYear}-${code}`),
+      label: profitRangeLabel(initialYear, initialMonthCodes),
+      isFullYear: initialMonthCodes.length === 0,
+    }),
+    [initialYear, initialMonthCodes],
+  )
+  const lineRows = useMemo(
+    () => filterRowsByBusinessLine(initialRows, lineFilter),
+    [initialRows, lineFilter],
+  )
+  const analysis = useMemo(() => buildCustomerProfitAnalysis(lineRows), [lineRows])
+  const businessLines = useMemo(
+    () => summarizeCustomerBusinessLines(initialRows),
+    [initialRows],
+  )
+  const allOrderCount = useMemo(
+    () => new Set(initialRows.map((row) => row.order_id)).size,
+    [initialRows],
+  )
+  const lineLabel =
+    lineFilter === 'all' ? '全部业务线' : lineFilter === 'cn' ? '1688' : '国际站'
+
+  return (
+    <div className="space-y-4">
+      <section className="relative rounded-xl border bg-card p-5 pr-16 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
+        <button
+          type="button"
+          onClick={() => setDataVisible((visible) => !visible)}
+          aria-label={dataVisible ? '隐藏数据' : '显示数据'}
+          aria-pressed={dataVisible}
+          title={dataVisible ? '点击隐藏数据' : '点击显示数据'}
+          className="absolute right-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-full border bg-background text-slate-600 shadow-sm transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {dataVisible ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+        </button>
+        <div className="min-w-0 space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
+              利润分析 · 客户维度
+            </div>
+            <span className="rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground">
+              只读预览
+            </span>
+            <Link
+              href="/finance/profit"
+              className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+            >
+              <ArrowLeft className="h-3 w-3" />
+              返回利润核算
+            </Link>
+          </div>
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">客户利润分析</h1>
+            <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
+              沿用利润核算口径，按客户汇总已双结清商品行的实收与订单利润，并按订单币种区分
+              1688（人民币订单）与国际站（美元订单）。不改变订单利润计算，金额统一折算为人民币，
+              客户名称优先取下单时快照。
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <ProfitRangeFilter
+        year={initialYear}
+        monthCodes={initialMonthCodes}
+        yearOptions={profitYearOptions(currentYear, initialYear)}
+        basePath="/finance/profit/customers"
+      />
+
+      <section className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-xl border bg-card px-4 py-3">
+        <div className="flex items-center gap-3">
+          <span className="text-xs font-medium text-muted-foreground">业务线</span>
+          <div className="inline-flex rounded-lg border bg-muted/40 p-0.5" role="group" aria-label="按业务线筛选">
+            {([
+              ['all', '全部', allOrderCount],
+              ['cn', '1688', businessLines[0]?.orderCount ?? 0],
+              ['intl', '国际站', businessLines[1]?.orderCount ?? 0],
+            ] as const).map(([value, label, count]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setLineFilter(value)}
+                aria-pressed={lineFilter === value}
+                className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                  lineFilter === value
+                    ? 'bg-background text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {label}
+                <span className="ml-1 text-[11px] font-normal tabular-nums text-muted-foreground">
+                  {maskCountText(hidden, count)}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted-foreground">
+          {businessLines.map((item) => (
+            <span key={item.line} className="tabular-nums">
+              <span className="font-medium text-foreground">{item.label}</span>
+              {' '}实收 {maskMoneyText(hidden, money(item.received))}
+              {' · '}利润 {maskMoneyText(hidden, money(item.profit))}
+              {' · '}利润率 {maskPercentText(hidden, percent(item.margin))}
+            </span>
+          ))}
+        </div>
+      </section>
+
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Metric
+          label="客户订单利润"
+          value={maskMoneyText(hidden, money(analysis.totals.profit))}
+          accent
+          note={
+            <>
+              整体加权利润率 {maskPercentText(hidden, percent(analysis.totals.margin))} ·{' '}
+              {range.label} · {lineLabel}
+            </>
+          }
+        />
+        <Metric
+          label="实收总额"
+          value={maskMoneyText(hidden, money(analysis.totals.received))}
+          note={`${maskCountText(hidden, analysis.totals.lineCount)} 条已双结清商品行`}
+        />
+        <Metric
+          label="成交客户 / 订单"
+          value={`${maskCountText(hidden, analysis.totals.customerCount)} / ${maskCountText(hidden, analysis.totals.orderCount)}`}
+          note="客户数按订单客户归集；订单数按订单去重"
+        />
+        <Metric
+          label="TOP1 客户利润占比"
+          value={
+            analysis.topCustomerSay
+              ? maskPercentText(hidden, percent(analysis.topCustomerSay.profitShare))
+              : '—'
+          }
+          note={
+            analysis.topCustomerSay
+              ? `按实收排序 · ${analysis.topCustomerSay.name} · 实收占比 ${maskPercentText(hidden, percent(analysis.topCustomerSay.receivedShare))}`
+              : '所选范围暂无客户'
+          }
+        />
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[1.35fr_1fr]">
+        <Top10Panel analysis={analysis} hidden={hidden} />
+        <ConcentrationPanel analysis={analysis} hidden={hidden} />
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[1.25fr_1fr]">
+        <QuadrantPanel analysis={analysis} hidden={hidden} />
+        <OrderTierPanel analysis={analysis} hidden={hidden} />
+      </div>
+
+      <section className="rounded-xl border border-dashed bg-muted/20 px-5 py-4 text-xs leading-6 text-muted-foreground">
+        <p>
+          <b className="font-medium text-foreground">口径说明：</b>
+          仅统计订单未作废、商品行已完成成本结清和提成结清（确认状态）的记录；美元订单还需已填写结清汇率，金额统一折算为人民币。
+          业务线按订单原始币种区分：人民币订单归入 1688，美元订单归入 国际站，切换业务线后各区块按该业务线重新聚合。
+          订单实收、运费、手续费与运费提成按商品行实收权重分摊，因此同一订单可能拆成多行。
+          客户名称优先取订单上的客户名称快照，缺失时用客户档案当前名称兜底；未绑定客户的订单归入「未绑定客户」。
+        </p>
+        <p className="mt-1">
+          客户集中度按实收降序累计；四象限以客户实收中位数和整体加权利润率为分界；单据金额分层按订单实收的 P25 / P50 / P75 / P90 动态分档。
+          本页为只读聚合，不写回任何数据。
+        </p>
+      </section>
+    </div>
+  )
+}
