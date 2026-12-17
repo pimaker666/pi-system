@@ -201,18 +201,19 @@ function ConcentrationPanel({
       <div className="border-b px-5 py-3">
         <h2 className="text-sm font-medium">客户集中度</h2>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          按实收降序累计 · 共 {maskCountText(hidden, analysis.totals.customerCount)} 位客户
+          按实收排名分段 · 各段占比互不叠加 · 共 {maskCountText(hidden, analysis.totals.customerCount)} 位客户
         </p>
       </div>
       <div className="space-y-3 p-5">
         {analysis.concentration.map((row) => (
-          <div key={row.label} className="grid grid-cols-[76px_1fr] items-center gap-3">
+          <div key={row.label} className="grid grid-cols-[84px_1fr] items-center gap-3">
             <div className="text-xs text-muted-foreground">
               <div className="font-medium text-foreground">{row.label}</div>
               <div>{maskCountText(hidden, row.count)} 家</div>
             </div>
             <div className="space-y-1.5">
               <div className="flex items-center gap-2">
+                <span className="w-7 shrink-0 text-[11px] text-blue-600">实收</span>
                 <div
                   className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100"
                   style={hidden ? HIDDEN_BAR_STYLE : undefined}
@@ -224,11 +225,12 @@ function ConcentrationPanel({
                     />
                   )}
                 </div>
-                <span className="w-14 text-right text-xs tabular-nums text-muted-foreground">
+                <span className="w-14 text-right text-xs font-medium tabular-nums text-blue-600">
                   {maskPercentText(hidden, percent(row.receivedShare))}
                 </span>
               </div>
               <div className="flex items-center gap-2">
+                <span className="w-7 shrink-0 text-[11px] text-emerald-600">利润</span>
                 <div
                   className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100"
                   style={hidden ? HIDDEN_BAR_STYLE : undefined}
@@ -240,7 +242,9 @@ function ConcentrationPanel({
                     />
                   )}
                 </div>
-                <span className="w-14 text-right text-xs tabular-nums text-muted-foreground">
+                <span
+                  className={`w-14 text-right text-xs font-medium tabular-nums ${row.profit >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}
+                >
                   {maskPercentText(hidden, percent(row.profitShare))}
                 </span>
               </div>

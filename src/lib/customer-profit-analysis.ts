@@ -194,33 +194,46 @@ function buildTotals(
   }
 }
 
+/** 客户集中度按排名分段统计，各段占比互不叠加。 */
+const CONCENTRATION_SEGMENTS: { label: string; start: number; end: number }[] = [
+  { label: 'TOP1', start: 1, end: 1 },
+  { label: 'TOP2–5', start: 2, end: 5 },
+  { label: 'TOP6–10', start: 6, end: 10 },
+  { label: 'TOP11–20', start: 11, end: 20 },
+  { label: 'TOP21–50', start: 21, end: 50 },
+  { label: 'TOP51+', start: 51, end: Number.POSITIVE_INFINITY },
+]
+
 function buildConcentration(
   customers: CustomerProfitCustomer[],
   totals: CustomerProfitTotals,
 ): CustomerConcentrationRow[] {
   const sorted = [...customers].sort((left, right) => right.received - left.received)
-  const limits = [1, 5, 10, 20, 50].filter((limit) => limit < sorted.length)
-  const rows: CustomerConcentrationRow[] = limits.map((limit) => {
-    const slice = sorted.slice(0, limit)
+  const rows: CustomerConcentrationRow[] = []
+  for (const segment of CONCENTRATION_SEGMENTS) {
+    if (segment.start > sorted.length) break
+    const slice = sorted.slice(segment.start - 1, Math.min(segment.end, sorted.length))
     const received = slice.reduce((sum, item) => sum + item.received, 0)
     const profit = slice.reduce((sum, item) => sum + item.profit, 0)
-    return {
-      label: `TOP${limit}`,
-      count: limit,
+    rows.push({
+      label: segment.label,
+      count: slice.length,
       received,
       profit,
       receivedShare: totals.received > 0 ? (received / totals.received) * 100 : 0,
       profitShare: totals.profit !== 0 ? (profit / totals.profit) * 100 : 0,
-    }
-  })
-  rows.push({
-    label: '全部客户',
-    count: sorted.length,
-    received: totals.received,
-    profit: totals.profit,
-    receivedShare: totals.received > 0 ? 100 : 0,
-    profitShare: totals.profit !== 0 ? 100 : 0,
-  })
+    })
+  }
+  if (rows.length > 1) {
+    rows.push({
+      label: '全部客户',
+      count: sorted.length,
+      received: totals.received,
+      profit: totals.profit,
+      receivedShare: totals.received > 0 ? 100 : 0,
+      profitShare: totals.profit !== 0 ? 100 : 0,
+    })
+  }
   return rows
 }
 

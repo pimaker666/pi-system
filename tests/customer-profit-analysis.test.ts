@@ -86,13 +86,27 @@ test('客户利润按客户归集实收、利润与去重订单数', () => {
   assert.equal(analysis.topCustomers[0].name, '客户乙')
 })
 
-test('客户集中度按实收降序累计，并保留全部客户行', () => {
+test('客户集中度按排名分段展示，各段互不叠加并保留全部客户行', () => {
   const analysis = buildCustomerProfitAnalysis(rows)
+  const segments = analysis.concentration.filter((item) => item.label !== '全部客户')
+  assert.deepEqual(
+    segments.map((item) => [item.label, item.count]),
+    [
+      ['TOP1', 1],
+      ['TOP2–5', 2],
+    ],
+  )
+  assert.equal(segments[0].received, 2000)
+  assert.ok(Math.abs(segments[0].receivedShare - 52.6316) < 0.0001)
+  assert.equal(segments[1].received, 1800)
+  assert.ok(Math.abs(segments[1].receivedShare - 47.3684) < 0.0001)
+  assert.equal(
+    segments.reduce((sum, item) => sum + item.count, 0),
+    analysis.totals.customerCount,
+  )
+  assert.ok(Math.abs(segments.reduce((sum, item) => sum + item.receivedShare, 0) - 100) < 0.0001)
   assert.equal(analysis.concentration.at(-1)?.label, '全部客户')
   assert.equal(analysis.concentration.at(-1)?.receivedShare, 100)
-  assert.equal(analysis.concentration[0].label, 'TOP1')
-  assert.equal(analysis.concentration[0].received, 2000)
-  assert.ok(Math.abs(analysis.concentration[0].receivedShare - 52.6316) < 0.0001)
 })
 
 test('单据金额分层覆盖全部订单且订单数合计一致', () => {
