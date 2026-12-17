@@ -309,13 +309,22 @@ export function ProfitRowsTable({
                   <span>{row.external_order_number || row.order_number}</span>
                 </span>
               </TableCell>
-              <TableCell>
-                <div className="max-w-[260px] truncate font-medium" title={row.product_name ?? ''}>
-                  {row.product_name || '—'}
+              {/* 商品名与 SKU 同行：原先 SKU 单独占第二行，把每行行高撑高约 20px。
+                  名称过长时截断；SKU 优先保留，超长才截断，悬停均可看全。 */}
+              <TableCell className="whitespace-nowrap">
+                <div className="flex max-w-[320px] items-baseline gap-1.5">
+                  <span className="min-w-0 truncate font-medium" title={row.product_name ?? ''}>
+                    {row.product_name || '—'}
+                  </span>
+                  {row.product_sku && (
+                    <span
+                      className="max-w-[120px] shrink-0 truncate text-xs text-muted-foreground"
+                      title={row.product_sku}
+                    >
+                      {row.product_sku}
+                    </span>
+                  )}
                 </div>
-                {row.product_sku && (
-                  <div className="mt-0.5 text-xs text-muted-foreground">{row.product_sku}</div>
-                )}
               </TableCell>
               <TableCell>
                 <span className="inline-flex items-center whitespace-nowrap rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
@@ -382,14 +391,18 @@ export function ProfitRowsTable({
               <TableCell className="text-right tabular-nums">
                 {maskMoneyText(hidden, money(row.salesperson_commission_amount))}
               </TableCell>
-              <TableCell className="text-right tabular-nums">
+              {/* 主管分成金额与归属人同行：归属人过长时截断，悬停可看全名。 */}
+              <TableCell className="whitespace-nowrap text-right tabular-nums">
                 {row.supervisor_commission_amount > 0 ? (
-                  <>
-                    <div>{maskMoneyText(hidden, money(row.supervisor_commission_amount))}</div>
-                    <div className="text-[11px] text-muted-foreground">
+                  <span className="inline-flex items-baseline gap-1.5">
+                    <span>{maskMoneyText(hidden, money(row.supervisor_commission_amount))}</span>
+                    <span
+                      className="max-w-[120px] truncate text-[11px] text-muted-foreground"
+                      title={row.supervisor_commission_name || undefined}
+                    >
                       归属 {row.supervisor_commission_name || '主管'}
-                    </div>
-                  </>
+                    </span>
+                  </span>
                 ) : (
                   <span className="text-muted-foreground">—</span>
                 )}
