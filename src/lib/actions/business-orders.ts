@@ -2086,7 +2086,7 @@ export async function listBusinessOrderAppendCatalog(): Promise<BusinessOrderApp
     return { ok: false, error: `读取产品列表失败：${productsResult.error.message}` }
   }
   if (groupsResult.error) {
-    return { ok: false, error: `读取产品分组失败：${groupsResult.error.message}` }
+    return { ok: false, error: `读取产品品类失败：${groupsResult.error.message}` }
   }
   const financials = (financialsResult.data ?? []) as ProductFinancialLabelView[]
   const financialByProductId = new Map(financials.map((item) => [item.product_id, item]))

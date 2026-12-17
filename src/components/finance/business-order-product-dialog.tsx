@@ -185,7 +185,7 @@ export function BusinessOrderProductDialog({
     event.stopPropagation()
 
     if (!groupId) {
-      toast.error('请选择产品分组')
+      toast.error('请选择产品品类')
       return
     }
 
@@ -312,7 +312,7 @@ export function BusinessOrderProductDialog({
               </Select>
               {productGroups.length === 0 && (
                 <p className="text-xs text-muted-foreground">
-                  暂无产品分组，请先到「产品分组」中创建。
+                  暂无产品品类，请先到「产品品类」中创建。
                 </p>
               )}
             </div>

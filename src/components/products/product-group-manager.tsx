@@ -56,7 +56,7 @@ function GroupDialog({
         ? await updateProductGroup(group.id, formData)
         : await createProductGroup(formData)
       if (result.ok) {
-        toast.success(group ? '分组已更新' : '分组已创建')
+        toast.success(group ? '品类已更新' : '品类已创建')
         setOpen(false)
         router.refresh()
       } else {
@@ -70,11 +70,11 @@ function GroupDialog({
       <DialogTrigger asChild>{trigger}</DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{group ? '编辑分组' : '新增分组'}</DialogTitle>
+          <DialogTitle>{group ? '编辑品类' : '新增品类'}</DialogTitle>
         </DialogHeader>
         <form action={handleSubmit} className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="name">分组名称 *</Label>
+            <Label htmlFor="name">品类名称 *</Label>
             <Input id="name" name="name" defaultValue={group?.name} required />
           </div>
           <div className="space-y-2">
@@ -113,7 +113,7 @@ function GroupCard({
     startTransition(async () => {
       const result = await deleteProductGroup(group.id)
       if (result.ok) {
-        toast.success('分组已删除')
+        toast.success('品类已删除')
         setDelOpen(false)
         router.refresh()
       } else {
@@ -176,9 +176,9 @@ function GroupCard({
         <AlertDialog open={delOpen} onOpenChange={setDelOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>删除分组「{group.name}」？</AlertDialogTitle>
+              <AlertDialogTitle>删除品类「{group.name}」？</AlertDialogTitle>
               <AlertDialogDescription>
-                该分组下的产品将变为「未分组」，产品本身不会被删除。
+                该品类下的产品将变为「未分类」，产品本身不会被删除。
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -239,13 +239,13 @@ export function ProductGroupManager({ groups }: { groups: ProductGroupWithCount[
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <p className="text-sm text-muted-foreground">
-          用上移 / 下移调整顺序，该顺序会用于开具 PI 时的产品分组展示。
+          用上移 / 下移调整顺序，该顺序会用于开具 PI 时的产品品类展示。
         </p>
         <GroupDialog
           trigger={
             <Button>
               <Plus className="h-4 w-4" />
-              新增分组
+              新增品类
             </Button>
           }
         />
@@ -254,7 +254,7 @@ export function ProductGroupManager({ groups }: { groups: ProductGroupWithCount[
       {order.length === 0 ? (
         <div className="flex flex-col items-center gap-2 rounded-md border border-dashed p-12 text-center text-muted-foreground">
           <Boxes className="h-8 w-8" />
-          <p>还没有分组，点击右上角创建第一个分组</p>
+          <p>还没有品类，点击右上角创建第一个品类</p>
         </div>
       ) : (
         <div className="space-y-3">

@@ -374,11 +374,11 @@ export function ProductSelector({
           </div>
           <Select value={groupFilter} onValueChange={setGroupFilter}>
             <SelectTrigger className="sm:w-44">
-              <SelectValue placeholder="全部分组" />
+              <SelectValue placeholder="全部品类" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={ALL_GROUPS}>全部分组</SelectItem>
-              <SelectItem value={NO_GROUP}>未分组</SelectItem>
+              <SelectItem value={ALL_GROUPS}>全部品类</SelectItem>
+              <SelectItem value={NO_GROUP}>未分类</SelectItem>
               {groups.map((g) => (
                 <SelectItem key={g.id} value={g.id}>
                   {g.name}
@@ -413,7 +413,7 @@ export function ProductSelector({
                         {groupName.get(p.group_id)}
                       </Badge>
                     ) : (
-                      <span className="text-[10px] text-muted-foreground">未分组</span>
+                      <span className="text-[10px] text-muted-foreground">未分类</span>
                     )}
                     {count > 0 && (
                       <Badge variant="secondary" className="text-[10px]">

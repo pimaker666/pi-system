@@ -334,7 +334,7 @@ export function ProductTable({
     startTransition(async () => {
       const result = await bulkUpdateGroup(ids, groupValue === NO_GROUP ? null : groupValue)
       if (result.ok) {
-        toast.success(`已调整 ${ids.length} 个产品的分组`)
+        toast.success(`已调整 ${ids.length} 个产品的品类`)
         setGroupOpen(false)
         setSelected(new Set())
         router.refresh()
@@ -438,7 +438,7 @@ export function ProductTable({
               }}
             >
               <FolderInput className="h-3.5 w-3.5" />
-              调整分组
+              调整品类
             </Button>
             <Button
               size="sm"
@@ -514,7 +514,7 @@ export function ProductTable({
                 {canManageFinancials && <TableHead>成本</TableHead>}
                 <TableHead className="w-44">规格</TableHead>
                 <TableHead className="w-28">克重(g)</TableHead>
-                <TableHead>分组</TableHead>
+                <TableHead>品类</TableHead>
                 <TableHead className="text-right">单价</TableHead>
                 <TableHead>状态</TableHead>
                 {canManage && <TableHead className="text-right">操作</TableHead>}
@@ -698,16 +698,16 @@ export function ProductTable({
       <Dialog open={groupOpen} onOpenChange={setGroupOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>批量调整分组（{selected.size} 项）</DialogTitle>
+            <DialogTitle>批量调整品类（{selected.size} 项）</DialogTitle>
           </DialogHeader>
           <div className="space-y-2">
-            <Label>目标分组</Label>
+            <Label>目标品类</Label>
             <Select value={groupValue} onValueChange={setGroupValue}>
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={NO_GROUP}>未分组</SelectItem>
+                <SelectItem value={NO_GROUP}>未分类</SelectItem>
                 {groups.map((g) => (
                   <SelectItem key={g.id} value={g.id}>
                     {g.name}

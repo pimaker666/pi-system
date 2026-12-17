@@ -29,8 +29,8 @@ export default async function ProductGroupsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold">产品分组</h1>
-        <p className="text-sm text-muted-foreground">对产品进行自定义分组，便于筛选与管理。</p>
+        <h1 className="text-2xl font-semibold">产品品类</h1>
+        <p className="text-sm text-muted-foreground">对产品进行自定义分类，便于筛选与管理。</p>
       </div>
       <ProductGroupManager groups={withCounts} />
     </div>

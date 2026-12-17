@@ -161,7 +161,7 @@ test('静态产品实收为空时按行金额兜底', () => {
   assert.equal(settledItemStaticReceived(null, null), null)
 })
 
-test('产品分组维度按分组聚合，未分组单列', () => {
+test('产品品类维度按品类聚合，未分类单列', () => {
   const rows = [
     row({
       order_id: 'o1',
@@ -204,7 +204,7 @@ test('产品分组维度按分组聚合，未分组单列', () => {
   assert.equal(grouped.orderCount, 2)
   const ungrouped = summary.productGroups.find((item) => item.key === 'ungrouped')
   assert.ok(ungrouped)
-  assert.equal(ungrouped.label, '(未分组)')
+  assert.equal(ungrouped.label, '(未分类)')
   assert.equal(ungrouped.profit, 20)
 })
 
@@ -274,7 +274,7 @@ test('多维维度值与单维汇总使用同一套兜底标签', () => {
   })
   assert.deepEqual(settledDimensionValue(blank, 'productGroup'), {
     key: 'ungrouped',
-    label: '(未分组)',
+    label: '(未分类)',
   })
   assert.deepEqual(settledDimensionValue(blank, 'shippingCategory'), {
     key: 'uncategorized',

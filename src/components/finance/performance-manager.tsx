@@ -78,7 +78,7 @@ const GROUP_TABS: { value: BusinessPerformanceGroupBy; label: string }[] = [
   { value: 'shop', label: '渠道' },
   { value: 'date', label: '日期' },
   { value: 'month', label: '月份' },
-  { value: 'product_group', label: '产品分组' },
+  { value: 'product_group', label: '产品品类' },
   { value: 'shipping_category', label: '发货分类' },
   { value: 'country', label: '国家' },
   { value: 'catalog_product', label: '普通产品' },
@@ -90,7 +90,7 @@ const GROUP_COLUMN_LABELS: Record<BusinessPerformanceGroupBy, string> = {
   shop: '渠道',
   date: '日期',
   month: '月份',
-  product_group: '产品分组',
+  product_group: '产品品类',
   shipping_category: '发货分类',
   country: '国家',
   catalog_product: '普通产品',
@@ -110,7 +110,7 @@ const DIMENSION_OPTIONS: { value: BusinessPerformanceDimension; label: string }[
   { value: 'shop', label: '渠道' },
   { value: 'country', label: '国家' },
   { value: 'product', label: '产品' },
-  { value: 'product_group', label: '产品分组' },
+  { value: 'product_group', label: '产品品类' },
   { value: 'shipping_category', label: '发货分类' },
   { value: 'date', label: '日期' },
   { value: 'month', label: '月份' },
@@ -1497,12 +1497,12 @@ export function PerformanceManager({
             />
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-muted-foreground">产品分组</label>
+            <label className="text-xs font-medium text-muted-foreground">产品品类</label>
             <MultiSelect
               options={productGroups}
               value={selectedProductGroups}
               onChange={setSelectedProductGroups}
-              placeholder="全部分组"
+              placeholder="全部品类"
             />
           </div>
           <div className="space-y-1.5">

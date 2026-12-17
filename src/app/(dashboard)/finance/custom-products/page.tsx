@@ -19,7 +19,7 @@ export default async function BusinessCustomProductsPage() {
   ])
 
   if (groupsResult.error) {
-    throw new Error(`产品分组读取失败：${groupsResult.error.message}`)
+    throw new Error(`产品品类读取失败：${groupsResult.error.message}`)
   }
 
   return (

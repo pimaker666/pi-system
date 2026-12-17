@@ -1293,7 +1293,7 @@ export function BusinessOrderForm({
                 />
               </div>
               <p className="text-xs text-muted-foreground">
-                可按产品分组筛选全局未归档版本；新建产品会立即加入当前订单。
+                可按产品品类筛选全局未归档版本；新建产品会立即加入当前订单。
               </p>
             </div>
 

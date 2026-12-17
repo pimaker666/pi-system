@@ -192,7 +192,7 @@ export default async function FinancePerformancePage({
   ])
 
   if (productGroupsResult.error) {
-    throw new Error(`产品分组读取失败：${productGroupsResult.error.message}`)
+    throw new Error(`产品品类读取失败：${productGroupsResult.error.message}`)
   }
   if (performanceSalespeopleResult.error) {
     throw new Error(`业务员范围读取失败：${performanceSalespeopleResult.error.message}`)

@@ -700,7 +700,7 @@ export function BusinessOrderAppendDialog({
         const needsPersist = !row.linkedCustom || customIdentityModified(row.linkedCustom, row.custom)
         if (needsPersist) {
           if (!row.custom.groupId) {
-            toast.error('定制产品行请先选择产品分组')
+            toast.error('定制产品行请先选择产品品类')
             return
           }
           if (!row.custom.name.trim()) {
@@ -1106,13 +1106,13 @@ export function BusinessOrderAppendDialog({
 
                   <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                     <div className="space-y-1">
-                      <Label>产品分组</Label>
+                      <Label>产品品类</Label>
                       <Select
                         value={row.custom.groupId || undefined}
                         onValueChange={(value) => updateCustom(row.key, { groupId: value })}
                         disabled={pending}
                       >
-                        <SelectTrigger><SelectValue placeholder="选择产品分组" /></SelectTrigger>
+                        <SelectTrigger><SelectValue placeholder="选择产品品类" /></SelectTrigger>
                         <SelectContent>
                           {(catalog?.productGroups ?? []).map((group) => (
                             <SelectItem key={group.id} value={group.id}>{group.name}</SelectItem>

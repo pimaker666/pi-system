@@ -269,7 +269,7 @@ export async function fetchSettledOrders(
     ? await fetchProductFinancialLabelsCached(supabase)
     : new Map<string, ProductFinancialLabel>()
 
-  // 产品分组与业绩页口径一致：普通产品取 products.group_id，
+  // 产品品类与业绩页口径一致：普通产品取 products.group_id，
   // 定制产品取该定制产品最新版本（version_no 最大）的 product_group_id。
   const productGroupByProduct = new Map<string, string | null>()
   const latestGroupByCustomProduct = new Map<string, string | null>()
@@ -293,7 +293,7 @@ export async function fetchSettledOrders(
       .from('products')
       .select('id, group_id')
       .in('id', productIds.slice(offset, offset + ID_BATCH_SIZE))
-    if (error) throw new Error(`产品分组读取失败：${error.message}`)
+    if (error) throw new Error(`产品品类读取失败：${error.message}`)
     for (const product of (data ?? []) as { id: string; group_id: string | null }[]) {
       productGroupByProduct.set(product.id, product.group_id ?? null)
     }
@@ -308,7 +308,7 @@ export async function fetchSettledOrders(
         .in('custom_product_id', batch)
         .order('version_no', { ascending: false })
         .range(from, from + PAGE_SIZE - 1)
-      if (error) throw new Error(`定制产品分组读取失败：${error.message}`)
+      if (error) throw new Error(`定制产品品类读取失败：${error.message}`)
       const page = (data ?? []) as {
         custom_product_id: string
         product_group_id: string | null
@@ -337,7 +337,7 @@ export async function fetchSettledOrders(
       .from('product_groups')
       .select('id, name')
       .in('id', groupIds.slice(offset, offset + ID_BATCH_SIZE))
-    if (error) throw new Error(`产品分组名称读取失败：${error.message}`)
+    if (error) throw new Error(`产品品类名称读取失败：${error.message}`)
     for (const group of (data ?? []) as { id: string; name: string | null }[]) {
       if (group.name?.trim()) groupNameById.set(group.id, group.name.trim())
     }

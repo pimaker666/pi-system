@@ -434,7 +434,7 @@ export const businessOrderAttachmentInputSchema = z
 
 export const businessCustomProductVersionInputSchema = z
   .object({
-    product_group_id: z.string().uuid('请选择产品分组'),
+    product_group_id: z.string().uuid('请选择产品品类'),
     code: optionalText(100, '定制产品编码不能超过 100 字'),
     name: z.string().trim().min(1, '请填写定制产品名称').max(300, '定制产品名称不能超过 300 字'),
     description: optionalText(4000, '定制产品描述不能超过 4000 字'),
@@ -710,7 +710,7 @@ export const businessOrderSpecialCloseInputSchema = z
 export const businessCustomProductLibraryFilterSchema = z
   .object({
     search: z.string().trim().max(200, '搜索内容不能超过 200 字').optional().default(''),
-    product_group_id: z.string().uuid('请选择有效产品分组').optional(),
+    product_group_id: z.string().uuid('请选择有效产品品类').optional(),
     status: z.enum(['active', 'archived', 'all']).optional().default('active'),
   })
   .strict()

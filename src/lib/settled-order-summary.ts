@@ -23,7 +23,7 @@ const SHIPPING_LABELS: Record<string, string> = {
  */
 
 export const SETTLED_UNASSIGNED_SHOP = '未指定店铺'
-export const SETTLED_UNGROUPED_PRODUCT = '(未分组)'
+export const SETTLED_UNGROUPED_PRODUCT = '(未分类)'
 export const SETTLED_UNCATEGORIZED_SHIPPING = '(未分类)'
 export const SETTLED_UNFILLED_COUNTRY = '(未填写)'
 
@@ -32,7 +32,7 @@ export const SETTLED_MULTI_DIMENSIONS = [
   { key: 'shop', label: '店铺' },
   { key: 'salesperson', label: '业务员' },
   { key: 'product', label: '产品' },
-  { key: 'productGroup', label: '产品分组' },
+  { key: 'productGroup', label: '产品品类' },
   { key: 'shippingCategory', label: '发货分类' },
   { key: 'country', label: '国家' },
 ] as const

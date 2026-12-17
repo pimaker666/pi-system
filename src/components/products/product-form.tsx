@@ -34,7 +34,7 @@ const createProductFormSchema = productSchema.superRefine((values, ctx) => {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ['group_id'],
-      message: '请选择产品分组',
+      message: '请选择产品品类',
     })
   }
 })
@@ -178,7 +178,7 @@ export function ProductForm({
 
       <div className="space-y-2">
         <Label>
-          分组
+          品类
           {!product && <span className="ml-0.5 text-destructive">*</span>}
         </Label>
         <Select
@@ -186,10 +186,10 @@ export function ProductForm({
           onValueChange={(v) => setValue('group_id', v === NO_GROUP ? '' : v, { shouldValidate: true })}
         >
           <SelectTrigger aria-invalid={Boolean(errors.group_id)}>
-            <SelectValue placeholder="请选择分组" />
+            <SelectValue placeholder="请选择品类" />
           </SelectTrigger>
           <SelectContent>
-            {product && <SelectItem value={NO_GROUP}>未分组</SelectItem>}
+            {product && <SelectItem value={NO_GROUP}>未分类</SelectItem>}
             {groups.map((g) => (
               <SelectItem key={g.id} value={g.id}>
                 {g.name}
@@ -202,7 +202,7 @@ export function ProductForm({
         )}
         {!product && groups.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            暂无产品分组，请先到「产品分组」中创建。
+            暂无产品品类，请先到「产品品类」中创建。
           </p>
         )}
       </div>

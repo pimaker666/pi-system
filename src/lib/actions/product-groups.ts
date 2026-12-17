@@ -74,7 +74,7 @@ export async function deleteProductGroup(id: string): Promise<ActionResult> {
 
 export async function reorderProductGroups(orderedIds: string[]): Promise<ActionResult> {
   await requireProfile()
-  if (!orderedIds.length) return { ok: false, error: '没有可排序的分组' }
+  if (!orderedIds.length) return { ok: false, error: '没有可排序的品类' }
 
   const supabase = await createClient()
   // Persist each group's position as its sort_order (index in the array).

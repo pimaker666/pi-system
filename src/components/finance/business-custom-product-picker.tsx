@@ -126,9 +126,9 @@ export function BusinessCustomProductPicker({
         <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
           <div className="border-b p-2">
             <Select value={groupFilter} onValueChange={setGroupFilter}>
-              <SelectTrigger aria-label="按产品分组筛选"><SelectValue placeholder="全部产品分组" /></SelectTrigger>
+              <SelectTrigger aria-label="按产品品类筛选"><SelectValue placeholder="全部产品品类" /></SelectTrigger>
               <SelectContent>
-                <SelectItem value={ALL}>全部产品分组</SelectItem>
+                <SelectItem value={ALL}>全部产品品类</SelectItem>
                 {productGroups.map((group) => <SelectItem key={group.id} value={group.id}>{group.name}</SelectItem>)}
               </SelectContent>
             </Select>

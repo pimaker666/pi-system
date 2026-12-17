@@ -74,11 +74,11 @@ export function ProductFilters({
 
       <Select value={group || ALL} onValueChange={(v) => setParam('group', v)}>
         <SelectTrigger className="w-48">
-          <SelectValue placeholder="全部分组" />
+          <SelectValue placeholder="全部品类" />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value={ALL}>全部分组</SelectItem>
-          <SelectItem value={NO_GROUP}>未分组</SelectItem>
+          <SelectItem value={ALL}>全部品类</SelectItem>
+          <SelectItem value={NO_GROUP}>未分类</SelectItem>
           {groups.map((g) => (
             <SelectItem key={g.id} value={g.id}>
               {g.name}

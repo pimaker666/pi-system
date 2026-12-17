@@ -140,7 +140,7 @@ export const NAV: NavItem[] = [
     match: (pathname) =>
       pathname.startsWith('/products') && !pathname.startsWith('/products/groups'),
   },
-  { href: '/products/groups', label: '产品分组', icon: Boxes },
+  { href: '/products/groups', label: '产品品类', icon: Boxes },
   {
     href: '/finance/custom-products',
     label: '定制产品库',

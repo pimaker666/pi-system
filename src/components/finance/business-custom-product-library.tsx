@@ -248,11 +248,11 @@ export function BusinessCustomProductLibrary({
         </div>
         <div className="grid gap-3 sm:grid-cols-3 lg:w-[640px]">
           <div className="space-y-2">
-            <span className="text-sm font-medium">产品分组</span>
+            <span className="text-sm font-medium">产品品类</span>
             <Select value={groupFilter} onValueChange={setGroupFilter}>
-              <SelectTrigger aria-label="按产品分组筛选"><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label="按产品品类筛选"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value={ALL}>全部产品分组</SelectItem>
+                <SelectItem value={ALL}>全部产品品类</SelectItem>
                 {productGroups.map((group) => <SelectItem key={group.id} value={group.id}>{group.name}</SelectItem>)}
               </SelectContent>
             </Select>

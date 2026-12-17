@@ -319,11 +319,11 @@ export function WeightCalcClient({
           </div>
           <Select value={groupFilter} onValueChange={setGroupFilter}>
             <SelectTrigger className="sm:w-40">
-              <SelectValue placeholder="全部分组" />
+              <SelectValue placeholder="全部品类" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={ALL_GROUPS}>全部分组</SelectItem>
-              <SelectItem value={NO_GROUP}>未分组</SelectItem>
+              <SelectItem value={ALL_GROUPS}>全部品类</SelectItem>
+              <SelectItem value={NO_GROUP}>未分类</SelectItem>
               {groups.map((g) => (
                 <SelectItem key={g.id} value={g.id}>
                   {g.name}
@@ -369,7 +369,7 @@ export function WeightCalcClient({
                       </Badge>
                     ) : (
                       <span className="text-[10px] text-muted-foreground">
-                        未分组
+                        未分类
                       </span>
                     )}
                   </div>

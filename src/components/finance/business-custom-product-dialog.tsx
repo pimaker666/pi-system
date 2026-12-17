@@ -249,7 +249,7 @@ export function BusinessCustomProductDialog({
     event.preventDefault()
     event.stopPropagation()
     if (!productGroupId) {
-      toast.error('请选择产品分组')
+      toast.error('请选择产品品类')
       return
     }
     if (isVersionMode && !product) {
@@ -359,9 +359,9 @@ export function BusinessCustomProductDialog({
         <form className="space-y-4" onSubmit={handleSubmit}>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label>产品分组</Label>
+              <Label>产品品类</Label>
               <Select value={productGroupId || undefined} onValueChange={setProductGroupId}>
-                <SelectTrigger><SelectValue placeholder="选择产品分组" /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder="选择产品品类" /></SelectTrigger>
                 <SelectContent>
                   {productGroups.map((group) => <SelectItem key={group.id} value={group.id}>{group.name}</SelectItem>)}
                 </SelectContent>

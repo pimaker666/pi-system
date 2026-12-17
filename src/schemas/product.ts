@@ -56,12 +56,12 @@ export const productSchema = z.object({
 })
 
 const requiredProductGroupIdSchema = z
-  .string({ required_error: '请选择产品分组', invalid_type_error: '请选择产品分组' })
+  .string({ required_error: '请选择产品品类', invalid_type_error: '请选择产品品类' })
   .trim()
-  .min(1, '请选择产品分组')
-  .uuid('请选择产品分组')
+  .min(1, '请选择产品品类')
+  .uuid('请选择产品品类')
 
-// 新增产品必须选择产品分组；编辑旧产品仍沿用 productSchema，避免历史未分组产品无法保存。
+// 新增产品必须选择产品品类；编辑旧产品仍沿用 productSchema，避免历史未分组产品无法保存。
 export const createProductSchema = productSchema.extend({
   group_id: requiredProductGroupIdSchema,
 })
