@@ -1,7 +1,8 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpDown, Download } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, Download } from 'lucide-react'
+import { cn } from '@/lib/utils'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -56,6 +57,10 @@ const SHIPPING_LABELS: Record<string, string> = {
 function shippingLabel(category: string | null | undefined) {
   if (!category) return '—'
   return SHIPPING_LABELS[category] ?? category
+}
+
+function isReceivedLossWarning(row: BusinessOrderProfitRow) {
+  return Number(row.received_amount) > 0 && Number(row.profit_amount) < 0
 }
 
 function SortableHead({
@@ -115,6 +120,10 @@ export function ProfitRowsTable({
     () => new Set(rows.map((row) => row.order_id)).size,
     [rows],
   )
+  const warningCount = useMemo(
+    () => rows.filter(isReceivedLossWarning).length,
+    [rows],
+  )
 
   // 导出链接带上当前排序，服务端按同一顺序写 Excel；未排序时保持原顺序。
   const sortedExportHref = sort
@@ -137,7 +146,16 @@ export function ProfitRowsTable({
             {rangeLabel} · 按已双结清商品行展示，同一订单现货与定制可分别结清 · 点击数字表头可切换升序/降序
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {warningCount > 0 && (
+            <span
+              className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-1 text-[11.5px] font-medium text-rose-700"
+              title="实收大于 0 但利润小于 0 的商品行，请核查成本、售价与费用"
+            >
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              实收亏损预警 {maskCountText(hidden, warningCount)} 行
+            </span>
+          )}
           <span className="text-xs text-muted-foreground">
             共 {maskCountText(hidden, rows.length)} 个商品行
             {orderCount > 0 ? `（${maskCountText(hidden, orderCount)} 单）` : ''}
@@ -194,10 +212,33 @@ export function ProfitRowsTable({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {sortedRows.map((row, index) => (
-            <TableRow key={row.item_id ?? `${row.order_id}:${index}`}>
-              <TableCell>{row.profit_period}</TableCell>
-              <TableCell className="font-medium">{row.external_order_number || row.order_number}</TableCell>
+          {sortedRows.map((row, index) => {
+            const warning = isReceivedLossWarning(row)
+            return (
+            <TableRow
+              key={row.item_id ?? `${row.order_id}:${index}`}
+              className={cn(warning && 'bg-rose-50/50 hover:bg-rose-50/70')}
+            >
+              <TableCell
+                className={cn(
+                  'relative',
+                  warning &&
+                    'before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-rose-500',
+                )}
+              >
+                {row.profit_period}
+              </TableCell>
+              <TableCell className="font-medium">
+                <span className="inline-flex items-center gap-1.5">
+                  {warning && (
+                    <AlertTriangle
+                      className="h-3.5 w-3.5 shrink-0 text-rose-600"
+                      aria-hidden
+                    />
+                  )}
+                  <span>{row.external_order_number || row.order_number}</span>
+                </span>
+              </TableCell>
               <TableCell>
                 <div className="max-w-[260px] truncate font-medium" title={row.product_name ?? ''}>
                   {row.product_name || '—'}
@@ -222,8 +263,28 @@ export function ProfitRowsTable({
               <TableCell className="text-right tabular-nums">
                 {maskMoneyText(hidden, money(row.freight_cost))}
               </TableCell>
-              <TableCell className="text-right font-medium tabular-nums text-emerald-600">
-                {maskMoneyText(hidden, money(row.profit_amount))}
+              <TableCell
+                className={cn(
+                  'text-right tabular-nums',
+                  warning ? 'font-semibold text-rose-600' : 'font-medium text-emerald-600',
+                )}
+              >
+                {warning ? (
+                  <span
+                    className="inline-flex flex-col items-end gap-0.5"
+                    title={`实收 ${money(row.received_amount)}，利润 ${money(row.profit_amount)}：实收未能覆盖成本与费用`}
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                      {maskMoneyText(hidden, money(row.profit_amount))}
+                    </span>
+                    <span className="rounded bg-rose-100 px-1.5 py-px text-[10px] font-medium leading-4 text-rose-700">
+                      实收亏损
+                    </span>
+                  </span>
+                ) : (
+                  maskMoneyText(hidden, money(row.profit_amount))
+                )}
               </TableCell>
               <TableCell className="text-right tabular-nums text-muted-foreground">
                 {maskPercentText(hidden, percentText(profitRatePercent(row)))}
@@ -253,7 +314,8 @@ export function ProfitRowsTable({
                 {maskMoneyText(hidden, money(row.fee_amount))}
               </TableCell>
             </TableRow>
-          ))}
+            )
+          })}
           {rows.length === 0 && (
             <TableRow>
               <TableCell colSpan={16} className="py-12 text-center text-muted-foreground">
