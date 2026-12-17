@@ -865,7 +865,7 @@ function QuadrantChart({
             <HiddenBlock />
           </div>
         ) : (
-          <div className="relative mx-auto w-full max-w-[860px]">
+          <div className="relative w-full">
           <svg
             viewBox={`0 0 ${width} ${height}`}
             className="block h-auto w-full"
