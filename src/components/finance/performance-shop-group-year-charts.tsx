@@ -193,10 +193,21 @@ function MetricPanel({
           </div>
         </div>
         <div className="min-w-0 text-right">
-          <strong className="block whitespace-nowrap text-[17px] font-bold tracking-tight tabular-nums">
-            {formatMoney(total, group.currency)}
-          </strong>
-          <small className="mt-0.5 block text-[10.5px] text-muted-foreground">{subTotal}</small>
+          {isOrder ? (
+            <>
+              <strong className="block whitespace-nowrap text-[17px] font-bold tracking-tight tabular-nums">
+                {formatMoney(total, group.currency)}
+              </strong>
+              <small className="mt-0.5 block text-[10.5px] text-muted-foreground">{subTotal}</small>
+            </>
+          ) : (
+            <div className="flex flex-wrap items-baseline justify-end gap-x-1.5 gap-y-0.5">
+              <strong className="whitespace-nowrap text-[17px] font-bold tracking-tight tabular-nums">
+                {formatMoney(total, group.currency)}
+              </strong>
+              <small className="whitespace-nowrap text-[10.5px] text-muted-foreground">{subTotal}</small>
+            </div>
+          )}
         </div>
       </div>
       <div className="mb-0.5 flex justify-end text-[10px] text-muted-foreground">单位：{unit}</div>
