@@ -300,9 +300,7 @@ export default async function CustomersPage({
           </div>
           {!isTrash && (
             <>
-              <Button asChild variant="outline">
-                <a href="#customer-duplicate-check">客户查重</a>
-              </Button>
+              <CustomerDuplicateCheck />
               <Button asChild variant="outline">
                 <Link href="/customers/groups">
                   <UsersRound className="h-4 w-4" />
@@ -337,7 +335,6 @@ export default async function CustomersPage({
             country={countryValues}
             lastOrderMap={publicLastOrderMap}
           />
-          <CustomerDuplicateCheck />
         </>
       ) : (
         <>
@@ -374,7 +371,6 @@ export default async function CustomersPage({
             sortDirection={sortDirection}
             currentUserId={profile?.id}
           />
-          <CustomerDuplicateCheck />
         </>
       )}
     </div>
