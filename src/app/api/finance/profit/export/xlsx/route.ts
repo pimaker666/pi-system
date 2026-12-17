@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { getFinancePageAccess } from '@/lib/auth'
 import { getBusinessOrderProfitRowsForRange } from '@/lib/actions/business-order-profit'
 import {
+  filterProfitRowsByColumns,
   parseProfitRange,
   PROFIT_SORT_KEYS,
   sortProfitRows,
@@ -93,7 +94,15 @@ export async function GET(request: Request) {
   )
 
   try {
-    const rows = await getBusinessOrderProfitRowsForRange({ periods: range.periods })
+    // 与页面明细表一致：导出沿用表头「分类 / 店铺 / 业务员」的多选筛选。
+    // category 允许空串（未分类），因此用 has 判断是否带了这个参数。
+    const columnFilters = {
+      categories: params.has('category') ? params.getAll('category') : [],
+      shops: params.getAll('shop').map((value) => value.trim()).filter(Boolean),
+      salespeople: params.getAll('salesperson').map((value) => value.trim()).filter(Boolean),
+    }
+    const allRows = await getBusinessOrderProfitRowsForRange({ periods: range.periods })
+    const rows = filterProfitRowsByColumns(allRows, columnFilters)
     if (rows.length > EXPORT_ROW_LIMIT) {
       return NextResponse.json(
         {

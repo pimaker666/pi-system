@@ -144,6 +144,35 @@ export function filterProfitRowsByPeriods(
   return rows.filter((row) => allowed.has(row.profit_period))
 }
 
+export interface ProfitColumnFilters {
+  /** 发货分类原始值（stock/custom/…）；空串代表未分类。 */
+  categories?: string[]
+  /** 店铺名（已 trim）。 */
+  shops?: string[]
+  /** 业务员姓名（已 trim）。 */
+  salespeople?: string[]
+}
+
+/**
+ * 明细表「分类 / 店铺 / 业务员」三列的多选筛选，页面与导出共用同一口径：
+ * 某一列未选中任何项时不限制该列；店铺/业务员按 trim 后比较，分类空值按空串匹配。
+ */
+export function filterProfitRowsByColumns(
+  rows: BusinessOrderProfitRow[],
+  filters: ProfitColumnFilters,
+): BusinessOrderProfitRow[] {
+  const categories = new Set(filters.categories ?? [])
+  const shops = new Set(filters.shops ?? [])
+  const salespeople = new Set(filters.salespeople ?? [])
+  if (categories.size === 0 && shops.size === 0 && salespeople.size === 0) return rows
+  return rows.filter((row) => {
+    if (categories.size > 0 && !categories.has(row.shipping_category ?? '')) return false
+    if (shops.size > 0 && !shops.has((row.shop_name ?? '').trim())) return false
+    if (salespeople.size > 0 && !salespeople.has((row.salesperson_name ?? '').trim())) return false
+    return true
+  })
+}
+
 export function profitExpenseByPeriod(
   entries: Array<{ period: string; amount_cny: number }>,
 ): Map<string, number> {

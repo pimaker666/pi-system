@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
+  filterProfitRowsByColumns,
   filterProfitRowsByPeriods,
   parseProfitMonths,
   parseProfitRange,
@@ -183,6 +184,45 @@ test('产品利润率只看产品实收，剔除运费与手续费', () => {
       }),
     ),
     -20,
+  )
+})
+
+test('分类 / 店铺 / 业务员列多选筛选：空选不限、多选为或、跨列取交集', () => {
+  const rows = [
+    row({ order_id: 'o1', profit_period: '2026-01', shipping_category: 'stock', shop_name: '佛山京妍', salesperson_name: '陈泽彬' }),
+    row({ order_id: 'o2', profit_period: '2026-01', shipping_category: 'custom', shop_name: '义乌工厂', salesperson_name: '陈泽彬' }),
+    row({ order_id: 'o3', profit_period: '2026-01', shipping_category: null, shop_name: ' 佛山京妍 ', salesperson_name: '李四' }),
+    row({ order_id: 'o4', profit_period: '2026-01', shipping_category: 'stock', shop_name: null, salesperson_name: null }),
+  ]
+
+  assert.equal(filterProfitRowsByColumns(rows, {}).length, 4)
+
+  assert.deepEqual(
+    filterProfitRowsByColumns(rows, { categories: ['stock', 'custom'] }).map((item) => item.order_id),
+    ['o1', 'o2', 'o4'],
+  )
+  // 未分类（null）按空串匹配
+  assert.deepEqual(
+    filterProfitRowsByColumns(rows, { categories: [''] }).map((item) => item.order_id),
+    ['o3'],
+  )
+  // 店铺名按 trim 后比较
+  assert.deepEqual(
+    filterProfitRowsByColumns(rows, { shops: ['佛山京妍'] }).map((item) => item.order_id),
+    ['o1', 'o3'],
+  )
+  assert.deepEqual(
+    filterProfitRowsByColumns(rows, { salespeople: ['陈泽彬'] }).map((item) => item.order_id),
+    ['o1', 'o2'],
+  )
+  // 跨列取交集
+  assert.deepEqual(
+    filterProfitRowsByColumns(rows, {
+      categories: ['stock'],
+      shops: ['佛山京妍'],
+      salespeople: ['李四', '陈泽彬'],
+    }).map((item) => item.order_id),
+    ['o1'],
   )
 })
 

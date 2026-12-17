@@ -63,6 +63,7 @@ export function MultiSelectFilter({
       <PopoverTrigger asChild>
         <button
           type="button"
+          title={triggerText}
           className={cn(
             'flex h-10 items-center justify-between gap-2 rounded-md border bg-background px-3 text-sm hover:bg-muted/50',
             matched.length > 0 && 'border-primary/50',

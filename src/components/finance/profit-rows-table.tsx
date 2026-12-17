@@ -13,6 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { MultiSelectFilter } from '@/components/shared/multi-select-filter'
 import type { BusinessOrderProfitRow } from '@/lib/actions/business-order-profit'
 import {
   maskCountText,
@@ -21,6 +22,7 @@ import {
   useProfitHidden,
 } from '@/components/finance/profit-privacy'
 import {
+  filterProfitRowsByColumns,
   productProfitRatePercent,
   profitRatePercent,
   sortProfitRows,
@@ -73,6 +75,38 @@ function isReceivedLossWarning(row: BusinessOrderProfitRow) {
   return Number(row.received_amount) > 0 && Number(row.profit_amount) < 0
 }
 
+/** 分类筛选项：按固定业务顺序（现货→现货样品→定制打样→定制→外采）排，未知分类排后面，未分类放最后。 */
+function buildCategoryOptions(rows: BusinessOrderProfitRow[]) {
+  const present = new Set(rows.map((row) => row.shipping_category ?? ''))
+  const known = Object.keys(SHIPPING_LABELS)
+  const rank = (value: string) => {
+    if (value === '') return known.length + 1
+    const index = known.indexOf(value)
+    return index === -1 ? known.length : index
+  }
+  return [...present]
+    .sort((a, b) => {
+      const diff = rank(a) - rank(b)
+      return diff !== 0 ? diff : a.localeCompare(b, 'zh-CN')
+    })
+    .map((value) => ({ value, label: value ? shippingLabel(value) : '未分类' }))
+}
+
+/** 店铺 / 业务员筛选项：去重、去掉首尾空白、按中文拼音序。 */
+function buildTextOptions(
+  rows: BusinessOrderProfitRow[],
+  pick: (row: BusinessOrderProfitRow) => string | null | undefined,
+) {
+  const values = new Set<string>()
+  for (const row of rows) {
+    const value = pick(row)?.trim()
+    if (value) values.add(value)
+  }
+  return [...values]
+    .sort((a, b) => a.localeCompare(b, 'zh-CN'))
+    .map((value) => ({ value, label: value }))
+}
+
 function SortableHead({
   label,
   sortKey,
@@ -121,6 +155,10 @@ export function ProfitRowsTable({
 }) {
   const hidden = useProfitHidden()
   const [sort, setSort] = useState<ProfitSortState | null>(null)
+  // 表头「分类 / 店铺 / 业务员」三列多选筛选：空数组表示该列不限。
+  const [categoryFilter, setCategoryFilter] = useState<string[]>([])
+  const [shopFilter, setShopFilter] = useState<string[]>([])
+  const [salespersonFilter, setSalespersonFilter] = useState<string[]>([])
   const tableRef = useRef<HTMLTableElement>(null)
 
   // 明细表默认只有 560px 高，滚轮一旦落在表内就被表格接管，页面停在半空、
@@ -175,23 +213,57 @@ export function ProfitRowsTable({
     }
   }, [])
 
+  const categoryOptions = useMemo(() => buildCategoryOptions(rows), [rows])
+  const shopOptions = useMemo(() => buildTextOptions(rows, (row) => row.shop_name), [rows])
+  const salespersonOptions = useMemo(
+    () => buildTextOptions(rows, (row) => row.salesperson_name),
+    [rows],
+  )
+  const hasActiveFilter =
+    categoryFilter.length > 0 || shopFilter.length > 0 || salespersonFilter.length > 0
+
+  // 先按三列筛选，再按数字列排序；统计与导出都以筛选后的行为准。
+  const filteredRows = useMemo(
+    () =>
+      filterProfitRowsByColumns(rows, {
+        categories: categoryFilter,
+        shops: shopFilter,
+        salespeople: salespersonFilter,
+      }),
+    [rows, categoryFilter, shopFilter, salespersonFilter],
+  )
   const sortedRows = useMemo(
-    () => (sort ? sortProfitRows(rows, sort.key, sort.direction) : rows),
-    [rows, sort],
+    () => (sort ? sortProfitRows(filteredRows, sort.key, sort.direction) : filteredRows),
+    [filteredRows, sort],
   )
   const orderCount = useMemo(
-    () => new Set(rows.map((row) => row.order_id)).size,
-    [rows],
+    () => new Set(filteredRows.map((row) => row.order_id)).size,
+    [filteredRows],
   )
   const warningCount = useMemo(
-    () => rows.filter(isReceivedLossWarning).length,
-    [rows],
+    () => filteredRows.filter(isReceivedLossWarning).length,
+    [filteredRows],
   )
 
-  // 导出链接带上当前排序，服务端按同一顺序写 Excel；未排序时保持原顺序。
-  const sortedExportHref = sort
-    ? `${exportHref}${exportHref.includes('?') ? '&' : '?'}sort=${sort.key}&direction=${sort.direction}`
+  // 导出链接带上当前排序与筛选，服务端按同一口径过滤并按同一顺序写 Excel。
+  const exportParams = new URLSearchParams()
+  if (sort) {
+    exportParams.set('sort', sort.key)
+    exportParams.set('direction', sort.direction)
+  }
+  for (const value of categoryFilter) exportParams.append('category', value)
+  for (const value of shopFilter) exportParams.append('shop', value)
+  for (const value of salespersonFilter) exportParams.append('salesperson', value)
+  const exportQuery = exportParams.toString()
+  const sortedExportHref = exportQuery
+    ? `${exportHref}${exportHref.includes('?') ? '&' : '?'}${exportQuery}`
     : exportHref
+
+  function clearFilters() {
+    setCategoryFilter([])
+    setShopFilter([])
+    setSalespersonFilter([])
+  }
 
   const toggleSort = (key: ProfitSortKey) =>
     setSort((current) =>
@@ -206,7 +278,7 @@ export function ProfitRowsTable({
         <div>
           <h2 className="text-sm font-medium">双结清商品明细</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            {rangeLabel} · 按已双结清商品行展示，同一订单现货与定制可分别结清 · 点击数字表头可切换升序/降序
+            {rangeLabel} · 按已双结清商品行展示，同一订单现货与定制可分别结清 · 分类/店铺/业务员表头可多选筛选 · 点击数字表头可切换升序/降序
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -220,10 +292,17 @@ export function ProfitRowsTable({
             </span>
           )}
           <span className="text-xs text-muted-foreground">
-            共 {maskCountText(hidden, rows.length)} 个商品行
+            {hasActiveFilter
+              ? `筛选后 ${maskCountText(hidden, filteredRows.length)} / 共 ${maskCountText(hidden, rows.length)} 个商品行`
+              : `共 ${maskCountText(hidden, rows.length)} 个商品行`}
             {orderCount > 0 ? `（${maskCountText(hidden, orderCount)} 单）` : ''}
           </span>
-          {rows.length > 0 && (
+          {hasActiveFilter && (
+            <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>
+              清空筛选
+            </Button>
+          )}
+          {filteredRows.length > 0 && (
             <Button asChild type="button" variant="outline" size="sm">
               <a href={sortedExportHref}>
                 <Download className="mr-1.5 h-4 w-4" />
@@ -251,9 +330,35 @@ export function ProfitRowsTable({
             <TableHead className="sticky top-0 z-20 bg-background px-2 shadow-sm">订单号</TableHead>
             <TableHead className="sticky top-0 z-20 bg-background px-2 shadow-sm">发货单号</TableHead>
             <TableHead className="sticky top-0 z-20 bg-background px-2 shadow-sm">商品</TableHead>
-            <TableHead className="sticky top-0 z-20 bg-background px-2 shadow-sm">分类</TableHead>
-            <TableHead className="sticky top-0 z-20 bg-background px-2 shadow-sm">店铺</TableHead>
-            <TableHead className="sticky top-0 z-20 bg-background px-2 shadow-sm">业务员</TableHead>
+            {/* 分类 / 店铺 / 业务员：表头内嵌多选下拉（全选 / 反选 / 清空），前端即时筛选。
+                弹层走 Portal 挂到 body，不会被表格的滚动容器裁掉。 */}
+            <TableHead className="sticky top-0 z-20 bg-background px-1.5 shadow-sm">
+              <MultiSelectFilter
+                allLabel="分类"
+                options={categoryOptions}
+                selected={categoryFilter}
+                onChange={setCategoryFilter}
+                className="h-7 w-[100px] gap-1 px-1.5 text-xs font-normal"
+              />
+            </TableHead>
+            <TableHead className="sticky top-0 z-20 bg-background px-1.5 shadow-sm">
+              <MultiSelectFilter
+                allLabel="店铺"
+                options={shopOptions}
+                selected={shopFilter}
+                onChange={setShopFilter}
+                className="h-7 w-[104px] gap-1 px-1.5 text-xs font-normal"
+              />
+            </TableHead>
+            <TableHead className="sticky top-0 z-20 bg-background px-1.5 shadow-sm">
+              <MultiSelectFilter
+                allLabel="业务员"
+                options={salespersonOptions}
+                selected={salespersonFilter}
+                onChange={setSalespersonFilter}
+                className="h-7 w-[108px] gap-1 px-1.5 text-xs font-normal"
+              />
+            </TableHead>
             <SortableHead label="实收" sortKey="received_amount" sort={sort} onSort={toggleSort} />
             <SortableHead label="产品成本" sortKey="product_cost" sort={sort} onSort={toggleSort} />
             <SortableHead label="运费成本" sortKey="freight_cost" sort={sort} onSort={toggleSort} />
@@ -439,8 +544,18 @@ export function ProfitRowsTable({
           })}
           {rows.length === 0 && (
             <TableRow>
-              <TableCell colSpan={16} className="py-12 text-center text-muted-foreground">
+              <TableCell colSpan={17} className="py-12 text-center text-muted-foreground">
                 所选范围暂无双结清商品行
+              </TableCell>
+            </TableRow>
+          )}
+          {rows.length > 0 && filteredRows.length === 0 && (
+            <TableRow>
+              <TableCell colSpan={17} className="py-12 text-center text-muted-foreground">
+                没有符合筛选条件的商品行
+                <Button type="button" variant="link" size="sm" onClick={clearFilters}>
+                  清空筛选
+                </Button>
               </TableCell>
             </TableRow>
           )}
