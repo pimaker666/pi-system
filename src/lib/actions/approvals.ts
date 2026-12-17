@@ -32,6 +32,7 @@ const saveRuleSchema = z
       'void_order',
       'cost_override',
       'customer.create_duplicate',
+      'customer.create_exception',
     ]),
     name: z.string().trim().min(1, '请输入规则名称').max(80, '规则名称最多 80 字'),
     enabled: z.boolean(),

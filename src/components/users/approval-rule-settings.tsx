@@ -58,6 +58,17 @@ const ACTION_META: { key: ApprovalActionKey; label: string; description: string 
     label: '重复客户新建审批',
     description: '新建客户查重命中已有客户且提交人确认继续新建时，需管理员审批通过后才会正式创建。',
   },
+  {
+    key: 'customer.create_exception',
+    label: '客户联系方式例外审批',
+    description: '客户确实缺少邮箱或电话时，提交人说明原因后需管理员审批通过才会正式创建（至少保留一种有效联系方式）。',
+  },
+]
+
+const NO_AMOUNT_ACTIONS: ApprovalActionKey[] = [
+  'business_order.review',
+  'customer.create_duplicate',
+  'customer.create_exception',
 ]
 
 const DEFAULT_ROLES: Record<ApprovalActionKey, UserRole[]> = {
@@ -67,6 +78,7 @@ const DEFAULT_ROLES: Record<ApprovalActionKey, UserRole[]> = {
   void_order: ['admin', 'finance'],
   cost_override: ['admin'],
   'customer.create_duplicate': ['admin'],
+  'customer.create_exception': ['admin'],
 }
 
 interface RuleDraft {
@@ -83,7 +95,7 @@ function toDraft(actionKey: ApprovalActionKey, rule: ApprovalRule | undefined): 
   const meta = ACTION_META.find((entry) => entry.key === actionKey)
   const rawAmount = rule?.conditions?.amount_gte
   const amountGte =
-    actionKey === 'business_order.review' || actionKey === 'customer.create_duplicate'
+    NO_AMOUNT_ACTIONS.includes(actionKey)
       ? ''
       : typeof rawAmount === 'number' || typeof rawAmount === 'string'
         ? String(rawAmount)
@@ -161,7 +173,7 @@ export function ApprovalRuleSettings({
           角色与指定账号为并集，命中任一即可审核；逐级审核会按角色、再按指定账号依次流转。
         </p>
         <p className="mt-1">
-          上线默认与当前口径一致：订单审核仅管理员，其余规则关闭；单人团队中如自己是唯一审核人，系统允许自审以免卡死。
+          上线默认：订单审核、重复客户新建、客户联系方式例外审批仅管理员审核且默认启用，其余规则关闭；单人团队中如自己是唯一审核人，系统允许自审以免卡死。
         </p>
         <p className="mt-1">关闭订单审核后，业务员提交订单将直接通过审核，不再进入待审核状态。</p>
       </div>
@@ -195,7 +207,7 @@ export function ApprovalRuleSettings({
               <div
                 className={cn(
                   'grid gap-4',
-                  meta.key === 'business_order.review' || meta.key === 'customer.create_duplicate'
+                  NO_AMOUNT_ACTIONS.includes(meta.key)
                     ? ''
                     : 'md:grid-cols-2',
                 )}
@@ -209,7 +221,7 @@ export function ApprovalRuleSettings({
                     onChange={(event) => update(meta.key, { name: event.target.value })}
                   />
                 </div>
-                {meta.key !== 'business_order.review' && meta.key !== 'customer.create_duplicate' && (
+                {!NO_AMOUNT_ACTIONS.includes(meta.key) && (
                   <div className="space-y-1">
                     <label className={fieldLabel}>金额阈值（订单总金额 ≥）</label>
                     <Input

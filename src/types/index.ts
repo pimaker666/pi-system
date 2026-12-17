@@ -23,6 +23,7 @@ export type ApprovalActionKey =
   | 'void_order'
   | 'cost_override'
   | 'customer.create_duplicate'
+  | 'customer.create_exception'
 
 export interface ApprovalCustomerCreationDetail {
   name?: string
@@ -37,6 +38,7 @@ export interface ApprovalCustomerCreationDetail {
   postal_code?: string | null
   brand_name?: string | null
   remarks?: string | null
+  contact_exception_reason?: string | null
   duplicate_matches?: Array<{
     id?: string
     name?: string

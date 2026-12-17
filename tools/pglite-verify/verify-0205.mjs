@@ -116,8 +116,8 @@ const ids = {
 // 历史未分配客户：重跑迁移时自动归入公海
 await asSuper()
 await db.exec(`
-  insert into public.customers (id, name, created_by)
-  values ('${ids.legacy}', 'Legacy Public Customer', null);
+  insert into public.customers (id, name, email, phone, created_by)
+  values ('${ids.legacy}', 'Legacy Public Customer', 'legacy-public@legacycustomer.com', '+1 202 555 0114', null);
 `)
 await apply(migration)
 {

@@ -1,4 +1,4 @@
-import { canonicalCountry } from './parse-customer'
+import { canonicalCountry } from './parse-customer.ts'
 
 // Canonical display name (as produced by parse-customer's COUNTRY_ALIASES) ->
 // ISO 3166-1 alpha-2 code (lowercase, matches flagcdn.com file names).

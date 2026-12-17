@@ -77,8 +77,8 @@ await db.exec(`
   update public.profiles set role = 'sales', status = 'approved', full_name = '业务员' where id = '${ids.sales}';
   alter table public.profiles enable trigger trg_profiles_protect_privileged;
 
-  insert into public.customers (id, name, created_by)
-  values ('${ids.customer}', '运费收款测试客户', '${ids.admin}');
+  insert into public.customers (id, name, email, phone, created_by)
+  values ('${ids.customer}', '运费收款测试客户', 'freight-test@oceanlogistics.com', '+1 202 555 0115', '${ids.admin}');
   insert into public.business_orders (
     id, order_number, customer_id, customer_snapshot, salesperson_id, order_date,
     status, fulfillment_type, currency, exchange_rate_to_cny, items_subtotal, shipping_fee, total_amount

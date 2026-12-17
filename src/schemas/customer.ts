@@ -1,4 +1,8 @@
 import { z } from 'zod'
+import {
+  checkCustomerEmail,
+  checkCustomerPhone,
+} from '@/lib/customer-contact-validation'
 
 export const customerSchema = z.object({
   name: z.string().trim().min(1, '客户名称不能为空').max(200),
@@ -20,13 +24,54 @@ export const customerSchema = z.object({
 export const newCustomerSchema = customerSchema
   .extend({
     country: z.string().trim().min(1, '国家/地区不能为空').max(100),
+    contact_exception_reason: z.string().trim().max(500, '例外原因不能超过 500 字').optional().or(z.literal('')),
   })
   .superRefine((data, context) => {
-    if (!data.email && !data.phone) {
+    const emailCheck = checkCustomerEmail(data.email)
+    if (emailCheck.error) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: emailCheck.error,
+        path: ['email'],
+      })
+    }
+    const phoneCheck = checkCustomerPhone(data.phone, data.country)
+    if (phoneCheck.error) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: phoneCheck.error,
+        path: ['phone'],
+      })
+    }
+
+    const hasEmail = Boolean(emailCheck.normalized)
+    const hasPhone = Boolean(phoneCheck.normalized)
+    if (!hasEmail && !hasPhone) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
         message: '邮箱和电话至少填写一项',
         path: ['email'],
+      })
+      return
+    }
+    if (hasEmail && hasPhone) return
+
+    const reason = data.contact_exception_reason?.trim() ?? ''
+    if (!reason) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: hasEmail
+          ? '请填写电话；如客户确实没有电话，请勾选例外并说明原因'
+          : '请填写邮箱；如客户确实没有邮箱，请勾选例外并说明原因',
+        path: [hasEmail ? 'phone' : 'email'],
+      })
+      return
+    }
+    if (reason.length < 2) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: '请说明缺少邮箱/电话的原因（至少 2 个字）',
+        path: ['contact_exception_reason'],
       })
     }
   })
