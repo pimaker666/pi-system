@@ -46,6 +46,16 @@ function percentText(value: number) {
   return `${value.toFixed(2)}%`
 }
 
+function rateText(value: number | null) {
+  return value === null ? '—' : percentText(value)
+}
+
+function rateClass(value: number | null) {
+  return value !== null && value < 0
+    ? 'font-medium text-rose-600'
+    : 'text-muted-foreground'
+}
+
 const SHIPPING_LABELS: Record<string, string> = {
   stock: '现货',
   sample: '现货样品',
@@ -214,6 +224,8 @@ export function ProfitRowsTable({
         <TableBody>
           {sortedRows.map((row, index) => {
             const warning = isReceivedLossWarning(row)
+            const orderProfitRate = profitRatePercent(row)
+            const productProfitRate = productProfitRatePercent(row)
             return (
             <TableRow
               key={row.item_id ?? `${row.order_id}:${index}`}
@@ -286,11 +298,15 @@ export function ProfitRowsTable({
                   maskMoneyText(hidden, money(row.profit_amount))
                 )}
               </TableCell>
-              <TableCell className="text-right tabular-nums text-muted-foreground">
-                {maskPercentText(hidden, percentText(profitRatePercent(row)))}
+              <TableCell
+                className={cn('text-right tabular-nums', rateClass(orderProfitRate))}
+              >
+                {maskPercentText(hidden, rateText(orderProfitRate))}
               </TableCell>
-              <TableCell className="text-right tabular-nums text-muted-foreground">
-                {maskPercentText(hidden, percentText(productProfitRatePercent(row)))}
+              <TableCell
+                className={cn('text-right tabular-nums', rateClass(productProfitRate))}
+              >
+                {maskPercentText(hidden, rateText(productProfitRate))}
               </TableCell>
               <TableCell className="text-right tabular-nums">
                 {maskMoneyText(hidden, money(row.salesperson_commission_amount))}

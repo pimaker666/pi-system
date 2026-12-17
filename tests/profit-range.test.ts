@@ -135,7 +135,19 @@ test('利润明细数字列支持升降序，利润率按展示口径排序', ()
     sortProfitRows(rows, 'profit_rate', 'desc').map((item) => item.order_id),
     ['a', 'b', 'c'],
   )
-  assert.equal(profitRatePercent(rows[2]), 0)
+  assert.equal(profitRatePercent(rows[2]), null)
+
+  const lossRow = row({
+    order_id: 'loss',
+    profit_period: '2026-01',
+    received_amount: 100,
+    profit_amount: -25,
+  })
+  assert.equal(profitRatePercent(lossRow), -25)
+  assert.deepEqual(
+    sortProfitRows([...rows, lossRow], 'profit_rate', 'asc').map((item) => item.order_id),
+    ['c', 'loss', 'b', 'a'],
+  )
 })
 
 test('产品利润率只看产品实收，剔除运费与手续费', () => {
@@ -158,7 +170,7 @@ test('产品利润率只看产品实收，剔除运费与手续费', () => {
 
   assert.equal(
     productProfitRatePercent(row({ order_id: 'p2', profit_period: '2026-01', product_received_amount: 0 })),
-    0,
+    null,
   )
   assert.equal(
     productProfitRatePercent(
@@ -170,7 +182,7 @@ test('产品利润率只看产品实收，剔除运费与手续费', () => {
         product_commission_amount: 0,
       }),
     ),
-    0,
+    -20,
   )
 })
 

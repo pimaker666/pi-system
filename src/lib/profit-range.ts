@@ -231,37 +231,49 @@ export type ProfitSortKey = (typeof PROFIT_SORT_KEYS)[number]
 
 export type ProfitSortDirection = 'asc' | 'desc'
 
-/** 利润率与表格展示口径一致：实收为 0 时记 0，负数利润不显示为负百分比。 */
-export function profitRatePercent(row: BusinessOrderProfitRow): number {
-  if (!Number.isFinite(row.received_amount) || row.received_amount <= 0) return 0
-  return Math.max(0, (row.profit_amount / row.received_amount) * 100)
+/**
+ * 利润率与表格展示口径一致：实收为 0 时无有效分母，返回 null（页面显示 —）；
+ * 实收大于 0 时保留负利润率，亏损不做截断。
+ */
+export function profitRatePercent(row: BusinessOrderProfitRow): number | null {
+  if (!Number.isFinite(row.received_amount) || row.received_amount <= 0) return null
+  return (row.profit_amount / row.received_amount) * 100
 }
 
 /**
  * 产品净利率：(产品实收 − 产品成本 − 产品提成) / 产品实收。
- * 只看产品本身，剔除运费和订单手续费；口径与订单利润率保持同样的 0 与负数处理。
+ * 只看产品本身，剔除运费和订单手续费；口径与订单利润率保持一致。
  */
-export function productProfitRatePercent(row: BusinessOrderProfitRow): number {
+export function productProfitRatePercent(row: BusinessOrderProfitRow): number | null {
   const revenue = row.product_received_amount
-  if (!Number.isFinite(revenue) || revenue <= 0) return 0
+  if (!Number.isFinite(revenue) || revenue <= 0) return null
   const profit = revenue - row.product_cost - row.product_commission_amount
-  return Math.max(0, (profit / revenue) * 100)
+  return (profit / revenue) * 100
 }
 
 function sortValue(row: BusinessOrderProfitRow, key: ProfitSortKey): number {
-  if (key === 'profit_rate') return profitRatePercent(row)
-  if (key === 'product_profit_rate') return productProfitRatePercent(row)
+  if (key === 'profit_rate') {
+    const value = profitRatePercent(row)
+    return value === null ? Number.NEGATIVE_INFINITY : value
+  }
+  if (key === 'product_profit_rate') {
+    const value = productProfitRatePercent(row)
+    return value === null ? Number.NEGATIVE_INFINITY : value
+  }
   return row[key]
 }
 
-/** 明细表按数字列排序；返回新数组，不改变服务端传入的原始顺序。 */
+/** 明细表按数字列排序；无有效利润率的行按最低值参与排序。 */
 export function sortProfitRows(
   rows: BusinessOrderProfitRow[],
   key: ProfitSortKey,
   direction: ProfitSortDirection,
 ): BusinessOrderProfitRow[] {
   const factor = direction === 'asc' ? 1 : -1
-  return [...rows].sort(
-    (left, right) => (sortValue(left, key) - sortValue(right, key)) * factor,
-  )
+  return [...rows].sort((left, right) => {
+    const leftValue = sortValue(left, key)
+    const rightValue = sortValue(right, key)
+    if (leftValue === rightValue) return 0
+    return (leftValue - rightValue) * factor
+  })
 }

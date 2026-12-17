@@ -128,12 +128,12 @@ export async function GET(request: Request) {
     let totalProfit = 0
 
     for (const row of sortedRows) {
-      const profitRate = row.received_amount > 0 ? row.profit_amount / row.received_amount : 0
+      const profitRate = row.received_amount > 0 ? row.profit_amount / row.received_amount : null
       const productProfitRate =
         row.product_received_amount > 0
           ? (row.product_received_amount - row.product_cost - row.product_commission_amount) /
             row.product_received_amount
-          : 0
+          : null
       totalReceived += row.received_amount
       totalProductReceived += row.product_received_amount
       totalProductCost += row.product_cost
@@ -192,10 +192,10 @@ export async function GET(request: Request) {
         totalFreightCommission,
         totalFee,
         totalProfit,
-        totalReceived > 0 ? totalProfit / totalReceived : 0,
+        totalReceived > 0 ? totalProfit / totalReceived : null,
         totalProductReceived > 0
           ? (totalProductReceived - totalProductCost - totalProductCommission) / totalProductReceived
-          : 0,
+          : null,
       ])
       totalRow.font = { bold: true }
       totalRow.eachCell((cell) => {
