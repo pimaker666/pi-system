@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {
   buildProductCategoryProfitAnalysis,
   filterRowsByShippingCategory,
+  filterRowsByShippingGroup,
   summarizeShippingCategories,
 } from '../src/lib/product-category-profit-analysis.ts'
 import type { BusinessOrderProfitRow } from '../src/lib/business-order-profit-query.ts'
@@ -155,6 +156,30 @@ test('发货分类汇总与筛选覆盖未填写分类', () => {
   )
   assert.equal(uncategorizedOnly.totals.received, 400)
   assert.equal(uncategorizedOnly.categories[0].name, '(未分类)')
+})
+
+test('板块筛选：现货含现货样品，定制含定制打样，外采与未分类不计入', () => {
+  const stockRows = filterRowsByShippingGroup(rows, 'stock')
+  assert.equal(stockRows.length, 3)
+  const stock = buildProductCategoryProfitAnalysis(stockRows)
+  assert.equal(stock.totals.received, 1800)
+  assert.equal(stock.totals.orderCount, 2)
+
+  const customRows = filterRowsByShippingGroup(rows, 'custom')
+  assert.equal(customRows.length, 1)
+  assert.equal(buildProductCategoryProfitAnalysis(customRows).totals.received, 2000)
+
+  const mixed = [
+    ...rows,
+    row({ order_id: 'order-e', shipping_category: 'custom_sample', received_amount: 700 }),
+    row({ order_id: 'order-f', shipping_category: 'purchase', received_amount: 900 }),
+  ]
+  assert.equal(filterRowsByShippingGroup(mixed, 'custom').length, 2)
+  assert.equal(filterRowsByShippingGroup(mixed, 'stock').length, 3)
+  assert.equal(
+    filterRowsByShippingGroup(mixed, 'custom').some((item) => item.order_id === 'order-f'),
+    false,
+  )
 })
 
 test('品类集中度按实收降序累计并保留全部品类行', () => {

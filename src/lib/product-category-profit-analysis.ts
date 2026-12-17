@@ -45,6 +45,22 @@ export function filterRowsByShippingCategory(
   return rows.filter((row) => shippingCategoryKeyOf(row) === key)
 }
 
+/** 四象限按板块拆分：定制 = 定制 + 定制打样，现货 = 现货 + 现货样品。 */
+export const SHIPPING_GROUPS = {
+  custom: { label: '定制板块', note: '定制 + 定制打样', keys: ['custom', 'custom_sample'] },
+  stock: { label: '现货板块', note: '现货 + 现货样品', keys: ['stock', 'sample'] },
+} as const
+
+export type ShippingGroupKey = keyof typeof SHIPPING_GROUPS
+
+export function filterRowsByShippingGroup(
+  rows: BusinessOrderProfitRow[],
+  group: ShippingGroupKey,
+): BusinessOrderProfitRow[] {
+  const keys: readonly ShippingCategoryKey[] = SHIPPING_GROUPS[group].keys
+  return rows.filter((row) => keys.includes(shippingCategoryKeyOf(row)))
+}
+
 export interface ProductCategoryShippingSlice {
   key: ShippingCategoryKey
   label: string

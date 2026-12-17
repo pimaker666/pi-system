@@ -18,10 +18,13 @@ import {
 } from '@/lib/customer-profit-analysis'
 import {
   SHIPPING_CATEGORY_OPTIONS,
+  SHIPPING_GROUPS,
   buildProductCategoryProfitAnalysis,
   filterRowsByShippingCategory,
+  filterRowsByShippingGroup,
   summarizeShippingCategories,
   type ProductCategoryProfitAnalysis,
+  type ProductCategoryQuadrant,
   type ProductCategoryShippingSlice,
   type ShippingCategoryKey,
 } from '@/lib/product-category-profit-analysis'
@@ -685,17 +688,20 @@ function MarginBucketPanel({
   )
 }
 
-function QuadrantPanel({
-  analysis,
+function QuadrantChart({
+  title,
+  subtitle,
+  quadrant,
   hidden,
 }: {
-  analysis: ProductCategoryProfitAnalysis
+  title: string
+  subtitle: string
+  quadrant: ProductCategoryQuadrant
   hidden: boolean
 }) {
-  const { quadrant } = analysis
   const [hoveredKey, setHoveredKey] = useState<string | null>(null)
-  const width = 640
-  const height = 340
+  const width = 700
+  const height = 380
   const padding = { top: 20, right: 20, bottom: 42, left: 46 }
   const plotWidth = width - padding.left - padding.right
   const plotHeight = height - padding.top - padding.bottom
@@ -840,29 +846,26 @@ function QuadrantPanel({
   ] as const
 
   return (
-    <section className="rounded-xl border bg-card">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3">
+    <div className="p-5">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <div>
-          <h2 className="text-sm font-medium">品类利润四象限</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            横轴为品类实收（对数），纵轴为订单利润率；以实收中位数和整体加权利润率分界
-          </p>
+          <h3 className="text-sm font-medium">{title}</h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p>
         </div>
         <span className="text-xs text-muted-foreground">
           有效样本 {maskCountText(hidden, quadrant.points.length)}
         </span>
       </div>
-      <div className="p-5">
         {quadrant.points.length < 4 ? (
           <div className="py-12 text-center text-sm text-muted-foreground">
-            有效品类不足 4 个，暂不绘制四象限
+            该板块有效品类不足 4 个，暂不绘制四象限
           </div>
         ) : hidden ? (
           <div className="h-[260px]">
             <HiddenBlock />
           </div>
         ) : (
-          <div className="relative mx-auto w-full max-w-[600px]">
+          <div className="relative mx-auto w-full max-w-[860px]">
           <svg
             viewBox={`0 0 ${width} ${height}`}
             className="block h-auto w-full"
@@ -1109,7 +1112,44 @@ function QuadrantPanel({
             另有 {maskCountText(hidden, quadrant.excludedCount)} 个品类因实收为 0 未纳入散点图。
           </p>
         )}
+    </div>
+  )
+}
+
+function QuadrantPanel({
+  customQuadrant,
+  stockQuadrant,
+  hidden,
+}: {
+  customQuadrant: ProductCategoryQuadrant
+  stockQuadrant: ProductCategoryQuadrant
+  hidden: boolean
+}) {
+  return (
+    <section className="rounded-xl border bg-card">
+      <div className="border-b px-5 py-3">
+        <h2 className="text-sm font-medium">品类利润四象限（分板块）</h2>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          定制与现货各自独立分界：横轴为板块内品类实收（对数），纵轴为板块内订单利润率，取板块内实收中位数与整体加权利润率
+        </p>
       </div>
+      <div className="divide-y">
+        <QuadrantChart
+          title={SHIPPING_GROUPS.custom.label}
+          subtitle={`${SHIPPING_GROUPS.custom.note} · 板块内独立计算分界线`}
+          quadrant={customQuadrant}
+          hidden={hidden}
+        />
+        <QuadrantChart
+          title={SHIPPING_GROUPS.stock.label}
+          subtitle={`${SHIPPING_GROUPS.stock.note} · 板块内独立计算分界线`}
+          quadrant={stockQuadrant}
+          hidden={hidden}
+        />
+      </div>
+      <p className="border-t px-5 py-3 text-[11px] text-muted-foreground">
+        外采与未分类不计入这两张图；板块划分不受上方发货分类筛选影响。
+      </p>
     </section>
   )
 }
@@ -1154,6 +1194,18 @@ export function ProductProfitPreview({
   const analysis = useMemo(
     () => buildProductCategoryProfitAnalysis(shippingRows),
     [shippingRows],
+  )
+  const customQuadrant = useMemo(
+    () =>
+      buildProductCategoryProfitAnalysis(filterRowsByShippingGroup(lineRows, 'custom'))
+        .quadrant,
+    [lineRows],
+  )
+  const stockQuadrant = useMemo(
+    () =>
+      buildProductCategoryProfitAnalysis(filterRowsByShippingGroup(lineRows, 'stock'))
+        .quadrant,
+    [lineRows],
   )
   const shippingColumns = useMemo(
     () =>
@@ -1382,7 +1434,11 @@ export function ProductProfitPreview({
         <MarginBucketPanel analysis={analysis} hidden={hidden} />
       </div>
 
-      <QuadrantPanel analysis={analysis} hidden={hidden} />
+      <QuadrantPanel
+        customQuadrant={customQuadrant}
+        stockQuadrant={stockQuadrant}
+        hidden={hidden}
+      />
 
       <section className="rounded-xl border border-dashed bg-muted/20 px-5 py-4 text-xs leading-6 text-muted-foreground">
         <p>
