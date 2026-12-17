@@ -248,8 +248,74 @@ function ConcentrationPanel({
             利润占比
           </span>
         </div>
+        <Top5CustomerTable analysis={analysis} hidden={hidden} />
       </div>
     </section>
+  )
+}
+
+function Top5CustomerTable({
+  analysis,
+  hidden,
+}: {
+  analysis: CustomerProfitAnalysis
+  hidden: boolean
+}) {
+  const customers = analysis.topCustomers.slice(0, 5)
+  return (
+    <div className="border-t pt-3">
+      <div className="mb-1.5 flex items-baseline justify-between">
+        <h3 className="text-xs font-medium">TOP5 客户明细</h3>
+        <span className="text-[11px] text-muted-foreground">按实收降序</span>
+      </div>
+      {customers.length === 0 ? (
+        <p className="py-3 text-center text-xs text-muted-foreground">所选范围暂无客户</p>
+      ) : (
+        <table className="w-full table-fixed text-xs">
+          <colgroup>
+            <col className="w-5" />
+            <col />
+            <col className="w-[78px]" />
+            <col className="w-[72px]" />
+            <col className="w-[52px]" />
+          </colgroup>
+          <thead>
+            <tr className="text-[11px] text-muted-foreground">
+              <th className="pb-1.5 text-left font-normal">#</th>
+              <th className="pb-1.5 text-left font-normal">客户</th>
+              <th className="pb-1.5 text-right font-normal">实收</th>
+              <th className="pb-1.5 text-right font-normal">利润</th>
+              <th className="pb-1.5 text-right font-normal">利润率</th>
+            </tr>
+          </thead>
+          <tbody>
+            {customers.map((customer, index) => (
+              <tr key={customer.key} className="border-t border-border/60">
+                <td className="py-1.5 pr-1 tabular-nums text-muted-foreground">{index + 1}</td>
+                <td className="truncate py-1.5 pr-2 font-medium" title={customer.name}>
+                  {customer.name}
+                </td>
+                <td className="whitespace-nowrap py-1.5 text-right tabular-nums text-muted-foreground">
+                  {maskMoneyText(hidden, money(customer.received))}
+                </td>
+                <td
+                  className={`whitespace-nowrap py-1.5 text-right tabular-nums ${
+                    customer.profit < 0 ? 'text-rose-600' : 'text-muted-foreground'
+                  }`}
+                >
+                  {maskMoneyText(hidden, money(customer.profit))}
+                </td>
+                <td
+                  className={`whitespace-nowrap py-1.5 text-right font-medium tabular-nums ${marginClass(customer.margin)}`}
+                >
+                  {maskPercentText(hidden, percent(customer.margin))}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
   )
 }
 
