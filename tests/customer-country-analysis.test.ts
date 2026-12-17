@@ -1,0 +1,147 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+
+import {
+  buildCustomerCountryAnalysis,
+  UNKNOWN_COUNTRY_LABEL,
+} from '../src/lib/customer-country-analysis.ts'
+import type { BusinessOrderProfitRow } from '../src/lib/business-order-profit-query.ts'
+
+const baseRow: BusinessOrderProfitRow = {
+  order_id: 'order',
+  profit_period: '2026-01',
+  order_date: '2026-01-05',
+  order_number: 'BO-1',
+  external_order_number: null,
+  shop_name: null,
+  salesperson_name: null,
+  currency: 'CNY',
+  received_amount: 0,
+  product_received_amount: 0,
+  product_cost: 0,
+  freight_cost: 0,
+  commission_amount: 0,
+  product_commission_amount: 0,
+  salesperson_commission_amount: 0,
+  supervisor_commission_name: null,
+  supervisor_commission_amount: 0,
+  freight_commission_amount: 0,
+  fee_amount: 0,
+  profit_amount: 0,
+}
+
+function row(overrides: Partial<BusinessOrderProfitRow>): BusinessOrderProfitRow {
+  return { ...baseRow, ...overrides }
+}
+
+const rows: BusinessOrderProfitRow[] = [
+  row({
+    order_id: 'order-us-1',
+    customer_id: 'customer-1',
+    customer_name: '客户甲',
+    customer_country: '美国',
+    received_amount: 1000,
+    profit_amount: 200,
+  }),
+  row({
+    order_id: 'order-us-2',
+    customer_id: 'customer-2',
+    customer_name: '客户乙',
+    customer_country: 'USA',
+    received_amount: 500,
+    profit_amount: 50,
+  }),
+  row({
+    order_id: 'order-de',
+    customer_id: 'customer-3',
+    customer_name: '客户丙',
+    customer_country: 'Germany',
+    received_amount: 300,
+    profit_amount: 90,
+  }),
+  row({
+    order_id: 'order-fr',
+    customer_id: 'customer-4',
+    customer_name: '客户丁',
+    customer_country: '法国',
+    received_amount: 160,
+    profit_amount: 8,
+  }),
+  row({
+    order_id: 'order-unknown-1',
+    customer_id: 'customer-5',
+    customer_name: '客户戊',
+    customer_country: null,
+    received_amount: 200,
+    profit_amount: 10,
+  }),
+  row({
+    order_id: 'order-unknown-2',
+    customer_id: 'customer-5',
+    customer_name: '客户戊',
+    customer_country: null,
+    received_amount: 0,
+    profit_amount: 0,
+  }),
+]
+
+test('国家按 ISO 归并别名，未填写国家单独归集', () => {
+  const analysis = buildCustomerCountryAnalysis(rows)
+  assert.deepEqual(
+    analysis.countries.map((item) => [item.name, item.received, item.customerCount]),
+    [
+      ['美国', 1500, 2],
+      ['德国', 300, 1],
+      ['未填写国家', 200, 1],
+      ['法国', 160, 1],
+    ],
+  )
+  assert.equal(analysis.totals.countryCount, 3)
+  assert.equal(analysis.totals.customerCount, 5)
+  assert.equal(analysis.totals.received, 2160)
+  assert.equal(analysis.totals.profit, 358)
+  assert.equal(analysis.unknownCountry?.name, UNKNOWN_COUNTRY_LABEL)
+  assert.equal(analysis.unknownCountry?.country, null)
+})
+
+test('国家实收/利润占比与 TOP3 集中度', () => {
+  const analysis = buildCustomerCountryAnalysis(rows)
+  const usa = analysis.countries.find((item) => item.name === '美国')
+  assert.ok(usa)
+  assert.equal(usa?.margin, 16.6667)
+  assert.ok(Math.abs((usa?.receivedShare ?? 0) - 69.4444) < 0.0001)
+  assert.ok(Math.abs((usa?.profitShare ?? 0) - 69.8324) < 0.0001)
+  assert.equal(analysis.topCountry?.name, '美国')
+  assert.ok(Math.abs(analysis.topThreeReceivedShare - 90.7407) < 0.0001)
+})
+
+test('实收占比不足 5% 的国家不参与利润率极值比较', () => {
+  const analysis = buildCustomerCountryAnalysis(rows)
+  assert.equal(analysis.bestMarginCountry?.name, '德国')
+  assert.equal(analysis.weakestMarginCountry?.name, '法国')
+  const thresholdAnalysis = buildCustomerCountryAnalysis([
+    row({
+      order_id: 'order-us',
+      customer_id: 'customer-1',
+      customer_country: '美国',
+      received_amount: 1000,
+      profit_amount: 200,
+    }),
+    row({
+      order_id: 'order-de',
+      customer_id: 'customer-2',
+      customer_country: '德国',
+      received_amount: 10,
+      profit_amount: 9,
+    }),
+    row({
+      order_id: 'order-fr',
+      customer_id: 'customer-3',
+      customer_country: '法国',
+      received_amount: 10,
+      profit_amount: 0.5,
+    }),
+  ])
+  assert.equal(thresholdAnalysis.bestMarginCountry, null)
+  assert.equal(thresholdAnalysis.weakestMarginCountry, null)
+})

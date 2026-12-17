@@ -5,6 +5,8 @@ export interface CustomerProfitCustomer {
   key: string
   customerId: string | null
   name: string
+  /** 客户档案当前国家（原始值）；未绑定时为 null。 */
+  country: string | null
   received: number
   profit: number
   margin: number | null
@@ -121,6 +123,7 @@ function buildCustomers(rows: BusinessOrderProfitRow[]): CustomerProfitCustomer[
     {
       customerId: string | null
       name: string
+      country: string | null
       received: number
       profit: number
       orderIds: Set<string>
@@ -137,6 +140,7 @@ function buildCustomers(rows: BusinessOrderProfitRow[]): CustomerProfitCustomer[
       entry = {
         customerId: row.customer_id ?? null,
         name,
+        country: row.customer_country?.trim() || null,
         received: 0,
         profit: 0,
         orderIds: new Set<string>(),
@@ -152,6 +156,7 @@ function buildCustomers(rows: BusinessOrderProfitRow[]): CustomerProfitCustomer[
       entry.name = row.customer_name.trim()
       entry.latestOrderDate = row.order_date
     }
+    if (row.customer_country?.trim()) entry.country = row.customer_country.trim()
     entry.received += Number(row.received_amount) || 0
     entry.profit += Number(row.profit_amount) || 0
     entry.orderIds.add(row.order_id)
@@ -163,6 +168,7 @@ function buildCustomers(rows: BusinessOrderProfitRow[]): CustomerProfitCustomer[
       key,
       customerId: entry.customerId,
       name: entry.name,
+      country: entry.country,
       received: round4(entry.received),
       profit: round4(entry.profit),
       margin: safeMargin(entry.profit, entry.received),

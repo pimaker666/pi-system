@@ -18,6 +18,8 @@ export interface BusinessOrderProfitRow {
   /** 客户利润分析用；仅在查询时显式附加。 */
   customer_id?: string | null
   customer_name?: string | null
+  /** 客户档案当前国家（客户利润分析的国家板块用）；仅显式附加，未绑定/未填写为 null。 */
+  customer_country?: string | null
   product_name?: string | null
   product_sku?: string | null
   /** 产品品类（产品分组）ID：普通产品取 products.group_id，定制产品取最新版本分组；产品品类利润分析用。 */
@@ -416,6 +418,35 @@ async function attachCustomerInfo(
   })
 }
 
+/**
+ * 客户利润分析：按订单补客户档案当前国家（与订单台账/业绩页国旗口径一致）。
+ * 走 security definer RPC，未绑定客户或无权查看的订单不返回，前端归入「未填写国家」。
+ */
+async function attachCustomerCountry(
+  supabase: SupabaseClient,
+  rows: BusinessOrderProfitRow[],
+): Promise<BusinessOrderProfitRow[]> {
+  const orderIds = [...new Set(rows.map((row) => row.order_id))]
+  if (orderIds.length === 0) return rows
+
+  const countryMap = new Map<string, string | null>()
+  for (let index = 0; index < orderIds.length; index += 1000) {
+    const batch = orderIds.slice(index, index + 1000)
+    const { data, error } = await supabase.rpc('get_business_orders_customer_country', {
+      p_order_ids: batch,
+    })
+    if (error) throw new Error(`利润核算客户国家读取失败：${error.message}`)
+    for (const item of (data ?? []) as { order_id: string; country: string | null }[]) {
+      countryMap.set(item.order_id, item.country)
+    }
+  }
+
+  return rows.map((row) => ({
+    ...row,
+    customer_country: countryMap.get(row.order_id) ?? null,
+  }))
+}
+
 export async function queryBusinessOrderProfitRows(
   supabase: SupabaseClient,
   input: {
@@ -452,6 +483,8 @@ export async function queryBusinessOrderProfitRowsFiltered(
     attachShopIds?: boolean
     /** 客户利润分析需要按客户归集，额外读取订单上的客户信息。 */
     attachCustomerInfo?: boolean
+    /** 客户利润分析的国家板块需要，额外读取客户档案当前国家。 */
+    attachCustomerCountry?: boolean
     /** 产品品类利润分析需要按品类归集，额外读取商品行对应的产品分组。 */
     attachProductGroups?: boolean
   },
@@ -471,6 +504,7 @@ export async function queryBusinessOrderProfitRowsFiltered(
   )
   let result = rows
   if (options?.attachCustomerInfo) result = await attachCustomerInfo(supabase, result)
+  if (options?.attachCustomerCountry) result = await attachCustomerCountry(supabase, result)
   if (options?.attachProductGroups) result = await attachProductGroups(supabase, result)
   if (options?.attachShopIds) result = await attachShopIds(supabase, result)
   return result

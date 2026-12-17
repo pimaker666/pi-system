@@ -60,7 +60,7 @@ export async function getCustomerProfitRowsForRange(input: {
       dateFrom: periods[0],
       dateTo: periods[periods.length - 1],
     },
-    { attachShopIds: true, attachCustomerInfo: true },
+    { attachShopIds: true, attachCustomerInfo: true, attachCustomerCountry: true },
   )
   const allowed = new Set(periods)
   return rows.filter((row) => allowed.has(row.profit_period))
