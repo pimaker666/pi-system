@@ -234,8 +234,12 @@ function MetricPanel({
             >
               <span
                 className={cn(
-                  'h-4 whitespace-nowrap text-[10px] font-semibold leading-4 tabular-nums',
-                  amount <= 0 ? 'font-medium text-slate-300' : 'text-muted-foreground',
+                  'h-5 whitespace-nowrap text-xs font-bold leading-5 tabular-nums',
+                  amount <= 0
+                    ? 'font-normal text-slate-400'
+                    : isUsd
+                      ? 'text-blue-800'
+                      : 'text-orange-800',
                 )}
               >
                 {formatCompact(amount, group.currency)}
