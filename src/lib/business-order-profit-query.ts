@@ -20,6 +20,10 @@ export interface BusinessOrderProfitRow {
   customer_name?: string | null
   product_name?: string | null
   product_sku?: string | null
+  /** 产品品类（产品分组）ID：普通产品取 products.group_id，定制产品取最新版本分组；产品品类利润分析用。 */
+  product_group_id?: string | null
+  /** 产品品类名称（product_groups.name）；未分组时为 null。 */
+  product_group_name?: string | null
   shipping_category?: string | null
   quantity?: number
   shop_id?: string | null
@@ -176,6 +180,132 @@ async function attachProfitProductDisplay(
   })
 }
 
+interface ProfitItemGroupRow {
+  id: string
+  product_id: string | null
+  custom_product_id: string | null
+}
+
+const GROUP_ID_BATCH_SIZE = 200
+const GROUP_PAGE_SIZE = 1000
+
+/**
+ * 产品品类利润分析：按商品行补产品分组（品类）。
+ * 口径与业绩页 / 已结算订单一致：普通产品取 products.group_id，
+ * 定制产品取该定制产品最新版本（version_no 最大）的 product_group_id。
+ */
+async function attachProductGroups(
+  supabase: SupabaseClient,
+  rows: BusinessOrderProfitRow[],
+): Promise<BusinessOrderProfitRow[]> {
+  const itemIds = [
+    ...new Set(rows.map((row) => row.item_id).filter((id): id is string => Boolean(id))),
+  ]
+  if (itemIds.length === 0) return rows
+
+  const itemMap = new Map<string, ProfitItemGroupRow>()
+  for (let index = 0; index < itemIds.length; index += GROUP_ID_BATCH_SIZE) {
+    const batch = itemIds.slice(index, index + GROUP_ID_BATCH_SIZE)
+    const { data, error } = await supabase
+      .from('business_order_items')
+      .select('id, product_id, custom_product_id')
+      .in('id', batch)
+    if (error) throw new Error(`利润核算商品品类读取失败：${error.message}`)
+    for (const item of (data ?? []) as ProfitItemGroupRow[]) itemMap.set(item.id, item)
+  }
+
+  const productIds = [
+    ...new Set(
+      [...itemMap.values()]
+        .map((item) => item.product_id)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ]
+  const customProductIds = [
+    ...new Set(
+      [...itemMap.values()]
+        .map((item) => item.custom_product_id)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ]
+
+  const productGroupByProduct = new Map<string, string | null>()
+  for (let index = 0; index < productIds.length; index += GROUP_ID_BATCH_SIZE) {
+    const batch = productIds.slice(index, index + GROUP_ID_BATCH_SIZE)
+    const { data, error } = await supabase
+      .from('products')
+      .select('id, group_id')
+      .in('id', batch)
+    if (error) throw new Error(`利润核算产品品类读取失败：${error.message}`)
+    for (const product of (data ?? []) as { id: string; group_id: string | null }[]) {
+      productGroupByProduct.set(product.id, product.group_id ?? null)
+    }
+  }
+
+  const latestGroupByCustomProduct = new Map<string, string | null>()
+  for (let index = 0; index < customProductIds.length; index += GROUP_ID_BATCH_SIZE) {
+    const batch = customProductIds.slice(index, index + GROUP_ID_BATCH_SIZE)
+    const seen = new Set<string>()
+    for (let from = 0; ; from += GROUP_PAGE_SIZE) {
+      const { data, error } = await supabase
+        .from('business_custom_product_versions')
+        .select('custom_product_id, product_group_id, version_no')
+        .in('custom_product_id', batch)
+        .order('version_no', { ascending: false })
+        .range(from, from + GROUP_PAGE_SIZE - 1)
+      if (error) throw new Error(`利润核算定制产品品类读取失败：${error.message}`)
+      const page = (data ?? []) as {
+        custom_product_id: string
+        product_group_id: string | null
+        version_no: number
+      }[]
+      for (const version of page) {
+        if (seen.has(version.custom_product_id)) continue
+        seen.add(version.custom_product_id)
+        latestGroupByCustomProduct.set(
+          version.custom_product_id,
+          version.product_group_id ?? null,
+        )
+      }
+      if (page.length < GROUP_PAGE_SIZE || seen.size >= batch.length) break
+    }
+  }
+
+  const groupIds = [
+    ...new Set(
+      [...productGroupByProduct.values(), ...latestGroupByCustomProduct.values()].filter(
+        (id): id is string => Boolean(id),
+      ),
+    ),
+  ]
+  const groupNameById = new Map<string, string>()
+  for (let index = 0; index < groupIds.length; index += GROUP_ID_BATCH_SIZE) {
+    const batch = groupIds.slice(index, index + GROUP_ID_BATCH_SIZE)
+    const { data, error } = await supabase
+      .from('product_groups')
+      .select('id, name')
+      .in('id', batch)
+    if (error) throw new Error(`利润核算产品品类名称读取失败：${error.message}`)
+    for (const group of (data ?? []) as { id: string; name: string | null }[]) {
+      if (group.name?.trim()) groupNameById.set(group.id, group.name.trim())
+    }
+  }
+
+  return rows.map((row) => {
+    const item = row.item_id ? itemMap.get(row.item_id) : undefined
+    const groupId =
+      (item?.product_id ? productGroupByProduct.get(item.product_id) ?? null : null) ??
+      (item?.custom_product_id
+        ? latestGroupByCustomProduct.get(item.custom_product_id) ?? null
+        : null)
+    return {
+      ...row,
+      product_group_id: groupId,
+      product_group_name: groupId ? groupNameById.get(groupId) ?? null : null,
+    }
+  })
+}
+
 /** 利润 RPC 只返回店铺名，这里补上 shop_id 与订单原始币种：前者供月度费用分摊，后者供客户利润分析区分 1688 / 国际站。 */
 async function attachShopIds(
   supabase: SupabaseClient,
@@ -322,6 +452,8 @@ export async function queryBusinessOrderProfitRowsFiltered(
     attachShopIds?: boolean
     /** 客户利润分析需要按客户归集，额外读取订单上的客户信息。 */
     attachCustomerInfo?: boolean
+    /** 产品品类利润分析需要按品类归集，额外读取商品行对应的产品分组。 */
+    attachProductGroups?: boolean
   },
 ): Promise<BusinessOrderProfitRow[]> {
   const { data, error } = await supabase.rpc('get_business_order_profit_rows_filtered', {
@@ -339,6 +471,7 @@ export async function queryBusinessOrderProfitRowsFiltered(
   )
   let result = rows
   if (options?.attachCustomerInfo) result = await attachCustomerInfo(supabase, result)
+  if (options?.attachProductGroups) result = await attachProductGroups(supabase, result)
   if (options?.attachShopIds) result = await attachShopIds(supabase, result)
   return result
 }

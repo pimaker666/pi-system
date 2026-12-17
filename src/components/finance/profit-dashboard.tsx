@@ -481,6 +481,12 @@ export function ProfitDashboard({
               >
                 客户利润分析 →
               </Link>
+              <Link
+                href="/finance/profit/products"
+                className="inline-flex items-center rounded-full border bg-background px-2.5 py-1 text-xs text-primary transition-colors hover:border-primary/40 hover:bg-primary/5"
+              >
+                产品品类利润 →
+              </Link>
             </div>
             <div>
               <h1 className="text-2xl font-semibold tracking-tight">利润核算</h1>
