@@ -1063,7 +1063,7 @@ function CountryQuadrantPanel({
         <div>
           <h2 className="text-base font-medium">国家/地区利润四象限</h2>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            仅国际站 · 横轴为国家实收（对数），纵轴为国家订单利润率；以国家实收中位数和参与绘图国家的加权利润率分界
+            横轴为国家实收（对数），纵轴为国家订单利润率；以国家实收中位数和参与绘图国家的加权利润率分界
           </p>
         </div>
         <span className="text-sm text-muted-foreground">
@@ -1080,7 +1080,7 @@ function CountryQuadrantPanel({
             <HiddenBlock />
           </div>
         ) : (
-          <div className="mx-auto w-full max-w-[900px]">
+          <div className="mx-auto w-full max-w-[1000px]">
             <svg
               viewBox={`0 0 ${width} ${height}`}
               className="h-auto w-full"
@@ -1550,9 +1550,7 @@ export function CustomerProfitPreview({
         <OrderTierPanel analysis={analysis} hidden={hidden} />
       </div>
 
-      {lineFilter === 'intl' && (
-        <CountryQuadrantPanel analysis={countryAnalysis} hidden={hidden} />
-      )}
+      <CountryQuadrantPanel analysis={countryAnalysis} hidden={hidden} />
 
       <section className="rounded-xl border border-dashed bg-muted/20 px-5 py-4 text-sm leading-6 text-muted-foreground">
         <p>
@@ -1565,7 +1563,7 @@ export function CustomerProfitPreview({
         <p className="mt-1">
           客户集中度按实收降序累计；四象限以客户实收中位数和整体加权利润率为分界；单据金额分层按订单实收的 P25 / P50 / P75 / P90 动态分档。
           国家/地区取客户档案当前国家（未绑定客户或未填写国家归入「未填写国家」），按订单可见范围统计；
-          国家利润率极值只在实收占比 ≥ 5% 的国家之间比较，避免小样本失真。国际站额外提供国家/地区四象限：
+          国家利润率极值只在实收占比 ≥ 5% 的国家之间比较，避免小样本失真。全部、1688、国际站各业务线下均提供国家/地区四象限：
           以国家实收中位数和参与绘图国家的加权利润率分界，未填写国家不参与绘图。本页为只读聚合，不写回任何数据。
         </p>
       </section>
