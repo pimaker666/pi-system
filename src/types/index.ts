@@ -2339,6 +2339,8 @@ export interface ShipmentTrack {
   created_by: string | null
   /** 本票运费成本（人民币），仅财务/管理员可维护；关联订单后自动合计到订单提成。 */
   freight_cost: number
+  /** 运费收款手动覆盖值（订单币种）；未覆盖为 null，关联订单时自动取订单总运费实收。 */
+  freight_received_override?: number | null
   /** 归属业务；默认录入人，可由主管/管理员转派 */
   owner_id: string | null
   created_at: string
@@ -2367,6 +2369,8 @@ export interface ShipmentOrderOption {
   country: string | null
   currency: string | null
   total_amount: number | null
+  /** 订单总运费实收（订单币种），物流看板「运费收款」自动取值来源 */
+  total_shipping_received_amount: number | null
   salesperson_id: string | null
   /** 订单业务员姓名，用于物流看板绑定订单时提示默认归属业务 */
   salesperson_name?: string | null

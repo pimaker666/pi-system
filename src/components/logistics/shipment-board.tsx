@@ -75,6 +75,7 @@ import {
   refreshShipmentTracks,
   saveShipmentTrackNote,
   setShipmentTrackFreightCost,
+  setShipmentTrackFreightReceived,
   setShipmentTrackOrder,
   setShipmentTrackOwner,
   updateShipmentTrackNumber,
@@ -136,6 +137,23 @@ function formatWhen(iso: string | null) {
     hour: '2-digit',
     minute: '2-digit',
     timeZone: 'Asia/Shanghai',
+  })
+}
+
+const FREIGHT_RECEIVED_CURRENCIES = new Set(['USD', 'EUR', 'CNY', 'GBP', 'JPY'])
+
+function formatFreightReceived(
+  amount: number | null | undefined,
+  currency?: string | null,
+) {
+  const value = amount == null ? null : Number(amount)
+  if (value == null || !Number.isFinite(value)) return '—'
+  if (currency && FREIGHT_RECEIVED_CURRENCIES.has(currency)) {
+    return formatDailyMoney(value, currency as CurrencyCode)
+  }
+  return value.toLocaleString('zh-CN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
   })
 }
 
@@ -261,6 +279,10 @@ export function ShipmentBoard({
   const [linkTrack, setLinkTrack] = useState<ShipmentTrackView | null>(null)
   const [numberTrack, setNumberTrack] = useState<ShipmentTrackView | null>(null)
   const [freightTracks, setFreightTracks] = useState<ShipmentTrackView[] | null>(null)
+  const [freightReceivedGroup, setFreightReceivedGroup] = useState<{
+    tracks: ShipmentTrackView[]
+    order: ShipmentOrderOption | null
+  } | null>(null)
   const [addOpen, setAddOpen] = useState(false)
   const [addText, setAddText] = useState('')
   const [addNote, setAddNote] = useState('')
@@ -745,12 +767,13 @@ export function ShipmentBoard({
             <Table containerClassName="overflow-visible">
               <TableHeader className="[&_th]:sticky [&_th]:top-0 [&_th]:z-20 [&_th]:bg-slate-100/95 [&_th]:font-semibold [&_th]:text-slate-700 [&_th]:shadow-[inset_0_-1px_0_hsl(var(--border))] [&_th]:backdrop-blur">
                 <TableRow>
-                  <TableHead className="w-[24%]">运单号</TableHead>
+                  <TableHead className="w-[22%]">运单号</TableHead>
                   <TableHead>客户 / 订单</TableHead>
-                  <TableHead className="w-[10%]">归属业务</TableHead>
-                  <TableHead className="w-[10%]">目的地</TableHead>
-                  <TableHead className="w-[11%]">运费成本</TableHead>
-                  <TableHead className="w-[10%]">最新状态</TableHead>
+                  <TableHead className="w-[9%]">归属业务</TableHead>
+                  <TableHead className="w-[9%]">目的地</TableHead>
+                  <TableHead className="w-[11%]">运费收款</TableHead>
+                  <TableHead className="w-[10%]">运费成本</TableHead>
+                  <TableHead className="w-[9%]">最新状态</TableHead>
                   <TableHead>最近动态</TableHead>
                   <TableHead className="w-10" />
                 </TableRow>
@@ -761,6 +784,13 @@ export function ShipmentBoard({
                   const leadOrder = lead.order_id
                     ? orders.find((order) => order.id === lead.order_id) ?? null
                     : null
+                  const freightReceivedOverride =
+                    group.tracks.find((track) => track.freight_received_override != null)
+                      ?.freight_received_override ?? null
+                  const orderFreightReceived =
+                    leadOrder?.total_shipping_received_amount ?? null
+                  const freightReceivedValue =
+                    freightReceivedOverride ?? (leadOrder ? orderFreightReceived : null)
                   const expandedTrack =
                     group.tracks.find((track) => track.id === expandedId) ?? null
                   return (
@@ -896,6 +926,52 @@ export function ShipmentBoard({
                                 rowSpan={group.tracks.length}
                                 className="align-top tabular-nums"
                                 title={
+                                  leadOrder
+                                    ? freightReceivedOverride !== null
+                                      ? `手动修改；订单总运费实收：${formatFreightReceived(orderFreightReceived, leadOrder.currency)}`
+                                      : `自动取订单总运费实收（${leadOrder.order_number}）`
+                                    : freightReceivedOverride !== null
+                                      ? '未关联订单，手动填写'
+                                      : undefined
+                                }
+                              >
+                                <div className="flex items-center gap-1">
+                                  <span className="font-medium">
+                                    {formatFreightReceived(
+                                      freightReceivedValue,
+                                      leadOrder?.currency,
+                                    )}
+                                  </span>
+                                  {canEditFreight ? (
+                                    <button
+                                      type="button"
+                                      aria-label="修改运费收款"
+                                      title="修改运费收款"
+                                      className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                                      onClick={(event) => {
+                                        event.stopPropagation()
+                                        setFreightReceivedGroup({
+                                          tracks: group.tracks,
+                                          order: leadOrder,
+                                        })
+                                      }}
+                                    >
+                                      <Pencil className="h-3.5 w-3.5" />
+                                    </button>
+                                  ) : null}
+                                </div>
+                                {freightReceivedOverride !== null ? (
+                                  <div className="text-xs text-muted-foreground">手动</div>
+                                ) : leadOrder ? (
+                                  <div className="text-xs text-muted-foreground">自动取订单</div>
+                                ) : null}
+                              </TableCell>
+                            ) : null}
+                            {firstInGroup ? (
+                              <TableCell
+                                rowSpan={group.tracks.length}
+                                className="align-top tabular-nums"
+                                title={
                                   group.tracks.length > 1
                                     ? group.tracks
                                         .map(
@@ -969,7 +1045,7 @@ export function ShipmentBoard({
                       })}
                       {expandedTrack ? (
                         <TableRow className="bg-muted/40 hover:bg-muted/40">
-                          <TableCell colSpan={8}>
+                          <TableCell colSpan={9}>
                             <TrackDetail
                               track={expandedTrack}
                               orders={orders}
@@ -1254,6 +1330,11 @@ export function ShipmentBoard({
         onClose={() => setFreightTracks(null)}
       />
 
+      <FreightReceivedDialog
+        group={freightReceivedGroup}
+        onClose={() => setFreightReceivedGroup(null)}
+      />
+
       <LogisticsShipmentDialog
         target={shipmentTarget}
         profileId={currentUserId}
@@ -1375,6 +1456,164 @@ function TrackingNumberDialog({
             </Button>
           </DialogFooter>
         </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function FreightReceivedDialog({
+  group,
+  onClose,
+}: {
+  group: { tracks: ShipmentTrackView[]; order: ShipmentOrderOption | null } | null
+  onClose: () => void
+}) {
+  const router = useRouter()
+  const [draft, setDraft] = useState('')
+  const [saving, setSaving] = useState(false)
+  const order = group?.order ?? null
+  const override =
+    group?.tracks.find((track) => track.freight_received_override != null)
+      ?.freight_received_override ?? null
+  const autoValue = order?.total_shipping_received_amount ?? null
+  const effectiveValue = override ?? (order ? autoValue : null)
+  const groupKey = group ? group.tracks.map((track) => track.id).join(',') : ''
+
+  useEffect(() => {
+    if (!group) {
+      setDraft('')
+      return
+    }
+    setDraft(effectiveValue == null ? '' : String(effectiveValue))
+    // 只在打开的分组变化时重置草稿，避免保存后父组件刷新覆盖输入。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [groupKey])
+
+  const parsedValue = (() => {
+    const raw = draft.trim()
+    if (raw === '') return 0
+    const value = Number(raw)
+    return Number.isFinite(value) ? value : null
+  })()
+  const changed =
+    parsedValue != null &&
+    (effectiveValue == null
+      ? parsedValue !== 0
+      : Math.abs(parsedValue - effectiveValue) >= 0.005)
+
+  async function saveAmount(value: number | null, successMessage: string) {
+    if (!group || group.tracks.length === 0) return
+    const result = await setShipmentTrackFreightReceived(group.tracks[0].id, value)
+    if (!result.ok) {
+      const firstFieldError = Object.values(result.fieldErrors ?? {}).flat()[0]
+      toast.error(firstFieldError ?? result.error ?? '运费收款保存失败')
+      return false
+    }
+    toast.success(successMessage)
+    onClose()
+    router.refresh()
+    return true
+  }
+
+  async function handleSave() {
+    if (parsedValue == null || parsedValue < 0) {
+      toast.error('运费收款必须是非负数字')
+      return
+    }
+    setSaving(true)
+    try {
+      // 与订单自动值一致时不保留手动覆盖，后续订单修改会继续自动同步。
+      const resetToAuto =
+        order != null &&
+        autoValue != null &&
+        Math.abs(parsedValue - autoValue) < 0.005
+      await saveAmount(
+        resetToAuto ? null : parsedValue,
+        order
+          ? resetToAuto
+            ? '已恢复按订单自动取值'
+            : '运费收款已保存'
+          : '运费收款已保存到物流看板',
+      )
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '运费收款保存失败')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleReset() {
+    setSaving(true)
+    try {
+      await saveAmount(null, '已恢复按订单自动取值')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '运费收款保存失败')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Dialog
+      open={Boolean(group && group.tracks.length > 0)}
+      onOpenChange={(open) => {
+        if (!open && !saving) onClose()
+      }}
+    >
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>修改运费收款</DialogTitle>
+          <DialogDescription>
+            {order
+              ? `已关联订单 ${order.order_number}，默认自动抓取该订单的总运费实收（${formatFreightReceived(autoValue, order.currency)}）。手动修改后将固定为填写值，可随时恢复自动取值。`
+              : '该运单尚未关联订单，填写后仅保存在物流看板；匹配订单后可自动抓取订单里的总运费实收。'}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2 text-sm">
+              <span className="font-medium">
+                {group?.tracks.map((track) => track.tracking_number).join(' / ')}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                {order?.order_number ?? group?.tracks[0]?.customer_name ?? '未关联订单'}
+              </span>
+            </div>
+            <Input
+              type="number"
+              min={0}
+              step="0.01"
+              inputMode="decimal"
+              value={draft}
+              placeholder="未填写"
+              disabled={saving}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">
+              {order
+                ? `订单总运费实收（${order.currency ?? '订单币种'}）：${formatFreightReceived(autoValue, order.currency)}`
+                : '未关联订单时不会自动抓取；可先手动填写，匹配订单后按订单自动取值。'}
+            </p>
+          </div>
+        </div>
+        <DialogFooter>
+          {override !== null && order ? (
+            <Button
+              variant="ghost"
+              onClick={handleReset}
+              disabled={saving}
+              className="mr-auto"
+            >
+              恢复自动取值
+            </Button>
+          ) : null}
+          <Button variant="outline" onClick={onClose} disabled={saving}>
+            取消
+          </Button>
+          <Button onClick={handleSave} disabled={saving || !changed}>
+            {saving ? '保存中…' : '保存'}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   )

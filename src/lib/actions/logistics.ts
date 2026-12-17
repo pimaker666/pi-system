@@ -116,6 +116,18 @@ const shipmentFreightCostSchema = z
   })
   .strict()
 
+const shipmentFreightReceivedSchema = z
+  .object({
+    id: z.string().uuid('记录不存在'),
+    freight_received: z
+      .number({ invalid_type_error: '运费收款必须是数字' })
+      .finite('运费收款必须是有效数字')
+      .min(0, '运费收款不能为负数')
+      .max(999999999, '运费收款超出允许范围')
+      .nullable(),
+  })
+  .strict()
+
 function parseTrackingNumbers(formData: FormData) {
   const raw = String(formData.get('tracking_numbers') ?? '')
   return raw
@@ -562,6 +574,45 @@ export async function setShipmentTrackFreightCost(
   revalidatePath('/finance/commissions')
   revalidatePath('/finance/profit')
   revalidatePath('/finance/performance')
+  return { ok: true }
+}
+
+export async function setShipmentTrackFreightReceived(
+  id: string,
+  freightReceived: number | null,
+): Promise<ActionResult> {
+  const profile = await requireProfile()
+  if (profile.status !== 'approved') {
+    return { ok: false, error: '账号未通过审核' }
+  }
+  if (profile.role !== 'finance' && profile.role !== 'admin') {
+    return { ok: false, error: '只有财务和管理员可以修改运费收款' }
+  }
+
+  const parsed = shipmentFreightReceivedSchema.safeParse({
+    id,
+    freight_received: freightReceived,
+  })
+  if (!parsed.success) {
+    return { ok: false, fieldErrors: parsed.error.flatten().fieldErrors }
+  }
+
+  const supabase = await createClient()
+  const { error } = await supabase.rpc('set_shipment_track_freight_received', {
+    p_id: parsed.data.id,
+    p_amount: parsed.data.freight_received,
+  })
+  if (error) {
+    if (error.code === 'P0002') {
+      return { ok: false, error: '运单不存在，请刷新后重试' }
+    }
+    if (error.code === '42501') {
+      return { ok: false, error: '只有财务和管理员可以修改运费收款' }
+    }
+    return { ok: false, error: error.message }
+  }
+
+  revalidatePath('/logistics')
   return { ok: true }
 }
 
