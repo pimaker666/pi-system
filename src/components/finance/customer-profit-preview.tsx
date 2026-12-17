@@ -939,6 +939,124 @@ function CountryQuadrantPanel({
     { key: 'longTail', label: '长尾国家', note: '低实收 · 低利润', className: 'text-slate-600 bg-slate-100' },
   ] as const
 
+  // 圆点直接标注国家名：按实收从大到小贪心排布，候选位置依次尝试，尽量不压点、不互相重叠。
+  const labelFontSize = 11
+  const estimateTextWidth = (text: string) => {
+    let sum = 0
+    for (const ch of text) {
+      sum += ch.charCodeAt(0) > 255 ? labelFontSize : labelFontSize * 0.58
+    }
+    return sum
+  }
+  const marks = quadrant.points.map((point) => {
+    const radius = 4 + Math.min(4, Math.sqrt(point.received / maxReceived) * 4)
+    const plottedMargin = Math.min(rawMaxY, Math.max(rawMinY, point.marginValue))
+    return {
+      point,
+      radius,
+      cx: plotX(point.xValue),
+      cy: plotY(plottedMargin),
+      color: pointColor(point),
+    }
+  })
+  const labelBoxes: { x1: number; y1: number; x2: number; y2: number }[] = []
+  const labelLayouts: {
+    key: string
+    text: string
+    x: number
+    y: number
+    anchor: 'start' | 'end' | 'middle'
+  }[] = []
+  const orderedMarks = [...marks].sort(
+    (left, right) => right.point.received - left.point.received,
+  )
+  for (const mark of orderedMarks) {
+    const text = mark.point.name
+    const textWidth = estimateTextWidth(text)
+    const textHeight = labelFontSize + 2
+    const candidates: { dx: number; dy: number; anchor: 'start' | 'end' | 'middle' }[] = [
+      { dx: mark.radius + 4, dy: 4, anchor: 'start' },
+      { dx: -(mark.radius + 4), dy: 4, anchor: 'end' },
+      { dx: 0, dy: -(mark.radius + 5), anchor: 'middle' },
+      { dx: 0, dy: mark.radius + 14, anchor: 'middle' },
+      { dx: mark.radius + 4, dy: -8, anchor: 'start' },
+      { dx: -(mark.radius + 4), dy: -8, anchor: 'end' },
+      { dx: 0, dy: -(mark.radius + 16), anchor: 'middle' },
+      { dx: 0, dy: mark.radius + 26, anchor: 'middle' },
+    ]
+    const boxFor = (candidate: { dx: number; dy: number; anchor: 'start' | 'end' | 'middle' }) => {
+      const x = mark.cx + candidate.dx
+      const y = mark.cy + candidate.dy
+      const x1 =
+        candidate.anchor === 'start'
+          ? x
+          : candidate.anchor === 'end'
+            ? x - textWidth
+            : x - textWidth / 2
+      return {
+        x,
+        y,
+        anchor: candidate.anchor,
+        box: { x1, x2: x1 + textWidth, y1: y - textHeight + 2, y2: y + 2 },
+      }
+    }
+    const fits = (box: { x1: number; y1: number; x2: number; y2: number }) =>
+      box.x1 >= padding.left - 2 &&
+      box.x2 <= padding.left + plotWidth + 2 &&
+      box.y1 >= padding.top - 2 &&
+      box.y2 <= padding.top + plotHeight + 2 &&
+      labelBoxes.every(
+        (other) =>
+          box.x2 <= other.x1 - 1 ||
+          box.x1 >= other.x2 + 1 ||
+          box.y2 <= other.y1 - 1 ||
+          box.y1 >= other.y2 + 1,
+      ) &&
+      marks.every((other) => {
+        if (other.point.key === mark.point.key) return true
+        return (
+          box.x2 <= other.cx - other.radius - 1 ||
+          box.x1 >= other.cx + other.radius + 1 ||
+          box.y2 <= other.cy - other.radius - 1 ||
+          box.y1 >= other.cy + other.radius + 1
+        )
+      })
+    let placed = false
+    for (const candidate of candidates) {
+      const { x, y, box } = boxFor(candidate)
+      if (fits(box)) {
+        labelBoxes.push(box)
+        labelLayouts.push({ key: mark.point.key, text, x, y, anchor: candidate.anchor })
+        placed = true
+        break
+      }
+    }
+    if (!placed) {
+      // 实在放不下也保留（确保每个国家都有标注）；优先选仍在绘图区内、只是与相邻文字贴身的位置，
+      // 白色描边保证与圆点、相邻文字可分辨。
+      const inBounds = (box: { x1: number; y1: number; x2: number; y2: number }) =>
+        box.x1 >= padding.left - 2 &&
+        box.x2 <= padding.left + plotWidth + 2 &&
+        box.y1 >= padding.top - 2 &&
+        box.y2 <= padding.top + plotHeight + 2
+      let fallback = boxFor(candidates[0])
+      if (!inBounds(fallback.box)) {
+        const alternative = candidates
+          .map((candidate) => boxFor(candidate))
+          .find((item) => inBounds(item.box))
+        if (alternative) fallback = alternative
+      }
+      labelBoxes.push(fallback.box)
+      labelLayouts.push({
+        key: mark.point.key,
+        text,
+        x: fallback.x,
+        y: fallback.y,
+        anchor: fallback.anchor,
+      })
+    }
+  }
+
   return (
     <section className="rounded-xl border bg-card">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3">
@@ -962,12 +1080,13 @@ function CountryQuadrantPanel({
             <HiddenBlock />
           </div>
         ) : (
-          <svg
-            viewBox={`0 0 ${width} ${height}`}
-            className="h-auto w-full"
-            role="img"
-            aria-label="国家利润四象限散点图"
-          >
+          <div className="mx-auto w-full max-w-[900px]">
+            <svg
+              viewBox={`0 0 ${width} ${height}`}
+              className="h-auto w-full"
+              role="img"
+              aria-label="国家利润四象限散点图"
+            >
             <rect
               x={splitX}
               y={padding.top}
@@ -1080,26 +1199,38 @@ function CountryQuadrantPanel({
               低实收 · 低利润
             </text>
 
-            {quadrant.points.map((point) => {
-              const radius = 4 + Math.min(4, Math.sqrt(point.received / maxReceived) * 4)
-              const plottedMargin = Math.min(rawMaxY, Math.max(rawMinY, point.marginValue))
-              return (
-                <circle
-                  key={point.key}
-                  cx={plotX(point.xValue)}
-                  cy={plotY(plottedMargin)}
-                  r={radius}
-                  fill={pointColor(point)}
-                  fillOpacity="0.7"
-                  stroke="#ffffff"
-                  strokeWidth="1.2"
-                >
-                  <title>
-                    {`${point.name}：实收 ${money(point.received)}，利润 ${money(point.profit)}，利润率 ${percent(point.marginValue)}`}
-                  </title>
-                </circle>
-              )
-            })}
+            {marks.map((mark) => (
+              <circle
+                key={mark.point.key}
+                cx={mark.cx}
+                cy={mark.cy}
+                r={mark.radius}
+                fill={mark.color}
+                fillOpacity="0.7"
+                stroke="#ffffff"
+                strokeWidth="1.2"
+              >
+                <title>
+                  {`${mark.point.name}：实收 ${money(mark.point.received)}，利润 ${money(mark.point.profit)}，利润率 ${percent(mark.point.marginValue)}`}
+                </title>
+              </circle>
+            ))}
+            {labelLayouts.map((label) => (
+              <text
+                key={`label-${label.key}`}
+                x={label.x}
+                y={label.y}
+                textAnchor={label.anchor}
+                fontSize={labelFontSize}
+                fill="#334155"
+                stroke="#ffffff"
+                strokeWidth="3"
+                strokeLinejoin="round"
+                paintOrder="stroke"
+              >
+                {label.text}
+              </text>
+            ))}
             <text
               x={padding.left + plotWidth / 2}
               y={height - 10}
@@ -1109,7 +1240,8 @@ function CountryQuadrantPanel({
             >
               国家实收（元，对数刻度）
             </text>
-          </svg>
+            </svg>
+          </div>
         )}
         {sortedMargins.length >= 8 && (
           <p className="mt-1 text-[13px] text-muted-foreground">
@@ -1413,14 +1545,14 @@ export function CustomerProfitPreview({
         <CountryInsightPanel analysis={countryAnalysis} hidden={hidden} />
       </div>
 
-      {lineFilter === 'intl' && (
-        <CountryQuadrantPanel analysis={countryAnalysis} hidden={hidden} />
-      )}
-
       <div className="grid gap-4 xl:grid-cols-[1.25fr_1fr]">
         <QuadrantPanel analysis={analysis} hidden={hidden} />
         <OrderTierPanel analysis={analysis} hidden={hidden} />
       </div>
+
+      {lineFilter === 'intl' && (
+        <CountryQuadrantPanel analysis={countryAnalysis} hidden={hidden} />
+      )}
 
       <section className="rounded-xl border border-dashed bg-muted/20 px-5 py-4 text-sm leading-6 text-muted-foreground">
         <p>
