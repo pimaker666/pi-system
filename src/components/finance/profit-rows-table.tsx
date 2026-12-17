@@ -238,7 +238,8 @@ export function ProfitRowsTable({
         className="min-w-[1780px]"
         containerClassName="max-h-[calc(100vh_-_11rem)]"
       >
-        <TableHeader>
+        {/* 表头统一不换行：自动列宽会把短表头压成竖排，把整行表头撑高。 */}
+        <TableHeader className="[&_th]:whitespace-nowrap">
           <TableRow>
             <TableHead className="sticky top-0 z-20 bg-background shadow-sm">归属月</TableHead>
             <TableHead className="sticky top-0 z-20 bg-background shadow-sm">订单号</TableHead>
@@ -290,14 +291,14 @@ export function ProfitRowsTable({
             >
               <TableCell
                 className={cn(
-                  'relative',
+                  'relative whitespace-nowrap',
                   warning &&
                     'before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-rose-500',
                 )}
               >
                 {row.profit_period}
               </TableCell>
-              <TableCell className="font-medium">
+              <TableCell className="whitespace-nowrap font-medium">
                 <span className="inline-flex items-center gap-1.5">
                   {warning && (
                     <AlertTriangle
@@ -317,12 +318,25 @@ export function ProfitRowsTable({
                 )}
               </TableCell>
               <TableCell>
-                <span className="inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                <span className="inline-flex items-center whitespace-nowrap rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                   {shippingLabel(row.shipping_category)}
                 </span>
               </TableCell>
-              <TableCell>{row.shop_name || '—'}</TableCell>
-              <TableCell>{row.salesperson_name || '—'}</TableCell>
+              {/* 店铺 / 业务员原先会被自动列宽压到一两个字宽逐字换行，把行高撑到上
+                  百像素；固定不换行后超长名称改为截断，悬停仍可看全。 */}
+              <TableCell className="whitespace-nowrap">
+                <span className="block max-w-[160px] truncate" title={row.shop_name || undefined}>
+                  {row.shop_name || '—'}
+                </span>
+              </TableCell>
+              <TableCell className="whitespace-nowrap">
+                <span
+                  className="block max-w-[120px] truncate"
+                  title={row.salesperson_name || undefined}
+                >
+                  {row.salesperson_name || '—'}
+                </span>
+              </TableCell>
               <TableCell className="text-right tabular-nums">
                 {maskMoneyText(hidden, money(row.received_amount))}
               </TableCell>
