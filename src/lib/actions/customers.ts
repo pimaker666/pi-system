@@ -37,7 +37,6 @@ function customerFormValues(formData: FormData) {
     logo_urls: parseLogoUrls(formData.get('logo_urls')),
     remarks: formData.get('remarks') || '',
     group_id: formData.get('group_id') || '',
-    contact_exception_reason: formData.get('contact_exception_reason') || '',
   }
 }
 
@@ -162,12 +161,6 @@ export async function createCustomer(
   if (duplicateError) return { ok: false, error: duplicateError.message }
   const duplicates = (duplicateData ?? []) as DuplicateCustomerMatch[]
   const duplicateConfirmed = formData.get('duplicate_confirmed') === '1'
-  const missingEmail = !normalized.email
-  const missingPhone = !normalized.phone
-  const contactException = missingEmail || missingPhone
-  const contactExceptionReason = contactException
-    ? (parsed.data.contact_exception_reason?.trim() ?? '')
-    : ''
 
   const buildApprovalPayload = () => ({
     name: normalized.name,
@@ -184,7 +177,6 @@ export async function createCustomer(
     logo_urls: normalized.logo_urls,
     remarks: normalized.remarks,
     group_id: normalized.group_id,
-    contact_exception_reason: contactException ? contactExceptionReason : null,
     duplicate_matches: duplicates.map((match) => ({
       id: match.id,
       name: match.name,
@@ -192,40 +184,6 @@ export async function createCustomer(
       match_types: match.match_types,
     })),
   })
-
-  if (contactException) {
-    const entityId = randomUUID()
-    const missingLabel = missingEmail && missingPhone ? '邮箱和电话' : missingEmail ? '邮箱' : '电话'
-    const summaryParts = [
-      normalized.name,
-      normalized.email || normalized.phone,
-      normalized.country,
-      `缺少${missingLabel}`,
-      duplicates.length > 0 ? `命中 ${duplicates.length} 条重复客户` : null,
-    ].filter(Boolean)
-    const { data: requestId, error: approvalError } = await supabase.rpc(
-      'approval_request_create',
-      {
-        p_action_key: 'customer.create_exception',
-        p_entity_type: 'customer_creation',
-        p_entity_id: entityId,
-        p_payload: buildApprovalPayload(),
-        p_summary: `新建联系方式例外客户：${summaryParts.join(' · ')}`,
-        p_amount: null,
-      },
-    )
-    if (approvalError) return { ok: false, error: approvalError.message }
-
-    revalidatePath('/approvals')
-    revalidatePath('/customers')
-    return {
-      ok: true,
-      pendingApproval: true,
-      requestId: String(requestId),
-      duplicates,
-      message: `缺少${missingLabel}，已提交管理员审批；审批通过后客户才会正式创建`,
-    }
-  }
 
   if (duplicates.length > 0) {
     if (!duplicateConfirmed) {

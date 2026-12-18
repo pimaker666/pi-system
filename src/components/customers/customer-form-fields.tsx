@@ -89,8 +89,6 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
   const [duplicateMatches, setDuplicateMatches] = useState<DuplicateCustomerMatch[]>([])
   const [duplicateChecking, setDuplicateChecking] = useState(false)
   const [allowDuplicateSubmit, setAllowDuplicateSubmit] = useState(false)
-  const [allowContactException, setAllowContactException] = useState(false)
-  const [contactExceptionReason, setContactExceptionReason] = useState('')
   const [showPaste, setShowPaste] = useState(false)
   const [pasteText, setPasteText] = useState('')
   const [showCitySuggestions, setShowCitySuggestions] = useState(false)
@@ -327,21 +325,8 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
     return result
   }
 
-  const isNewCustomer = !customer
   const emailCheck = checkCustomerEmail(form.email)
   const phoneCheck = checkCustomerPhone(form.phone, form.country)
-  const missingEmail = isNewCustomer && !form.email.trim()
-  const missingPhone = isNewCustomer && !form.phone.trim()
-  const bothContactsMissing = missingEmail && missingPhone
-  const needsContactException = isNewCustomer && (missingEmail || missingPhone)
-  const contactExceptionActive = needsContactException && allowContactException && !bothContactsMissing
-
-  useEffect(() => {
-    if (bothContactsMissing && allowContactException) {
-      setAllowContactException(false)
-      setContactExceptionReason('')
-    }
-  }, [bothContactsMissing, allowContactException])
 
   function handleSubmit(formData: FormData) {
     if (!customer) {
@@ -349,12 +334,10 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
         toast.error('请填写国家/地区')
         return
       }
-      const emailCheck = checkCustomerEmail(form.email)
-      const phoneCheck = checkCustomerPhone(form.phone, form.country)
       const missingEmail = !form.email.trim()
       const missingPhone = !form.phone.trim()
       if (missingEmail && missingPhone) {
-        toast.error('邮箱和电话至少填写一项；如客户确实缺少其中一项，请勾选例外并说明原因')
+        toast.error('邮箱和电话至少填写一项')
         return
       }
       if (emailCheck.error) {
@@ -365,29 +348,12 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
         toast.error(phoneCheck.error)
         return
       }
-      if (missingEmail || missingPhone) {
-        if (!allowContactException) {
-          toast.error(
-            missingEmail
-              ? '请填写邮箱；如客户确实没有邮箱，请勾选例外并填写原因'
-              : '请填写电话；如客户确实没有电话，请勾选例外并填写原因',
-          )
-          return
-        }
-        if (contactExceptionReason.trim().length < 2) {
-          toast.error('请填写缺少邮箱/电话的原因（至少 2 个字）')
-          return
-        }
-        formData.set('contact_exception_reason', contactExceptionReason.trim())
-      } else {
-        formData.set('contact_exception_reason', '')
-        if (duplicateMatches.length > 0 && !allowDuplicateSubmit) {
-          toast.warning('发现重复客户，请先勾选确认后再提交（需管理员审批）')
-          return
-        }
-        if (duplicateMatches.length > 0 && allowDuplicateSubmit) {
-          formData.set('duplicate_confirmed', '1')
-        }
+      if (duplicateMatches.length > 0 && !allowDuplicateSubmit) {
+        toast.warning('发现重复客户，请先勾选确认后再提交（需管理员审批）')
+        return
+      }
+      if (duplicateMatches.length > 0 && allowDuplicateSubmit) {
+        formData.set('duplicate_confirmed', '1')
       }
     }
 
@@ -413,8 +379,6 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
           toast.success(result.message ?? '查重命中，已提交管理员审批')
           setDuplicateMatches([])
           setAllowDuplicateSubmit(false)
-          setAllowContactException(false)
-          setContactExceptionReason('')
         } else {
           toast.success('客户已创建')
         }
@@ -602,7 +566,7 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
 
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-2">
-          <Label htmlFor="email">邮箱{!customer && ' *'}</Label>
+          <Label htmlFor="email">邮箱</Label>
           <Input
             id="email"
             name="email"
@@ -616,7 +580,7 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
           )}
         </div>
         <div className="space-y-2">
-          <Label htmlFor="phone">电话{!customer && ' *'}</Label>
+          <Label htmlFor="phone">电话</Label>
           <Input
             id="phone"
             name="phone"
@@ -633,36 +597,8 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
       {!customer && (
         <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50/60 p-3 text-xs leading-relaxed text-amber-950">
           <p>
-            新建客户须同时填写<strong>真实邮箱</strong>和<strong>真实电话</strong>；电话会按国家/地区校验并规范为带国际区号的格式，占位、规律、示例或临时邮箱/电话将被拦截。
+            新建客户须至少填写<strong>真实邮箱</strong>或<strong>真实电话</strong>其中一项（两者都有更好）；电话会按国家/地区校验并规范为带国际区号的格式，占位、规律、示例或临时邮箱/电话将被拦截。
           </p>
-          <label className={bothContactsMissing ? 'flex items-start gap-2 opacity-60' : 'flex cursor-pointer items-start gap-2'}>
-            <input
-              type="checkbox"
-              className="mt-0.5 h-4 w-4"
-              checked={bothContactsMissing ? false : allowContactException}
-              disabled={bothContactsMissing}
-              onChange={(event) => setAllowContactException(event.target.checked)}
-            />
-            <span>
-              客户确实缺少邮箱或电话，申请联系方式例外：需填写原因并提交管理员审批，审批通过后才会正式创建；仍须至少保留一种有效联系方式。
-            </span>
-          </label>
-          {bothContactsMissing && (
-            <p className="text-amber-800">邮箱和电话两项都为空不能走例外，请至少填写一种真实联系方式。</p>
-          )}
-          {contactExceptionActive && (
-            <Textarea
-              aria-label="缺少邮箱或电话的原因"
-              value={contactExceptionReason}
-              onChange={(event) => setContactExceptionReason(event.target.value)}
-              rows={2}
-              maxLength={500}
-              placeholder="请说明原因，例如：客户仅通过 WhatsApp 联系，确实没有邮箱"
-            />
-          )}
-          {allowContactException && !needsContactException && (
-            <p className="text-amber-800">当前邮箱和电话均已填写，无需走例外审批；取消勾选即可按正常新建提交。</p>
-          )}
         </div>
       )}
 
@@ -819,23 +755,17 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
                   </div>
                 ))}
               </div>
-              {contactExceptionActive ? (
-                <p className="text-xs leading-relaxed">
-                  当前将按联系方式例外提交管理员审批，重复客户情况会一并审核；审批通过后客户才会正式创建并归入我的私海。
-                </p>
-              ) : (
-                <label className="flex cursor-pointer items-start gap-2 text-xs leading-relaxed">
-                  <input
-                    type="checkbox"
-                    className="mt-0.5 h-4 w-4"
-                    checked={allowDuplicateSubmit}
-                    onChange={(event) => setAllowDuplicateSubmit(event.target.checked)}
-                  />
-                  <span>
-                    我已知晓存在重复客户，仍要继续新建；提交后需管理员审批，审批通过后客户才会正式创建并归入我的私海。
-                  </span>
-                </label>
-              )}
+              <label className="flex cursor-pointer items-start gap-2 text-xs leading-relaxed">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4"
+                  checked={allowDuplicateSubmit}
+                  onChange={(event) => setAllowDuplicateSubmit(event.target.checked)}
+                />
+                <span>
+                  我已知晓存在重复客户，仍要继续新建；提交后需管理员审批，审批通过后客户才会正式创建并归入我的私海。
+                </span>
+              </label>
             </>
           )}
         </div>
@@ -846,9 +776,7 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
           ? '保存中…'
           : uploading
             ? '上传中…'
-            : !customer &&
-                ((contactExceptionActive) ||
-                  (!needsContactException && duplicateMatches.length > 0 && allowDuplicateSubmit))
+            : !customer && duplicateMatches.length > 0 && allowDuplicateSubmit
               ? '确认并提交管理员审批'
               : '保存'}
       </Button>

@@ -268,7 +268,7 @@ export function ApprovalCenter({
                       )}
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      发起人 {item.requester_name} · {formatDate(item.requested_at, true)}
+                      提交人 {item.requester_name} · {formatDate(item.requested_at, true)}
                       {item.decided_at ? ` · 处理于 ${formatDate(item.decided_at, true)}` : ''}
                     </p>
                     {item.note && <p className="text-xs text-muted-foreground">说明：{item.note}</p>}
