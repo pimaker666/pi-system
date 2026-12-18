@@ -1106,7 +1106,9 @@ export function BusinessOrderAppendDialog({
 
                   <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                     <div className="space-y-1">
-                      <Label>产品品类</Label>
+                      <Label>
+                        产品品类<span className="ml-0.5 text-destructive">*</span>
+                      </Label>
                       <Select
                         value={row.custom.groupId || undefined}
                         onValueChange={(value) => updateCustom(row.key, { groupId: value })}
