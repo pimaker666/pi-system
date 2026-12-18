@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
-import { requireApproved, hasCurrentPermission, requireProfile } from '@/lib/auth'
+import { requireApproved, hasCurrentPermission, isMainAccount, requireProfile } from '@/lib/auth'
 import type { ActionResult } from './products'
 
 // 校验 schema 为本文件私有（原 @/schemas/company 只有一个消费者，已并入）。
@@ -33,7 +33,10 @@ const companyProfileSchema = companySchema.extend({
 })
 
 export async function upsertCompanySettings(formData: FormData): Promise<ActionResult> {
-  await requireApproved()
+  const profile = await requireApproved()
+  if (!isMainAccount(profile)) {
+    return { ok: false, error: '系统默认公司信息仅主账号可修改' }
+  }
   if (!(await hasCurrentPermission('company.settings'))) {
     return { ok: false, error: '当前账号没有公司设置权限' }
   }

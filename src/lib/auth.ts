@@ -50,6 +50,11 @@ export async function requireAdmin(): Promise<Profile> {
   return profile
 }
 
+/** 是否为主账号（唯一可编辑系统默认公司信息的管理员账号）。 */
+export function isMainAccount(profile: Profile): boolean {
+  return profile.role === 'admin' && profile.is_primary_admin === true
+}
+
 /** Require an approved admin or finance user. */
 export async function requireFinanceAccess(): Promise<Profile> {
   const profile = await requireApproved()

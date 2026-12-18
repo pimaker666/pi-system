@@ -1750,6 +1750,7 @@ export interface Profile {
   supervisor_id: string | null
   disabled_at: string | null
   disabled_by: string | null
+  is_primary_admin?: boolean
   created_at: string
   updated_at: string
 }
