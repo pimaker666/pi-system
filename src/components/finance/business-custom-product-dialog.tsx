@@ -40,6 +40,7 @@ import { useFilePaste } from '@/lib/hooks/use-file-drop'
 import { createClient } from '@/lib/supabase/client'
 import { toImageSrc } from '@/lib/supabase/image'
 import { roundToScale } from '@/lib/utils'
+import { readLastProductGroupId, rememberProductGroupId } from '@/lib/last-product-group'
 import type {
   BusinessCustomProductListItem,
   CurrencyCode,
@@ -104,7 +105,10 @@ export function BusinessCustomProductDialog({
 }: BusinessCustomProductDialogProps) {
   const [open, setOpen] = useState(false)
   const [pending, startTransition] = useTransition()
-  const [productGroupId, setProductGroupId] = useState('')
+  const [productGroupId, setProductGroupId] = useState(() => {
+    const remembered = readLastProductGroupId()
+    return remembered && productGroups.some((group) => group.id === remembered) ? remembered : ''
+  })
   const [code, setCode] = useState('')
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
@@ -132,7 +136,14 @@ export function BusinessCustomProductDialog({
   })
 
   function resetForm() {
-    setProductGroupId(isVersionMode ? (product?.product_group_id ?? '') : '')
+    if (isVersionMode) {
+      setProductGroupId(product?.product_group_id ?? '')
+    } else {
+      const remembered = readLastProductGroupId()
+      setProductGroupId(
+        remembered && productGroups.some((group) => group.id === remembered) ? remembered : '',
+      )
+    }
     setCode(isVersionMode ? (product?.code ?? '') : '')
     setName(isVersionMode ? (product?.name ?? '') : '')
     setDescription(isVersionMode ? (product?.description ?? '') : '')
@@ -322,6 +333,7 @@ export function BusinessCustomProductDialog({
         }
 
         await cleanupUploadedImages(imageUrl)
+        rememberProductGroupId(productGroupId)
         onCreated(created)
         toast.success(
           isVersionMode

@@ -32,6 +32,7 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { createOrderScopedProduct } from '@/lib/actions/products'
+import { readLastProductGroupId, rememberProductGroupId } from '@/lib/last-product-group'
 import { useImageUpload } from '@/lib/hooks/use-image-upload'
 import { useFilePaste } from '@/lib/hooks/use-file-drop'
 import { createClient } from '@/lib/supabase/client'
@@ -78,7 +79,10 @@ export function BusinessOrderProductDialog({
   const [specification, setSpecification] = useState('')
   const [weight, setWeight] = useState('')
   const [unit, setUnit] = useState('pcs')
-  const [groupId, setGroupId] = useState('')
+  const [groupId, setGroupId] = useState(() => {
+    const remembered = readLastProductGroupId()
+    return remembered && productGroups.some((group) => group.id === remembered) ? remembered : ''
+  })
   const [unitPrice, setUnitPrice] = useState('')
   const [currency, setCurrency] = useState<CurrencyCode>(defaultCurrency)
   const [imageUrl, setImageUrl] = useState('')
@@ -95,7 +99,10 @@ export function BusinessOrderProductDialog({
     setSpecification('')
     setWeight('')
     setUnit('pcs')
-    setGroupId('')
+    const remembered = readLastProductGroupId()
+    setGroupId(
+      remembered && productGroups.some((group) => group.id === remembered) ? remembered : '',
+    )
     setUnitPrice('')
     setCurrency(defaultCurrency)
     setImageUrl('')
@@ -213,6 +220,7 @@ export function BusinessOrderProductDialog({
         }
 
         await cleanupUploadedImages(imageUrl)
+        rememberProductGroupId(groupId)
         onCreated(result.product)
         toast.success('产品已创建并加入订单（产品库中默认不上架）')
         resetForm()

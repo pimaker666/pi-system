@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
+import { readLastProductGroupId, rememberProductGroupId } from '@/lib/last-product-group'
 import type { Product, ProductGroup } from '@/types'
 
 const NO_GROUP = '__none__'
@@ -52,6 +53,12 @@ export function ProductForm({
   const [pending, startTransition] = useTransition()
   const [imageUrl, setImageUrl] = useState(product?.image_url ?? '')
   const { upload, uploading } = useImageUpload({ bucket: 'product-images' })
+  // 新增产品默认带出上一次新增/编辑时选过的品类；编辑则沿用该产品当前品类。
+  const [initialGroupId] = useState(() => {
+    if (product) return product.group_id ?? ''
+    const remembered = readLastProductGroupId()
+    return remembered && groups.some((group) => group.id === remembered) ? remembered : ''
+  })
 
   const {
     register,
@@ -71,7 +78,7 @@ export function ProductForm({
       currency: product?.currency ?? 'USD',
       image_url: product?.image_url ?? '',
       category: product?.category ?? '',
-      group_id: product?.group_id ?? '',
+      group_id: initialGroupId,
       is_active: product?.is_active ?? true,
     },
   })
@@ -122,6 +129,10 @@ export function ProductForm({
         ? await updateProduct(product.id, fd)
         : await createProduct(fd)
       if (result.ok) {
+        // 新增时记住所选品类；编辑时只有真的改了品类才更新默认值。
+        if (!product || values.group_id !== (product.group_id ?? '')) {
+          rememberProductGroupId(values.group_id)
+        }
         toast.success(product ? '产品已更新' : '产品已创建')
         router.push(returnHref)
         router.refresh()
