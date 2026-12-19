@@ -33,3 +33,8 @@ find "$BACKUP_DIR" -maxdepth 1 -name 'pi-system-daily-*.dump' -mtime +$KEEP_DAYS
 
 # 手工快照（迁移前备份等，非 daily）同样保留 30 天
 find "$BACKUP_DIR" -maxdepth 1 -type f -name '*.dump' ! -name 'pi-system-daily-*.dump' -mtime +30 -print -delete >> "$LOG" 2>&1
+
+# 每周日顺带打包上传文件（storage）；失败不影响数据库备份
+if [ "$(date +%u)" = "7" ]; then
+  /home/Jessie/backup-storage.sh >/dev/null 2>&1 || true
+fi
