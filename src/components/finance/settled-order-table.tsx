@@ -48,8 +48,10 @@ const COLUMNS = [
   '操作',
 ]
 
+const QUANTITY_FORMAT = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 4 })
+
 function quantityText(value: number) {
-  return new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 4 }).format(value)
+  return QUANTITY_FORMAT.format(value)
 }
 
 export interface SettledOrderTableProps {
@@ -235,6 +237,7 @@ export function SettledOrderTable({ rows }: SettledOrderTableProps) {
                       <TableCell rowSpan={rowSpan} className={mergedCn(6, 'font-medium')}>
                         <Link
                           href={`/finance/daily-orders/${row.order_id}`}
+                          prefetch={false}
                           className="hover:underline"
                         >
                           {displayOrderNumber}

@@ -266,9 +266,9 @@ export async function fetchSettledOrders(
   const hasLinkedProducts = pending.some(
     ({ item }) => item.source_type !== 'custom' && item.product_id,
   )
-  const labels = hasLinkedProducts
-    ? await fetchProductFinancialLabelsCached(supabase)
-    : new Map<string, ProductFinancialLabel>()
+  const labelsPromise: Promise<Map<string, ProductFinancialLabel>> = hasLinkedProducts
+    ? fetchProductFinancialLabelsCached(supabase)
+    : Promise.resolve(new Map<string, ProductFinancialLabel>())
 
   // 产品品类与业绩页口径一致：普通产品取 products.group_id，
   // 定制产品取该定制产品最新版本（version_no 最大）的 product_group_id。
@@ -289,60 +289,64 @@ export async function fetchSettledOrders(
         .filter((id): id is string => Boolean(id)),
     ),
   ]
-  for (let offset = 0; offset < productIds.length; offset += ID_BATCH_SIZE) {
-    const { data, error } = await supabase
-      .from('products')
-      .select('id, group_id')
-      .in('id', productIds.slice(offset, offset + ID_BATCH_SIZE))
-    if (error) throw new Error(`产品品类读取失败：${error.message}`)
-    for (const product of (data ?? []) as { id: string; group_id: string | null }[]) {
-      productGroupByProduct.set(product.id, product.group_id ?? null)
-    }
-  }
-  for (let offset = 0; offset < customProductIds.length; offset += ID_BATCH_SIZE) {
-    const batch = customProductIds.slice(offset, offset + ID_BATCH_SIZE)
-    const seen = new Set<string>()
-    for (let from = 0; ; from += PAGE_SIZE) {
+  const groupsPromise = (async () => {
+    for (let offset = 0; offset < productIds.length; offset += ID_BATCH_SIZE) {
       const { data, error } = await supabase
-        .from('business_custom_product_versions')
-        .select('custom_product_id, product_group_id, version_no')
-        .in('custom_product_id', batch)
-        .order('version_no', { ascending: false })
-        .range(from, from + PAGE_SIZE - 1)
-      if (error) throw new Error(`定制产品品类读取失败：${error.message}`)
-      const page = (data ?? []) as {
-        custom_product_id: string
-        product_group_id: string | null
-        version_no: number
-      }[]
-      for (const version of page) {
-        if (seen.has(version.custom_product_id)) continue
-        seen.add(version.custom_product_id)
-        latestGroupByCustomProduct.set(
-          version.custom_product_id,
-          version.product_group_id ?? null,
-        )
+        .from('products')
+        .select('id, group_id')
+        .in('id', productIds.slice(offset, offset + ID_BATCH_SIZE))
+      if (error) throw new Error(`产品品类读取失败：${error.message}`)
+      for (const product of (data ?? []) as { id: string; group_id: string | null }[]) {
+        productGroupByProduct.set(product.id, product.group_id ?? null)
       }
-      if (page.length < PAGE_SIZE || seen.size >= batch.length) break
     }
-  }
-  const groupIds = [
-    ...new Set(
-      [...productGroupByProduct.values(), ...latestGroupByCustomProduct.values()].filter(
-        (id): id is string => Boolean(id),
+    for (let offset = 0; offset < customProductIds.length; offset += ID_BATCH_SIZE) {
+      const batch = customProductIds.slice(offset, offset + ID_BATCH_SIZE)
+      const seen = new Set<string>()
+      for (let from = 0; ; from += PAGE_SIZE) {
+        const { data, error } = await supabase
+          .from('business_custom_product_versions')
+          .select('custom_product_id, product_group_id, version_no')
+          .in('custom_product_id', batch)
+          .order('version_no', { ascending: false })
+          .range(from, from + PAGE_SIZE - 1)
+        if (error) throw new Error(`定制产品品类读取失败：${error.message}`)
+        const page = (data ?? []) as {
+          custom_product_id: string
+          product_group_id: string | null
+          version_no: number
+        }[]
+        for (const version of page) {
+          if (seen.has(version.custom_product_id)) continue
+          seen.add(version.custom_product_id)
+          latestGroupByCustomProduct.set(
+            version.custom_product_id,
+            version.product_group_id ?? null,
+          )
+        }
+        if (page.length < PAGE_SIZE || seen.size >= batch.length) break
+      }
+    }
+    const groupIds = [
+      ...new Set(
+        [...productGroupByProduct.values(), ...latestGroupByCustomProduct.values()].filter(
+          (id): id is string => Boolean(id),
+        ),
       ),
-    ),
-  ]
-  for (let offset = 0; offset < groupIds.length; offset += ID_BATCH_SIZE) {
-    const { data, error } = await supabase
-      .from('product_groups')
-      .select('id, name')
-      .in('id', groupIds.slice(offset, offset + ID_BATCH_SIZE))
-    if (error) throw new Error(`产品品类名称读取失败：${error.message}`)
-    for (const group of (data ?? []) as { id: string; name: string | null }[]) {
-      if (group.name?.trim()) groupNameById.set(group.id, group.name.trim())
+    ]
+    for (let offset = 0; offset < groupIds.length; offset += ID_BATCH_SIZE) {
+      const { data, error } = await supabase
+        .from('product_groups')
+        .select('id, name')
+        .in('id', groupIds.slice(offset, offset + ID_BATCH_SIZE))
+      if (error) throw new Error(`产品品类名称读取失败：${error.message}`)
+      for (const group of (data ?? []) as { id: string; name: string | null }[]) {
+        if (group.name?.trim()) groupNameById.set(group.id, group.name.trim())
+      }
     }
-  }
+  })()
+  // 标签与品类互不依赖，并行读取；任一步失败都由 Promise.all 统一抛出。
+  const [labels] = await Promise.all([labelsPromise, groupsPromise])
 
   const allRows: SettledOrderRow[] = []
   // 一笔订单可能有多条结算明细，收款分摊按订单只解析一次。
