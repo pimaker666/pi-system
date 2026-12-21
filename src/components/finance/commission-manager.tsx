@@ -1,8 +1,8 @@
 'use client'
 
 import Link from 'next/link'
-import { useMemo, useRef, useState, useTransition } from 'react'
-import { CheckCircle2, Download, ListOrdered, Plus, RotateCcw, Save, SlidersHorizontal, Tag, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
+import { CheckCircle2, ChevronDown, Download, ListOrdered, Plus, RotateCcw, Save, SlidersHorizontal, Tag, Trash2 } from 'lucide-react'
 import { usePathname, useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import {
@@ -592,30 +592,128 @@ function MultiSelect({
   options: Option[]
   selected: string[]
 }) {
-  const selectedSet = new Set(selected)
-  const count = options.filter((o) => selectedSet.has(o.id)).length
+  const selectedKey = selected.join('|')
+  const [lastSelectedKey, setLastSelectedKey] = useState(selectedKey)
+  const [selectedIds, setSelectedIds] = useState<string[]>(() =>
+    options.filter((option) => selected.includes(option.id)).map((option) => option.id),
+  )
+  const selectAllRef = useRef<HTMLInputElement>(null)
+  const detailsRef = useRef<HTMLDetailsElement>(null)
+  const latestRef = useRef({ options, selected })
+  latestRef.current = { options, selected }
+
+  useEffect(() => {
+    const form = detailsRef.current?.closest('form')
+    if (!form) return
+    const handleReset = () => {
+      const latest = latestRef.current
+      setSelectedIds(
+        latest.options
+          .filter((option) => latest.selected.includes(option.id))
+          .map((option) => option.id),
+      )
+    }
+    form.addEventListener('reset', handleReset)
+    return () => form.removeEventListener('reset', handleReset)
+  }, [])
+
+  if (selectedKey !== lastSelectedKey) {
+    setLastSelectedKey(selectedKey)
+    setSelectedIds(options.filter((option) => selected.includes(option.id)).map((option) => option.id))
+  }
+
+  const activeIds = options
+    .filter((option) => selectedIds.includes(option.id))
+    .map((option) => option.id)
+  const count = activeIds.length
+  const allSelected = options.length > 0 && count === options.length
+  const someSelected = count > 0 && count < options.length
+  const selectedNames = options
+    .filter((option) => activeIds.includes(option.id))
+    .map((option) => option.name)
+    .join('、')
+
+  useEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = someSelected
+  }, [someSelected])
+
+  function toggleOption(id: string, checked: boolean) {
+    setSelectedIds((current) =>
+      checked
+        ? current.includes(id)
+          ? current
+          : [...current, id]
+        : current.filter((value) => value !== id),
+    )
+  }
+
+  function toggleAll(checked: boolean) {
+    setSelectedIds(checked ? options.map((option) => option.id) : [])
+  }
+
   return (
-    <details className="group relative">
-      <summary className="flex h-10 cursor-pointer items-center justify-between gap-2 rounded-md border bg-background px-3 text-sm [&::-webkit-details-marker]:hidden">
-        <span className="truncate">{count ? `${label} (${count})` : `全部${label}`}</span>
-        <span aria-hidden className="text-xs text-muted-foreground">▼</span>
+    <details ref={detailsRef} className="group relative shrink-0">
+      <summary
+        title={count ? `${label}：${selectedNames}` : `${label}：全部`}
+        className="flex h-10 min-w-[144px] cursor-pointer list-none items-center justify-between gap-2 whitespace-nowrap rounded-md border bg-background px-3 text-sm transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 [&::-webkit-details-marker]:hidden"
+      >
+        <span className="flex items-center gap-1.5">
+          <span className="font-medium text-foreground">{label}</span>
+          <span aria-hidden className="text-muted-foreground/40">·</span>
+          <span className={count ? 'font-medium text-primary' : 'text-muted-foreground'}>
+            {count ? `已选 ${count}` : '全部'}
+          </span>
+        </span>
+        <ChevronDown className="ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
       </summary>
-      <div className="absolute z-50 mt-1 max-h-64 w-56 overflow-auto rounded-md border bg-background p-2 shadow-md">
-        {options.map((option) => (
-          <label
-            key={option.id}
-            className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted"
-          >
-            <input
-              type="checkbox"
-              name={name}
-              value={option.id}
-              defaultChecked={selectedSet.has(option.id)}
-              className="h-4 w-4 rounded border-gray-300"
-            />
-            <span className="truncate">{option.name}</span>
-          </label>
-        ))}
+      <div className="absolute left-0 z-50 mt-1 w-56 rounded-md border bg-background p-2 shadow-md">
+        {options.length === 0 ? (
+          <p className="px-2 py-1.5 text-xs text-muted-foreground">暂无可选项</p>
+        ) : (
+          <>
+            <label className="mb-1 flex cursor-pointer items-center gap-2 rounded border-b px-2 pb-2 text-sm font-medium hover:bg-muted">
+              <input
+                ref={selectAllRef}
+                type="checkbox"
+                checked={allSelected}
+                onChange={(event) => toggleAll(event.target.checked)}
+                className="h-4 w-4 rounded border-gray-300"
+              />
+              <span>{allSelected ? '取消全选' : '全选'}</span>
+              <span className="ml-auto text-xs font-normal text-muted-foreground">
+                {count}/{options.length}
+              </span>
+            </label>
+            <div className="max-h-56 overflow-auto">
+              {options.map((option) => (
+                <label
+                  key={option.id}
+                  className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted"
+                >
+                  <input
+                    type="checkbox"
+                    name={name}
+                    value={option.id}
+                    checked={activeIds.includes(option.id)}
+                    onChange={(event) => toggleOption(option.id, event.target.checked)}
+                    className="h-4 w-4 rounded border-gray-300"
+                  />
+                  <span className="truncate">{option.name}</span>
+                </label>
+              ))}
+            </div>
+            <div className="mt-1 flex items-center justify-between border-t pt-1.5">
+              <button
+                type="button"
+                disabled={count === 0}
+                onClick={() => setSelectedIds([])}
+                className="rounded px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+              >
+                清空选择
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </details>
   )
@@ -660,13 +758,47 @@ function DisplayColumnSelector({
   visibleColumns: Set<OptionalCommissionColumn>
   onToggle: (column: OptionalCommissionColumn, checked: boolean) => void
 }) {
+  const selectAllRef = useRef<HTMLInputElement>(null)
+  const totalCount = OPTIONAL_COMMISSION_COLUMNS.length
+  const allSelected = visibleColumns.size === totalCount
+  const someSelected = visibleColumns.size > 0 && !allSelected
+
+  useEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = someSelected
+  }, [someSelected])
+
+  function toggleAll(checked: boolean) {
+    for (const [column] of OPTIONAL_COMMISSION_COLUMNS) {
+      if (visibleColumns.has(column) !== checked) onToggle(column, checked)
+    }
+  }
+
   return (
-    <details className="group relative">
-      <summary className="flex h-10 cursor-pointer items-center justify-between gap-2 rounded-md border bg-background px-3 text-sm [&::-webkit-details-marker]:hidden">
-        <span>显示列{visibleColumns.size ? ` (${visibleColumns.size})` : ''}</span>
-        <span aria-hidden className="text-xs text-muted-foreground">▼</span>
+    <details className="group relative shrink-0">
+      <summary className="flex h-10 min-w-[128px] cursor-pointer list-none items-center justify-between gap-2 whitespace-nowrap rounded-md border bg-background px-3 text-sm transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 [&::-webkit-details-marker]:hidden">
+        <span className="flex items-center gap-1.5">
+          <span className="font-medium text-foreground">显示列</span>
+          <span aria-hidden className="text-muted-foreground/40">·</span>
+          <span className={visibleColumns.size ? 'font-medium text-primary' : 'text-muted-foreground'}>
+            {visibleColumns.size}
+          </span>
+        </span>
+        <ChevronDown className="ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
       </summary>
-      <div className="absolute right-0 z-50 mt-1 w-48 rounded-md border bg-background p-2 shadow-md">
+      <div className="absolute right-0 z-50 mt-1 w-48 rounded-md border bg-background p-2 shadow-md max-sm:left-0 max-sm:right-auto">
+        <label className="mb-1 flex cursor-pointer items-center gap-2 rounded border-b px-2 pb-2 text-sm font-medium hover:bg-muted">
+          <input
+            ref={selectAllRef}
+            type="checkbox"
+            checked={allSelected}
+            onChange={(event) => toggleAll(event.target.checked)}
+            className="h-4 w-4 rounded border-gray-300"
+          />
+          <span>{allSelected ? '取消全选' : '全选'}</span>
+          <span className="ml-auto text-xs font-normal text-muted-foreground">
+            {visibleColumns.size}/{totalCount}
+          </span>
+        </label>
         {OPTIONAL_COMMISSION_COLUMNS.map(([column, label]) => (
           <label key={column} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted">
             <input
@@ -2103,76 +2235,79 @@ export function CommissionManager({
             共 {totalCount} 个订单
           </span>
         </div>
-        <div className="grid gap-3 p-4 md:grid-cols-4 xl:grid-cols-11">
-        <input type="hidden" name="page" value="1" />
-        {/* 保留当前页签：GET 表单提交只带表单内字段，缺了它会在筛选后被重置回「全部待结清」。 */}
-        {filters.freightOnly && <input type="hidden" name="freightOnly" value="1" />}
-        <Input
-          name="q"
-          defaultValue={filters.q}
-          placeholder="订单号/平台单号/发货单号/收款账户/产品/SKU"
-          className="xl:col-span-2"
-        />
-        <DateRangePicker
-          key={`order-date-${filters.dateFrom ?? ''}-${filters.dateTo ?? ''}`}
-          from={filters.dateFrom}
-          to={filters.dateTo}
-          label="下单日期"
-          className="md:col-span-2"
-        />
-        {exportScope === 'settled' ? (
-          <DateRangePicker
-            key={`clearance-date-${filters.clearanceDateFrom ?? ''}-${filters.clearanceDateTo ?? ''}`}
-            from={filters.clearanceDateFrom}
-            to={filters.clearanceDateTo}
-            nameFrom="clearanceDateFrom"
-            nameTo="clearanceDateTo"
-            label="结清日期"
-            className="md:col-span-2"
+        <div className="flex flex-wrap items-center gap-3 p-4">
+          <input type="hidden" name="page" value="1" />
+          {/* 保留当前页签：GET 表单提交只带表单内字段，缺了它会在筛选后被重置回「全部待结清」。 */}
+          {filters.freightOnly && <input type="hidden" name="freightOnly" value="1" />}
+          <Input
+            name="q"
+            defaultValue={filters.q}
+            placeholder="订单号/平台单号/发货单号/收款账户/产品/SKU"
+            className="min-w-[280px] flex-[1_1_320px]"
           />
-        ) : (
           <DateRangePicker
-            key={`shipping-date-${filters.shippingDateFrom ?? ''}-${filters.shippingDateTo ?? ''}`}
-            from={filters.shippingDateFrom}
-            to={filters.shippingDateTo}
-            nameFrom="shippingDateFrom"
-            nameTo="shippingDateTo"
-            label="发货日期"
-            className="md:col-span-2"
+            key={`order-date-${filters.dateFrom ?? ''}-${filters.dateTo ?? ''}`}
+            from={filters.dateFrom}
+            to={filters.dateTo}
+            label="下单日期"
+            className="w-[190px] shrink-0"
           />
-        )}
-        <MultiSelect
-          name="shops"
-          label="店铺"
-          options={options.shops.map((shop) => ({ id: shop.id, name: shop.name }))}
-          selected={filters.shops}
-        />
-        {!isSalespersonView && (
+          {exportScope === 'settled' ? (
+            <DateRangePicker
+              key={`clearance-date-${filters.clearanceDateFrom ?? ''}-${filters.clearanceDateTo ?? ''}`}
+              from={filters.clearanceDateFrom}
+              to={filters.clearanceDateTo}
+              nameFrom="clearanceDateFrom"
+              nameTo="clearanceDateTo"
+              label="结清日期"
+              className="w-[190px] shrink-0"
+            />
+          ) : (
+            <DateRangePicker
+              key={`shipping-date-${filters.shippingDateFrom ?? ''}-${filters.shippingDateTo ?? ''}`}
+              from={filters.shippingDateFrom}
+              to={filters.shippingDateTo}
+              nameFrom="shippingDateFrom"
+              nameTo="shippingDateTo"
+              label="发货日期"
+              className="w-[190px] shrink-0"
+            />
+          )}
           <MultiSelect
-            name="salespeople"
-            label="业务员"
-            options={options.salespeople.map((person) => ({
-              id: person.id,
-              name: displayProfileName(person),
-            }))}
-            selected={filters.salespeople}
+            name="shops"
+            label="店铺"
+            options={options.shops.map((shop) => ({ id: shop.id, name: shop.name }))}
+            selected={filters.shops}
           />
-        )}
-        <MultiSelect
-          name="shopGroups"
-          label="店铺分组"
-          options={options.groups.map((group) => ({ id: group.id, name: group.name }))}
-          selected={filters.shopGroups}
-        />
-        <div className="xl:col-span-2">
+          {!isSalespersonView && (
+            <MultiSelect
+              name="salespeople"
+              label="业务员"
+              options={options.salespeople.map((person) => ({
+                id: person.id,
+                name: displayProfileName(person),
+              }))}
+              selected={filters.salespeople}
+            />
+          )}
+          <MultiSelect
+            name="shopGroups"
+            label="店铺分组"
+            options={options.groups.map((group) => ({ id: group.id, name: group.name }))}
+            selected={filters.shopGroups}
+          />
           <DisplayColumnSelector visibleColumns={visibleColumns} onToggle={toggleVisibleColumn} />
-        </div>
-        <div className="flex flex-wrap gap-2 xl:col-span-11">
-          <Button type="submit">筛选</Button>
-          <Button asChild type="button" variant="outline">
-            <Link href={filters.freightOnly ? `${pathname}?freightOnly=1` : pathname}>清空</Link>
-          </Button>
-        </div>
+          <div className="flex w-full flex-wrap items-center gap-2">
+            <Button type="submit">筛选</Button>
+            <Button asChild type="button" variant="outline">
+              <Link
+                href={filters.freightOnly ? `${pathname}?freightOnly=1` : pathname}
+                onClick={(event) => event.currentTarget.closest('form')?.reset()}
+              >
+                清空
+              </Link>
+            </Button>
+          </div>
         </div>
       </form>
 
