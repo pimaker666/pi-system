@@ -35,7 +35,10 @@ export default async function FinanceSettledOrdersPage({
   const { periods, rows, options, summary } = await fetchSettledOrders(supabase, filters)
 
   return (
-    <div className="space-y-6">
+    // 底部多留一截滚动余量：页头说明、筛选和汇率条已占去大半屏，只剩一两行明细时
+    // 内容刚好顶到视口底边，主区几乎滚不动，表格最下面一行会贴着屏幕底边。留白后
+    // 可以把表格整段拉上来，订单行不再被压在屏幕最下面。
+    <div className="space-y-6 pb-16 md:pb-20">
       <section className="flex flex-wrap items-start justify-between gap-4 rounded-xl border bg-card p-5 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
         <div className="min-w-0 space-y-3">
           <div className="inline-flex rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
