@@ -427,8 +427,10 @@ export function ProfitRowsTable({
                   <Link
                     href={settledOrdersHref(row.external_order_number || row.order_number)}
                     prefetch={false}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="hover:underline"
-                    title="在成本已结算中查看该订单明细"
+                    title="在新页面打开成本已结算并查看该订单明细"
                   >
                     {row.external_order_number || row.order_number}
                   </Link>
@@ -441,8 +443,10 @@ export function ProfitRowsTable({
                   <Link
                     href={settledOrdersHref(row.shipping_number)}
                     prefetch={false}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="block max-w-[140px] truncate hover:underline"
-                    title={`${row.shipping_number}（在成本已结算中查看该订单明细）`}
+                    title={`${row.shipping_number}（在新页面打开成本已结算并查看该订单明细）`}
                   >
                     {row.shipping_number}
                   </Link>
