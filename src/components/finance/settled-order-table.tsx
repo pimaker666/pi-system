@@ -144,8 +144,8 @@ export function SettledOrderTable({ rows }: SettledOrderTableProps) {
   }
 
   return (
-    <section className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3 rounded-md border bg-card p-3">
+    <section className="space-y-2">
+      <div className="flex flex-wrap items-center gap-3 px-1">
         <label className="flex h-9 items-center gap-1.5 text-sm text-muted-foreground">
           <input
             type="checkbox"

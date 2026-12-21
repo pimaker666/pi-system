@@ -82,7 +82,7 @@ export function SettledExchangeRateBar({ plan, canManage }: SettledExchangeRateB
   }
 
   return (
-    <section className="rounded-xl border bg-card p-4 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
+    <section className="rounded-xl border bg-card px-4 py-3 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
       <div className="flex flex-wrap items-center gap-3">
         <label className="text-sm font-semibold text-foreground" htmlFor="settled-exchange-rate">
           USD→CNY 汇率

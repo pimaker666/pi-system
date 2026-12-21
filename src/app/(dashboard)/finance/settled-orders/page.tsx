@@ -35,29 +35,29 @@ export default async function FinanceSettledOrdersPage({
   const { periods, rows, options, summary } = await fetchSettledOrders(supabase, filters)
 
   return (
-    // 底部多留一截滚动余量：页头说明、筛选和汇率条已占去大半屏，只剩一两行明细时
-    // 内容刚好顶到视口底边，主区几乎滚不动，表格最下面一行会贴着屏幕底边。留白后
-    // 可以把表格整段拉上来，订单行不再被压在屏幕最下面。
-    <div className="space-y-6 pb-16 md:pb-20">
-      <section className="flex flex-wrap items-start justify-between gap-4 rounded-xl border bg-card p-5 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
-        <div className="min-w-0 space-y-3">
-          <div className="inline-flex rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
-            只算产品毛利率
+    // 页头、筛选和汇率条压成紧凑布局：上方区块原本占掉大半屏，把明细表顶到视口最底边。
+    // 收紧后默认视图里表格完整落在屏幕上半区，下方留有明显空白，多行时再向下滚动。
+    // 底部仍留滚动余量，滚到最底时最后一行不会贴着屏幕底边。
+    <div className="space-y-4 pb-16 md:pb-20">
+      <section className="rounded-xl border bg-card p-4 shadow-[0_2px_8px_rgb(15_23_42/0.04)]">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-xl font-semibold tracking-tight">成本已结算</h1>
+            <span className="inline-flex rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+              只算产品毛利率
+            </span>
+            <SettledOrderViewTabs view={view} />
           </div>
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight">成本已结算</h1>
-            <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
-              在“订单成本”页结算的产品行归档到此处。明细列表可取消结算，也可带原因调整已结算成本——调整直接修正归档、不撤销结算，并追加只读审计记录；汇总分析按结算年月、店铺、业务员与发货分类统计产品实收、结算成本与产品毛利率，多维总览可把任意三个维度组合成行列交叉表，只算产品本身，不扣运费、提成和手续费。
-            </p>
+          <div className="text-right text-xs leading-5 text-muted-foreground">
+            <div>
+              账号：{profile.chinese_name || profile.full_name || profile.email}
+            </div>
+            <div>口径：产品毛利 = 产品实收 − 结算成本</div>
           </div>
-          <SettledOrderViewTabs view={view} />
         </div>
-        <div className="text-right text-xs text-muted-foreground">
-          <div>
-            账号：{profile.chinese_name || profile.full_name || profile.email}
-          </div>
-          <div>口径：产品毛利 = 产品实收 − 结算成本</div>
-        </div>
+        <p className="mt-2 text-xs leading-5 text-muted-foreground">
+          在“订单成本”页结算的产品行归档到此处。明细列表可取消结算，也可带原因调整已结算成本——调整直接修正归档、不撤销结算，并追加只读审计记录；汇总分析按结算年月、店铺、业务员与发货分类统计产品实收、结算成本与产品毛利率，多维总览可把任意三个维度组合成行列交叉表，只算产品本身，不扣运费、提成和手续费。
+        </p>
       </section>
 
       <SettledOrderFiltersForm

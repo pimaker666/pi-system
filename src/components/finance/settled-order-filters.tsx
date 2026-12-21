@@ -86,7 +86,7 @@ export function SettledOrderFiltersForm({
   }
 
   return (
-    <form className="flex flex-wrap items-end gap-3 rounded-xl border bg-card p-4" onSubmit={apply}>
+    <form className="flex flex-wrap items-end gap-3 rounded-xl border bg-card px-4 py-3" onSubmit={apply}>
       <div className="grid gap-1">
         <label className="text-xs text-muted-foreground" htmlFor="settled-period-from">
           结算年月
