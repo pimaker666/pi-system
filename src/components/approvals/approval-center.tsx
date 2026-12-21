@@ -1,11 +1,21 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useState, useTransition, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowUpRight, Check, RotateCcw, X } from 'lucide-react'
+import {
+  ArrowRight,
+  ArrowUpRight,
+  CalendarClock,
+  Check,
+  ClipboardCheck,
+  Inbox,
+  ReceiptText,
+  RotateCcw,
+  Users,
+  X,
+} from 'lucide-react'
 import { toast } from 'sonner'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -17,6 +27,7 @@ import {
 } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
 import { cancelApproval, decideApproval, retryApproval } from '@/lib/actions/approvals'
+import { formatCny } from '@/lib/finance'
 import { cn, formatDate } from '@/lib/utils'
 import type {
   ApprovalCustomerCreationDetail,
@@ -41,23 +52,42 @@ const STATUS_LABELS: Record<ApprovalRequestStatus, string> = {
   apply_failed: '执行失败',
 }
 
-const STATUS_VARIANTS: Record<
-  ApprovalRequestStatus,
-  'secondary' | 'success' | 'destructive' | 'muted' | 'outline'
-> = {
-  pending: 'secondary',
-  approved: 'success',
-  rejected: 'destructive',
-  cancelled: 'muted',
-  applied: 'success',
-  apply_failed: 'destructive',
+const STATUS_PILL_CLASSES: Record<ApprovalRequestStatus, string> = {
+  pending: 'bg-amber-50 text-amber-700',
+  approved: 'bg-blue-50 text-blue-700',
+  rejected: 'bg-red-50 text-red-700',
+  cancelled: 'bg-slate-100 text-slate-600',
+  applied: 'bg-emerald-50 text-emerald-700',
+  apply_failed: 'bg-red-50 text-red-700',
+}
+
+const STATUS_DOT_CLASSES: Record<ApprovalRequestStatus, string> = {
+  pending: 'bg-amber-500',
+  approved: 'bg-blue-500',
+  rejected: 'bg-red-500',
+  cancelled: 'bg-slate-400',
+  applied: 'bg-emerald-500',
+  apply_failed: 'bg-red-500',
+}
+
+function StatusPill({ status }: { status: ApprovalRequestStatus }) {
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold',
+        STATUS_PILL_CLASSES[status] ?? 'bg-slate-100 text-slate-600',
+      )}
+    >
+      <span className={cn('h-1.5 w-1.5 rounded-full', STATUS_DOT_CLASSES[status] ?? 'bg-slate-400')} />
+      {STATUS_LABELS[status] ?? status}
+    </span>
+  )
 }
 
 function orderHref(item: ApprovalInboxItem) {
   if (item.entity_type !== 'business_order') return null
   return `/finance/daily-orders/${item.entity_id}`
 }
-
 
 const MATCH_LABELS: Record<string, string> = {
   name: '名称相近',
@@ -84,12 +114,12 @@ function CustomerCreationDetailBlock({
   const visibleRows = rows.filter(([, value]) => value)
   const matches = detail.duplicate_matches ?? []
   return (
-    <div className="mt-3 space-y-3 rounded-md border bg-muted/30 p-3 text-xs">
-      <div className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+    <div className="mt-3 space-y-3 rounded-lg border bg-slate-50/70 p-3.5 text-xs">
+      <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
         {visibleRows.map(([label, value]) => (
           <div key={label} className="flex gap-2">
             <span className="shrink-0 text-muted-foreground">{label}：</span>
-            <span className="break-all text-foreground">{value}</span>
+            <span className="break-all font-medium text-foreground">{value}</span>
           </div>
         ))}
       </div>
@@ -100,8 +130,8 @@ function CustomerCreationDetailBlock({
         </div>
       )}
       {matches.length > 0 && (
-        <div className="space-y-1.5 border-t pt-2">
-          <p className="font-medium text-amber-800">查重命中已有客户</p>
+        <div className="space-y-1.5 rounded-md border border-amber-200 bg-amber-50/60 px-3 py-2.5">
+          <p className="font-semibold text-amber-800">查重命中已有客户</p>
           {matches.map((match, index) => (
             <div key={match.id ?? index} className="flex flex-wrap items-center gap-1.5">
               <span className="font-medium text-foreground">{match.name ?? '未知客户'}</span>
@@ -124,6 +154,51 @@ function CustomerCreationDetailBlock({
   )
 }
 
+function SectionHeader({
+  icon,
+  tone,
+  title,
+  count,
+  countMuted,
+  description,
+}: {
+  icon: ReactNode
+  tone: string
+  title: string
+  count: number
+  countMuted?: boolean
+  description: React.ReactNode
+}) {
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3 border-b px-5 py-4">
+      <div className="flex items-start gap-3">
+        <div
+          className={cn(
+            'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
+            tone,
+          )}
+        >
+          {icon}
+        </div>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-semibold">{title}</h2>
+            <span
+              className={cn(
+                'rounded-full px-2 py-0.5 text-[11px] font-semibold',
+                countMuted ? 'bg-slate-100 text-slate-500' : 'bg-primary/10 text-primary',
+              )}
+            >
+              {count} 项
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function ApprovalCenter({
   scope,
   items,
@@ -142,6 +217,23 @@ export function ApprovalCenter({
     value: 'approve' | 'reject'
   } | null>(null)
   const [note, setNote] = useState('')
+
+  const reimbursementTodos = sideTodos.filter((todo) => todo.label.includes('报销'))
+  const leaveTodoCount = sideTodos.length - reimbursementTodos.length
+  const reimbursementTodoTotal = reimbursementTodos.reduce((sum, todo) => {
+    const match = todo.detail.match(/¥\s*([\d,]+(?:\.\d+)?)/)
+    if (!match) return sum
+    const amount = Number(match[1].replaceAll(',', ''))
+    return Number.isFinite(amount) ? sum + amount : sum
+  }, 0)
+  const sideTodoSummary = [
+    reimbursementTodos.length > 0
+      ? `以下报销单等待你审批，合计 ${formatCny(reimbursementTodoTotal)}`
+      : null,
+    leaveTodoCount > 0 ? `另有 ${leaveTodoCount} 份请假待审批` : null,
+  ]
+    .filter(Boolean)
+    .join('；')
 
   function openDecision(item: ApprovalInboxItem, value: 'approve' | 'reject') {
     setDecision({ item, value })
@@ -196,94 +288,125 @@ export function ApprovalCenter({
     })
   }
 
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2 border-b pb-4">
-        {SCOPES.map((entry) => {
-          const active = entry.value === scope
-          return (
-            <Link
-              key={entry.value}
-              href={`/approvals?scope=${entry.value}`}
-              className={cn(
-                'inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors',
-                active
-                  ? 'bg-primary text-primary-foreground'
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-              )}
-            >
-              {entry.label}
-              {entry.value === 'pending' && pendingCount > 0 && (
-                <span className="rounded-full bg-red-600 px-1.5 text-[11px] font-semibold leading-5 text-white">
-                  {pendingCount > 99 ? '99+' : pendingCount}
-                </span>
-              )}
-            </Link>
-          )
-        })}
-      </div>
+  const sectionTitle =
+    scope === 'pending' ? '审批申请' : scope === 'mine' ? '我发起的申请' : '已处理记录'
+  const sectionDescription =
+    scope === 'pending'
+      ? '审批申请通过后，系统会自动执行对应业务动作。'
+      : scope === 'mine'
+        ? '这里展示你发起的全部审批申请及当前处理进度。'
+        : '通过、驳回或撤回的申请都会归档在这里，方便以后追溯。'
 
-      {scope === 'pending' && sideTodos.length > 0 && (
-        <div className="rounded-lg border bg-muted/30 p-3">
-          <p className="mb-2 text-sm font-medium">其他待办</p>
-          <div className="space-y-1">
-            {sideTodos.map((todo) => (
-              <Link
-                key={todo.id}
-                href={todo.href}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-background"
-              >
-                <span className="font-medium">{todo.label}：{todo.title}</span>
-                <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                  {todo.detail}
-                  <ArrowUpRight className="h-3.5 w-3.5" />
-                </span>
-              </Link>
-            ))}
-          </div>
-        </div>
+  const approvalsSection = (
+    <section className="overflow-hidden rounded-xl border bg-card shadow-sm">
+      {(scope === 'pending' || items.length > 0) && (
+        <SectionHeader
+          icon={
+            scope === 'pending' ? (
+              <ClipboardCheck className="h-[17px] w-[17px]" />
+            ) : scope === 'mine' ? (
+              <ReceiptText className="h-[17px] w-[17px]" />
+            ) : (
+              <Check className="h-[17px] w-[17px]" />
+            )
+          }
+          tone={
+            scope === 'done' ? 'bg-emerald-50 text-emerald-600' : 'bg-blue-50 text-primary'
+          }
+          title={sectionTitle}
+          count={items.length}
+          countMuted={scope === 'pending' && items.length === 0}
+          description={sectionDescription}
+        />
       )}
-
       {items.length === 0 ? (
-        <div className="rounded-lg border border-dashed p-10 text-center text-sm text-muted-foreground">
-          {scope === 'pending'
-            ? '当前没有待你审批的申请'
-            : scope === 'mine'
-              ? '你还没有发起过审批'
-              : '还没有处理过的审批记录'}
+        <div className="px-6 py-14 text-center">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-slate-50 ring-1 ring-slate-100">
+            <div className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-slate-400 shadow-sm ring-1 ring-slate-100">
+              {scope === 'pending' ? (
+                <Inbox className="h-6 w-6" />
+              ) : scope === 'mine' ? (
+                <ReceiptText className="h-6 w-6" />
+              ) : (
+                <Check className="h-6 w-6" />
+              )}
+            </div>
+          </div>
+          <p className="mt-4 text-sm font-semibold text-slate-700">
+            {scope === 'pending'
+              ? '当前没有待你审批的申请'
+              : scope === 'mine'
+                ? '你还没有发起过审批'
+                : '还没有处理过的审批记录'}
+          </p>
+          <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-muted-foreground">
+            {scope === 'pending'
+              ? '新的审批申请会显示在这里；审批通过后业务动作会自动执行，失败时可在列表中重试。'
+              : scope === 'mine'
+                ? '在业务页面提交需要审批的操作后，可以在这里查看进度与处理结果。'
+                : '通过、驳回或撤回的申请会归档到这里，方便以后追溯。'}
+          </p>
+          {scope === 'pending' && (
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+              <Button asChild variant="outline" size="sm">
+                <Link href="/approvals?scope=mine">查看我发起的申请</Link>
+              </Button>
+            </div>
+          )}
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-3 p-4">
           {items.map((item) => {
             const href = orderHref(item)
+            const DetailIcon = item.detail ? Users : ClipboardCheck
             return (
-              <div key={item.id} className="rounded-lg border bg-card p-4 shadow-sm">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0 space-y-1">
+              <div
+                key={item.id}
+                className="rounded-xl border bg-card shadow-sm transition-shadow hover:shadow-md"
+              >
+                <div className="flex items-start gap-3 p-4 sm:p-5">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-primary">
+                    <DetailIcon className="h-[18px] w-[18px]" />
+                  </div>
+                  <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium">{item.summary}</span>
-                      <Badge variant="outline">{item.action_name}</Badge>
+                      <span className="text-sm font-semibold sm:text-[15px]">{item.summary}</span>
+                      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                        {item.action_name}
+                      </span>
                       {item.order_number && (
-                        <span className="text-xs text-muted-foreground">{item.order_number}</span>
+                        <span className="font-mono text-xs text-muted-foreground">
+                          {item.order_number}
+                        </span>
+                      )}
+                      <StatusPill status={item.status} />
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-slate-100 text-[10px] font-semibold text-slate-600">
+                        {item.requester_name.slice(0, 1) || '—'}
+                      </span>
+                      <span>
+                        提交人 {item.requester_name} · {formatDate(item.requested_at, true)}
+                      </span>
+                      {item.decided_at && (
+                        <span>· 处理于 {formatDate(item.decided_at, true)}</span>
                       )}
                     </div>
-                    <p className="text-xs text-muted-foreground">
-                      提交人 {item.requester_name} · {formatDate(item.requested_at, true)}
-                      {item.decided_at ? ` · 处理于 ${formatDate(item.decided_at, true)}` : ''}
-                    </p>
-                    {item.note && <p className="text-xs text-muted-foreground">说明：{item.note}</p>}
-                    {item.apply_error && (
-                      <p className="text-xs text-destructive">自动执行失败：{item.apply_error}</p>
+                    {item.note && (
+                      <p className="mt-2 rounded-md bg-slate-50 px-2.5 py-2 text-xs text-slate-600">
+                        说明：{item.note}
+                      </p>
                     )}
+                    {item.apply_error && (
+                      <p className="mt-2 rounded-md border border-red-100 bg-red-50 px-2.5 py-2 text-xs text-destructive">
+                        自动执行失败：{item.apply_error}
+                      </p>
+                    )}
+                    {item.detail && <CustomerCreationDetailBlock detail={item.detail} />}
                   </div>
-                  <Badge variant={STATUS_VARIANTS[item.status] ?? 'outline'}>
-                    {STATUS_LABELS[item.status] ?? item.status}
-                  </Badge>
                 </div>
 
-                {item.detail && <CustomerCreationDetailBlock detail={item.detail} />}
-
-                <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-2 border-t bg-slate-50/40 px-4 py-3 sm:px-5">
                   {href && (
                     <Button asChild variant="ghost" size="sm">
                       <Link href={href} target="_blank" rel="noopener noreferrer">
@@ -341,6 +464,108 @@ export function ApprovalCenter({
           })}
         </div>
       )}
+    </section>
+  )
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-6 border-b px-1">
+        {SCOPES.map((entry) => {
+          const active = entry.value === scope
+          return (
+            <Link
+              key={entry.value}
+              href={`/approvals?scope=${entry.value}`}
+              className={cn(
+                'relative inline-flex items-center gap-1.5 pb-3 pt-1 text-sm font-medium transition-colors',
+                active ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {entry.label}
+              {entry.value === 'pending' && (
+                <span
+                  className={cn(
+                    'inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums',
+                    active
+                      ? 'bg-primary text-primary-foreground'
+                      : 'bg-slate-100 text-slate-500',
+                  )}
+                >
+                  {pendingCount > 99 ? '99+' : pendingCount}
+                </span>
+              )}
+              {active && (
+                <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-primary" />
+              )}
+            </Link>
+          )
+        })}
+      </div>
+
+      {scope === 'pending' && (
+        <div className="space-y-4">
+          {sideTodos.length > 0 && (
+            <section className="overflow-hidden rounded-xl border bg-card shadow-sm">
+              <SectionHeader
+                icon={<ReceiptText className="h-[17px] w-[17px]" />}
+                tone="bg-amber-50 text-amber-600"
+                title="其他待办"
+                count={sideTodos.length}
+                countMuted
+                description={
+                  <>
+                    {sideTodoSummary || `以下 ${sideTodos.length} 项待办等待你处理`}
+                    <span className="ml-0.5">，请及时处理。</span>
+                  </>
+                }
+              />
+              <div className="divide-y divide-slate-100">
+                {sideTodos.map((todo) => {
+                  const isReimbursement = todo.label.includes('报销')
+                  return (
+                    <Link
+                      key={todo.id}
+                      href={todo.href}
+                      className="flex flex-wrap items-center gap-3 px-5 py-3 transition-colors hover:bg-slate-50"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
+                          {isReimbursement ? (
+                            <ReceiptText className="h-[17px] w-[17px]" />
+                          ) : (
+                            <CalendarClock className="h-[17px] w-[17px]" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="truncate text-sm font-medium">{todo.title}</span>
+                            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-500">
+                              {todo.label}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 text-xs text-muted-foreground">
+                            {todo.detail}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-700">
+                        <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                        待审批
+                      </span>
+                      <span className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-md bg-primary/10 px-2.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/15">
+                        去审批
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </span>
+                    </Link>
+                  )
+                })}
+              </div>
+            </section>
+          )}
+          {approvalsSection}
+        </div>
+      )}
+      {scope !== 'pending' && approvalsSection}
 
       <Dialog open={decision !== null} onOpenChange={(open) => !open && setDecision(null)}>
         <DialogContent>
@@ -353,9 +578,7 @@ export function ApprovalCenter({
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
-            <p className="text-sm font-medium">
-              {decision?.item.summary}
-            </p>
+            <p className="text-sm font-medium">{decision?.item.summary}</p>
             {decision?.item.detail && <CustomerCreationDetailBlock detail={decision.item.detail} />}
             <Textarea
               value={note}

@@ -1,7 +1,23 @@
 'use client'
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { Ban, Check, ChevronRight, CircleCheckBig, Download, Eye, Pencil, Plus, Trash2, Upload, X } from 'lucide-react'
+import {
+  Ban,
+  Check,
+  ChevronRight,
+  CircleCheckBig,
+  Clock3,
+  Download,
+  Eye,
+  Info,
+  Pencil,
+  Plus,
+  ReceiptText,
+  Trash2,
+  Upload,
+  Wallet,
+  X,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import {
   completeReimbursementRequest,
@@ -31,13 +47,6 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ImagePreview } from '@/components/ui/image-preview'
 
@@ -71,6 +80,34 @@ const STATUS_SUMMARY_ORDER: FinanceReimbursementStatus[] = [
   'completed',
   'rejected',
 ]
+
+const STATUS_PILL_CLASSES: Record<FinanceReimbursementStatus, string> = {
+  pending: 'bg-amber-50 text-amber-700',
+  approved: 'bg-blue-50 text-blue-700',
+  completed: 'bg-emerald-50 text-emerald-700',
+  rejected: 'bg-red-50 text-red-700',
+}
+
+const STATUS_DOT_CLASSES: Record<FinanceReimbursementStatus, string> = {
+  pending: 'bg-amber-500',
+  approved: 'bg-blue-500',
+  completed: 'bg-emerald-500',
+  rejected: 'bg-red-500',
+}
+
+function StatusPill({ status }: { status: FinanceReimbursementStatus }) {
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold',
+        STATUS_PILL_CLASSES[status],
+      )}
+    >
+      <span className={cn('h-1.5 w-1.5 rounded-full', STATUS_DOT_CLASSES[status])} />
+      {STATUS_LABELS[status]}
+    </span>
+  )
+}
 
 function expenseMonthKey(expenseDate: string) {
   return expenseDate.slice(0, 7)
@@ -166,16 +203,35 @@ export function ReimbursementManager({
     let validTotal = 0
     let rejectedTotal = 0
     let pendingTotal = 0
+    let completedTotal = 0
+    let pendingCount = 0
+    let completedCount = 0
+    let rejectedCount = 0
     for (const request of filtered) {
       const total = requestTotal(request)
       if (request.status === 'rejected') {
         rejectedTotal += total
+        rejectedCount += 1
         continue
       }
       validTotal += total
-      if (request.status !== 'completed') pendingTotal += total
+      if (request.status === 'completed') {
+        completedTotal += total
+        completedCount += 1
+      } else {
+        pendingTotal += total
+        pendingCount += 1
+      }
     }
-    return { validTotal, rejectedTotal, pendingTotal }
+    return {
+      validTotal,
+      rejectedTotal,
+      pendingTotal,
+      completedTotal,
+      pendingCount,
+      completedCount,
+      rejectedCount,
+    }
   }, [filtered])
 
   const monthGroups = useMemo(() => {
@@ -232,17 +288,6 @@ export function ReimbursementManager({
       const next = new Set(current)
       if (checked) next.add(requestId)
       else next.delete(requestId)
-      return next
-    })
-  }
-
-  function toggleMonthSelection(requestIds: string[], checked: boolean) {
-    setSelectedIds((current) => {
-      const next = new Set(current)
-      for (const id of requestIds) {
-        if (checked) next.add(id)
-        else next.delete(id)
-      }
       return next
     })
   }
@@ -389,113 +434,211 @@ export function ReimbursementManager({
     await runAction(() => deleteReimbursementRequest(request.id), '报销单已删除')
   }
 
+  const monthHint =
+    monthGroups
+      .slice(0, 2)
+      .map((group) => `${Number(group.month.slice(5))} 月 ${group.requests.length} 张`)
+      .join(' · ') || '暂无报销单'
+  const emptyFilterLabel =
+    statusFilter === 'all'
+      ? ''
+      : STATUS_FILTERS.find((filter) => filter.value === statusFilter)?.label ?? ''
+
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <Select value={statusFilter} onValueChange={(value) => changeStatusFilter(value as typeof statusFilter)}>
-          <SelectTrigger className="w-36">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {STATUS_FILTERS.map((filter) => (
-              <SelectItem key={filter.value} value={filter.value}>
-                {filter.label}
-                {filter.value !== 'all' ? `（${counts.get(filter.value) ?? 0}）` : `（${requests.length}）`}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <div className="ml-auto">
-          <Button onClick={openCreate}>
-            <Plus className="mr-2 h-4 w-4" />
-            新建报销单
-          </Button>
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs font-medium tracking-wide text-muted-foreground">财务管理 / 费用报销</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">费用报销</h1>
+          <p className="mt-1.5 max-w-3xl text-sm text-muted-foreground">
+            提交日常报销申请，管理员审批并确认报销完成；金额仅用于报销流程与日记账对账，不影响记账金额。
+          </p>
         </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted-foreground">
-        <span>
-          共 <span className="font-medium text-foreground">{filtered.length}</span> 张报销单
-        </span>
-        {statusFilter === 'rejected' ? (
-          <span>
-            驳回金额{' '}
-            <span className="font-medium text-foreground">{formatCny(summary.rejectedTotal)}</span>
-          </span>
-        ) : (
-          <>
-            <span>
-              有效金额{' '}
-              <span className="font-medium text-foreground">{formatCny(summary.validTotal)}</span>
-            </span>
-            <span>
-              待处理{' '}
-              <span className="font-medium text-foreground">{formatCny(summary.pendingTotal)}</span>
-            </span>
-          </>
-        )}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="flex cursor-pointer items-center gap-1.5 text-sm">
-          <input
-            type="checkbox"
-            className="h-4 w-4 rounded border-gray-300"
-            checked={allFilteredSelected}
-            ref={(element) => {
-              if (element) element.indeterminate = someFilteredSelected
-            }}
-            disabled={filteredIds.length === 0}
-            onChange={(event) => toggleSelectAll(event.target.checked)}
-          />
-          全选当前筛选
-        </label>
-        <span className="text-xs text-muted-foreground">已选 {selectedIds.size} 张</span>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
-            size="sm"
-            disabled={exporting !== null || selectedIds.size === 0}
-            onClick={() => handleExport('selected')}
-          >
-            <Download className="mr-1.5 h-4 w-4" />
-            {exporting === 'selected' ? '导出中…' : `导出所选（${selectedIds.size}）`}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
             disabled={exporting !== null || filteredIds.length === 0}
             onClick={() => handleExport('all')}
           >
             <Download className="mr-1.5 h-4 w-4" />
             {exporting === 'all' ? '导出中…' : `导出全部（${filteredIds.length}）`}
           </Button>
+          <Button onClick={openCreate}>
+            <Plus className="mr-1.5 h-4 w-4" />
+            新建报销单
+          </Button>
         </div>
       </div>
 
-      <div className="rounded-md border">
-        <Table>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="flex items-center gap-3 rounded-xl border bg-card p-4 shadow-sm">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-primary">
+            <ReceiptText className="h-[18px] w-[18px]" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-muted-foreground">报销单</div>
+            <div className="mt-0.5 text-2xl font-semibold leading-tight tabular-nums">
+              {filtered.length}
+              <span className="ml-1 text-xs font-normal text-muted-foreground">张</span>
+            </div>
+            <div className="mt-0.5 truncate text-xs text-muted-foreground">{monthHint}</div>
+          </div>
+        </div>
+        <div className="flex items-center gap-3 rounded-xl border bg-card p-4 shadow-sm">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+            <Wallet className="h-[18px] w-[18px]" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-muted-foreground">
+              {statusFilter === 'rejected' ? '驳回金额' : '有效金额'}
+            </div>
+            <div className="mt-0.5 text-2xl font-semibold leading-tight tabular-nums">
+              {formatCny(statusFilter === 'rejected' ? summary.rejectedTotal : summary.validTotal)}
+            </div>
+            <div className="mt-0.5 truncate text-xs text-muted-foreground">
+              {statusFilter === 'rejected'
+                ? summary.rejectedCount > 0
+                  ? `${summary.rejectedCount} 张已驳回`
+                  : '当前没有已驳回单据'
+                : '不含已驳回单'}
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-3 rounded-xl border bg-card p-4 shadow-sm">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
+            <Clock3 className="h-[18px] w-[18px]" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-muted-foreground">待处理</div>
+            <div className="mt-0.5 text-2xl font-semibold leading-tight tabular-nums">
+              {formatCny(summary.pendingTotal)}
+            </div>
+            <div className="mt-0.5 truncate text-xs text-muted-foreground">
+              {summary.pendingCount > 0 ? `${summary.pendingCount} 张待处理` : '暂无待处理'}
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-3 rounded-xl border bg-card p-4 shadow-sm">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
+            <CircleCheckBig className="h-[18px] w-[18px]" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-muted-foreground">已报销</div>
+            <div className="mt-0.5 text-2xl font-semibold leading-tight tabular-nums">
+              {formatCny(summary.completedTotal)}
+            </div>
+            <div className="mt-0.5 truncate text-xs text-muted-foreground">
+              已确认完成 {summary.completedCount} 张
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
+        <div className="flex flex-col gap-3 border-b px-4 py-3 xl:flex-row xl:items-center xl:justify-between">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {STATUS_FILTERS.map((filter) => {
+              const active = filter.value === statusFilter
+              const count =
+                filter.value === 'all' ? requests.length : counts.get(filter.value) ?? 0
+              return (
+                <button
+                  key={filter.value}
+                  type="button"
+                  onClick={() => changeStatusFilter(filter.value)}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
+                    active
+                      ? 'bg-primary/10 text-primary ring-1 ring-inset ring-primary/20'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+                  )}
+                >
+                  {filter.label}
+                  <span
+                    className={cn(
+                      'inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums',
+                      active
+                        ? 'bg-primary text-primary-foreground'
+                        : 'bg-slate-100 text-slate-500',
+                    )}
+                  >
+                    {count}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-600">
+              <input
+                type="checkbox"
+                className="h-4 w-4 rounded border-slate-300 accent-primary"
+                checked={allFilteredSelected}
+                ref={(element) => {
+                  if (element) element.indeterminate = someFilteredSelected
+                }}
+                disabled={filteredIds.length === 0}
+                onChange={(event) => toggleSelectAll(event.target.checked)}
+              />
+              全选当前筛选
+            </label>
+            <span className="text-xs text-muted-foreground">
+              已选 <span className="font-semibold text-foreground">{selectedIds.size}</span> 张
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8"
+              disabled={exporting !== null || selectedIds.size === 0}
+              onClick={() => handleExport('selected')}
+            >
+              <Download className="mr-1.5 h-3.5 w-3.5" />
+              {exporting === 'selected' ? '导出中…' : `导出所选（${selectedIds.size}）`}
+            </Button>
+          </div>
+        </div>
+
+        <Table containerClassName="overflow-x-auto" className="min-w-[1120px]">
           <TableHeader>
-            <TableRow>
-              <TableHead className="w-52">月份</TableHead>
-              <TableHead className="w-20 text-right">报销单</TableHead>
-              <TableHead className="w-24 text-right">明细条数</TableHead>
-              <TableHead className="w-56 text-right">
-                {statusFilter === 'rejected' ? '驳回金额' : '有效金额'}
+            <TableRow className="bg-slate-50/80 hover:bg-slate-50/80">
+              <TableHead className="h-11 w-10 px-3">
+                <span className="sr-only">选择</span>
               </TableHead>
-              <TableHead>状态分布</TableHead>
-              <TableHead className="w-24" />
+              <TableHead className="h-11 w-36 px-3 text-xs font-semibold text-slate-500">
+                报销日期
+              </TableHead>
+              <TableHead className="h-11 w-28 px-3 text-xs font-semibold text-slate-500">
+                报销人
+              </TableHead>
+              <TableHead className="h-11 px-3 text-xs font-semibold text-slate-500">
+                项目名称
+              </TableHead>
+              <TableHead className="h-11 w-20 px-3 text-right text-xs font-semibold text-slate-500">
+                明细数
+              </TableHead>
+              <TableHead className="h-11 w-32 px-3 text-right text-xs font-semibold text-slate-500">
+                合计金额
+              </TableHead>
+              <TableHead className="h-11 w-24 px-3 text-xs font-semibold text-slate-500">
+                状态
+              </TableHead>
+              <TableHead className="h-11 w-64 px-3 text-xs font-semibold text-slate-500">
+                审批信息
+              </TableHead>
+              <TableHead className="h-11 w-32 px-3 text-right text-xs font-semibold text-slate-500">
+                操作
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {monthGroups.map((group) => {
               const open = expandedMonths.has(group.month)
+              const isCurrentMonth = group.month === today.slice(0, 7)
               return (
                 <Fragment key={group.month}>
                   <TableRow
                     className={cn(
-                      'cursor-pointer hover:bg-muted/50',
-                      open ? 'bg-muted/40' : 'bg-muted/20',
+                      'cursor-pointer border-y bg-slate-50/70 hover:bg-slate-50',
                     )}
                     tabIndex={0}
                     aria-expanded={open}
@@ -507,261 +650,250 @@ export function ReimbursementManager({
                       }
                     }}
                   >
-                    <TableCell>
-                      <div className="flex items-center gap-2">
-                        <ChevronRight
-                          className={cn(
-                            'h-4 w-4 shrink-0 text-muted-foreground transition-transform',
-                            open && 'rotate-90',
+                    <TableCell colSpan={9} className="p-0">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+                        <div className="flex min-w-[180px] items-center gap-2">
+                          <ChevronRight
+                            className={cn(
+                              'h-4 w-4 shrink-0 text-muted-foreground transition-transform',
+                              open && 'rotate-90',
+                            )}
+                          />
+                          <span className="text-sm font-semibold">{monthTitle(group.month)}</span>
+                          {isCurrentMonth && (
+                            <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
+                              本月
+                            </span>
                           )}
-                        />
-                        <span className="font-medium">{monthTitle(group.month)}</span>
-                        {group.month === today.slice(0, 7) && (
-                          <Badge variant="secondary" className="text-[11px]">
-                            本月
-                          </Badge>
-                        )}
+                        </div>
+                        <span className="text-xs text-muted-foreground">
+                          {group.requests.length} 张报销单 · {group.itemCount} 条明细
+                        </span>
+                        <div className="ml-auto flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
+                          <div className="text-right">
+                            <div className="text-sm font-semibold tabular-nums">
+                              {formatCny(
+                                statusFilter === 'rejected'
+                                  ? group.rejectedTotal
+                                  : group.validTotal,
+                              )}
+                            </div>
+                            <div className="mt-0.5 text-[11px] text-muted-foreground">
+                              {statusFilter === 'rejected'
+                                ? `共 ${group.requests.length} 张已驳回`
+                                : `已报销 ${formatCny(group.completedTotal)} · 待处理 ${formatCny(group.pendingTotal)}`}
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {STATUS_SUMMARY_ORDER.map((status) => {
+                              const count = group.statusCounts[status]
+                              if (!count) return null
+                              return (
+                                <span
+                                  key={status}
+                                  className={cn(
+                                    'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold',
+                                    STATUS_PILL_CLASSES[status],
+                                  )}
+                                >
+                                  <span
+                                    className={cn(
+                                      'h-1.5 w-1.5 rounded-full',
+                                      STATUS_DOT_CLASSES[status],
+                                    )}
+                                  />
+                                  {STATUS_LABELS[status]} {count}
+                                </span>
+                              )
+                            })}
+                          </div>
+                          <span className="text-xs font-medium text-primary">
+                            {open ? '收起明细' : '展开明细'}
+                          </span>
+                        </div>
                       </div>
-                    </TableCell>
-                    <TableCell className="text-right">{group.requests.length} 张</TableCell>
-                    <TableCell className="text-right">{group.itemCount} 条</TableCell>
-                    <TableCell className="text-right">
-                      <div className="font-medium">
-                        {formatCny(
-                          statusFilter === 'rejected' ? group.rejectedTotal : group.validTotal,
-                        )}
-                      </div>
-                      <div className="mt-0.5 text-xs text-muted-foreground">
-                        {statusFilter === 'rejected'
-                          ? `共 ${group.requests.length} 张已驳回`
-                          : `已报销 ${formatCny(group.completedTotal)} · 待处理 ${formatCny(group.pendingTotal)}`}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap gap-1">
-                        {STATUS_SUMMARY_ORDER.map((status) => {
-                          const count = group.statusCounts[status]
-                          if (!count) return null
-                          return (
-                            <Badge
-                              key={status}
-                              variant={STATUS_VARIANTS[status]}
-                              className="text-[11px]"
-                            >
-                              {STATUS_LABELS[status]} {count}
-                            </Badge>
-                          )
-                        })}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-right text-xs text-muted-foreground">
-                      {open ? '收起明细' : '展开明细'}
                     </TableCell>
                   </TableRow>
 
-                  {open && (
-                    <TableRow>
-                      <TableCell colSpan={6} className="bg-background p-0">
-                        <div className="border-t px-3 py-2">
-                          <Table>
-                            <TableHeader>
-                              <TableRow>
-                                <TableHead className="w-10">
-                                  <input
-                                    type="checkbox"
-                                    className="h-4 w-4 rounded border-gray-300"
-                                    aria-label={`全选 ${monthTitle(group.month)} 的报销单`}
-                                    checked={
-                                      group.requests.length > 0 &&
-                                      group.requests.every((request) =>
-                                        selectedIds.has(request.id),
-                                      )
-                                    }
-                                    ref={(element) => {
-                                      if (element) {
-                                        const allSelected =
-                                          group.requests.length > 0 &&
-                                          group.requests.every((request) =>
-                                            selectedIds.has(request.id),
-                                          )
-                                        element.indeterminate =
-                                          !allSelected &&
-                                          group.requests.some((request) =>
-                                            selectedIds.has(request.id),
-                                          )
-                                      }
-                                    }}
-                                    onChange={(event) =>
-                                      toggleMonthSelection(
-                                        group.requests.map((request) => request.id),
-                                        event.target.checked,
-                                      )
-                                    }
-                                  />
-                                </TableHead>
-                                <TableHead className="w-32">报销日期</TableHead>
-                                <TableHead className="w-28">报销人</TableHead>
-                                <TableHead>项目名称</TableHead>
-                                <TableHead className="w-20 text-right">明细数</TableHead>
-                                <TableHead className="w-32 text-right">合计金额</TableHead>
-                                <TableHead className="w-24">状态</TableHead>
-                                <TableHead>审批信息</TableHead>
-                                <TableHead className="w-44" />
-                              </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                              {group.requests.map((request) => {
-                                const editable =
-                                  request.applicant_id === currentUserId &&
-                                  ['pending', 'rejected'].includes(request.status)
-                                const itemsOpen = expandedRequests.has(request.id)
-                                return (
-                                  <Fragment key={request.id}>
-                                    <TableRow>
-                                      <TableCell className="w-10">
-                                        <input
-                                          type="checkbox"
-                                          className="h-4 w-4 rounded border-gray-300"
-                                          checked={selectedIds.has(request.id)}
-                                          onChange={(event) =>
-                                            toggleSelection(request.id, event.target.checked)
-                                          }
-                                          aria-label={`选择 ${displayProfileName(request.applicant)} ${formatDate(request.expense_date)} 的报销单`}
-                                        />
-                                      </TableCell>
-                                      <TableCell>
-                                        <div className="flex items-center gap-1.5">
-                                          <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-6 w-6 shrink-0"
-                                            disabled={pending}
-                                            onClick={() => toggleRequest(request.id)}
-                                            aria-label={itemsOpen ? '收起费用明细' : '展开费用明细'}
-                                            aria-expanded={itemsOpen}
-                                          >
-                                            <ChevronRight
-                                              className={cn(
-                                                'h-4 w-4 transition-transform',
-                                                itemsOpen && 'rotate-90',
-                                              )}
-                                            />
-                                          </Button>
-                                          <span className="whitespace-nowrap">
-                                            {formatDate(request.expense_date)}
-                                          </span>
-                                        </div>
-                                      </TableCell>
-                                      <TableCell className="font-medium">
-                                        {displayProfileName(request.applicant)}
-                                      </TableCell>
-                                      <TableCell>{request.project_name ?? '—'}</TableCell>
-                                      <TableCell className="text-right">
-                                        {request.items?.length ?? 0}
-                                      </TableCell>
-                                      <TableCell className="text-right font-medium">
-                                        {formatCny(requestTotal(request))}
-                                      </TableCell>
-                                      <TableCell>
-                                        <Badge variant={STATUS_VARIANTS[request.status]}>
-                                          {STATUS_LABELS[request.status]}
-                                        </Badge>
-                                      </TableCell>
-                                      <TableCell className="whitespace-normal break-words text-sm text-muted-foreground">
-                                        {request.status === 'rejected' && request.reject_reason
-                                          ? `驳回：${request.reject_reason}`
-                                          : request.status === 'completed' && request.completed_at
-                                            ? `确认报销：${displayProfileName(request.completer)} · ${formatDate(request.completed_at, true)}`
-                                            : request.reviewed_at
-                                              ? `审批：${displayProfileName(request.reviewer)} · ${formatDate(request.reviewed_at, true)}`
-                                              : '—'}
-                                      </TableCell>
-                                      <TableCell>
-                                        <div className="flex items-center justify-end">
-                                          <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            disabled={pending}
-                                            onClick={() => setDetailTarget(request)}
-                                            aria-label="查看详情与审批"
-                                          >
-                                            <Eye className="h-4 w-4" />
-                                          </Button>
-                                          <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            disabled={pending}
-                                            onClick={() =>
-                                              window.open(
-                                                `/api/reimbursement/export?request_id=${request.id}`,
-                                                '_blank',
-                                              )
-                                            }
-                                            aria-label="下载报销单"
-                                          >
-                                            <Download className="h-4 w-4" />
-                                          </Button>
-                                          {editable && (
-                                            <>
-                                              <Button
-                                                variant="ghost"
-                                                size="icon"
-                                                disabled={pending}
-                                                onClick={() => openEdit(request)}
-                                                aria-label="编辑报销单"
-                                              >
-                                                <Pencil className="h-4 w-4" />
-                                              </Button>
-                                              <Button
-                                                variant="ghost"
-                                                size="icon"
-                                                disabled={pending}
-                                                onClick={() => handleDelete(request)}
-                                                aria-label="删除报销单"
-                                              >
-                                                <Trash2 className="h-4 w-4 text-destructive" />
-                                              </Button>
-                                            </>
-                                          )}
-                                        </div>
-                                      </TableCell>
-                                    </TableRow>
-                                    {itemsOpen && (
-                                      <TableRow className="bg-muted/20 hover:bg-muted/20">
-                                        <TableCell colSpan={9} className="p-0">
-                                          <div className="px-4 py-3">
-                                            <ReimbursementItemsTable
-                                              items={request.items ?? []}
-                                            />
-                                          </div>
-                                        </TableCell>
-                                      </TableRow>
+                  {open &&
+                    group.requests.map((request) => {
+                      const editable =
+                        request.applicant_id === currentUserId &&
+                        ['pending', 'rejected'].includes(request.status)
+                      const itemsOpen = expandedRequests.has(request.id)
+                      const applicantName = displayProfileName(request.applicant)
+                      return (
+                        <Fragment key={request.id}>
+                          <TableRow className="hover:bg-slate-50/60">
+                            <TableCell className="w-10 px-3">
+                              <input
+                                type="checkbox"
+                                className="h-4 w-4 rounded border-slate-300 accent-primary"
+                                checked={selectedIds.has(request.id)}
+                                onChange={(event) =>
+                                  toggleSelection(request.id, event.target.checked)
+                                }
+                                aria-label={`选择 ${applicantName} ${formatDate(request.expense_date)} 的报销单`}
+                              />
+                            </TableCell>
+                            <TableCell className="px-3">
+                              <div className="flex items-center gap-1.5">
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-6 w-6 shrink-0 text-slate-400 hover:text-slate-700"
+                                  disabled={pending}
+                                  onClick={() => toggleRequest(request.id)}
+                                  aria-label={itemsOpen ? '收起费用明细' : '展开费用明细'}
+                                  aria-expanded={itemsOpen}
+                                >
+                                  <ChevronRight
+                                    className={cn(
+                                      'h-4 w-4 transition-transform',
+                                      itemsOpen && 'rotate-90',
                                     )}
-                                  </Fragment>
-                                )
-                              })}
-                            </TableBody>
-                          </Table>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  )}
+                                  />
+                                </Button>
+                                <span className="whitespace-nowrap tabular-nums">
+                                  {formatDate(request.expense_date)}
+                                </span>
+                              </div>
+                            </TableCell>
+                            <TableCell className="px-3">
+                              <div className="flex items-center gap-2">
+                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[11px] font-semibold text-slate-600">
+                                  {applicantName.slice(0, 1) || '—'}
+                                </span>
+                                <span className="whitespace-nowrap font-medium">
+                                  {applicantName}
+                                </span>
+                              </div>
+                            </TableCell>
+                            <TableCell className="px-3">
+                              {request.project_name ? (
+                                <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
+                                  {request.project_name}
+                                </span>
+                              ) : (
+                                <span className="text-muted-foreground">—</span>
+                              )}
+                            </TableCell>
+                            <TableCell className="px-3 text-right tabular-nums">
+                              {request.items?.length ?? 0}
+                            </TableCell>
+                            <TableCell className="px-3 text-right font-semibold tabular-nums">
+                              {formatCny(requestTotal(request))}
+                            </TableCell>
+                            <TableCell className="px-3">
+                              <StatusPill status={request.status} />
+                            </TableCell>
+                            <TableCell className="whitespace-normal break-words px-3 text-xs text-muted-foreground">
+                              {request.status === 'rejected' && request.reject_reason
+                                ? `驳回：${request.reject_reason}`
+                                : request.status === 'completed' && request.completed_at
+                                  ? `确认报销：${displayProfileName(request.completer)} · ${formatDate(request.completed_at, true)}`
+                                  : request.reviewed_at
+                                    ? `审批：${displayProfileName(request.reviewer)} · ${formatDate(request.reviewed_at, true)}`
+                                    : '—'}
+                            </TableCell>
+                            <TableCell className="px-3">
+                              <div className="flex items-center justify-end gap-0.5">
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-8 w-8"
+                                  disabled={pending}
+                                  onClick={() => setDetailTarget(request)}
+                                  aria-label="查看详情与审批"
+                                  title="查看详情与审批"
+                                >
+                                  <Eye className="h-4 w-4" />
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-8 w-8"
+                                  disabled={pending}
+                                  onClick={() =>
+                                    window.open(
+                                      `/api/reimbursement/export?request_id=${request.id}`,
+                                      '_blank',
+                                    )
+                                  }
+                                  aria-label="下载报销单"
+                                  title="下载报销单"
+                                >
+                                  <Download className="h-4 w-4" />
+                                </Button>
+                                {editable && (
+                                  <>
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-8 w-8"
+                                      disabled={pending}
+                                      onClick={() => openEdit(request)}
+                                      aria-label="编辑报销单"
+                                      title="编辑报销单"
+                                    >
+                                      <Pencil className="h-4 w-4" />
+                                    </Button>
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-8 w-8"
+                                      disabled={pending}
+                                      onClick={() => handleDelete(request)}
+                                      aria-label="删除报销单"
+                                      title="删除报销单"
+                                    >
+                                      <Trash2 className="h-4 w-4 text-destructive" />
+                                    </Button>
+                                  </>
+                                )}
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                          {itemsOpen && (
+                            <TableRow className="bg-slate-50/60 hover:bg-slate-50/60">
+                              <TableCell colSpan={9} className="px-4 py-3">
+                                <ReimbursementItemsTable items={request.items ?? []} />
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </Fragment>
+                      )
+                    })}
                 </Fragment>
               )
             })}
             {monthGroups.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={6} className="py-12 text-center text-muted-foreground">
-                  暂无报销单
+              <TableRow className="hover:bg-transparent">
+                <TableCell colSpan={9} className="py-14 text-center">
+                  <div className="flex flex-col items-center">
+                    <div className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-400">
+                      <ReceiptText className="h-5 w-5" />
+                    </div>
+                    <p className="mt-3 text-sm font-medium text-slate-700">暂无报销单</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {emptyFilterLabel
+                        ? `当前筛选（${emptyFilterLabel}）下没有报销单。`
+                        : '点击右上角「新建报销单」提交第一张申请。'}
+                    </p>
+                  </div>
                 </TableCell>
               </TableRow>
             )}
           </TableBody>
         </Table>
+
+        <div className="flex items-start gap-2 border-t bg-slate-50/50 px-4 py-3 text-xs text-muted-foreground">
+          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>
+            月份按「报销日期」归集；有效金额不含已驳回单。导出 Excel 会按明细逐行展开，每张凭证单独占一个单元格（每条明细最多嵌入 8 张）。
+          </span>
+        </div>
       </div>
-      <p className="text-xs text-muted-foreground">
-        月份按「报销日期」归集；有效金额不含已驳回单。导出 Excel 会按明细逐行展开，每张凭证单独占一个单元格（每条明细最多嵌入 8 张）。
-      </p>
 
       <ReimbursementFormDialog
         open={formOpen}

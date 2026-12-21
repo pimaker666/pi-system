@@ -26,12 +26,19 @@ export default async function ApprovalsPage({
   ])
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">审批中心</h1>
-        <p className="text-sm text-muted-foreground">
-          查看待你审批、你发起的申请，以及历史处理记录；通过后业务动作会自动执行。
-        </p>
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs font-medium tracking-wide text-muted-foreground">工作台 / 审批中心</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">审批中心</h1>
+          <p className="mt-1.5 max-w-3xl text-sm text-muted-foreground">
+            查看待你审批、你发起的申请，以及历史处理记录；通过后业务动作会自动执行。
+          </p>
+        </div>
+        <div className="inline-flex items-center gap-1.5 rounded-full border bg-card px-3 py-1.5 text-xs font-medium text-slate-600 shadow-sm">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+          审批通过后自动执行
+        </div>
       </div>
       <ApprovalCenter
         scope={scope}

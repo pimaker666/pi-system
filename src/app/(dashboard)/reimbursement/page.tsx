@@ -22,19 +22,11 @@ export default async function ReimbursementPage() {
   const requests = (requestsResult.data ?? []) as FinanceReimbursementRequest[]
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">费用报销</h1>
-        <p className="text-sm text-muted-foreground">
-          提交日常报销申请，管理员审批并确认报销完成；金额仅用于报销流程与日记账对账，不影响记账金额。
-        </p>
-      </div>
-      <ReimbursementManager
-        requests={requests}
-        canReview={canReview}
-        currentUserId={profile.id}
-        today={chinaToday()}
-      />
-    </div>
+    <ReimbursementManager
+      requests={requests}
+      canReview={canReview}
+      currentUserId={profile.id}
+      today={chinaToday()}
+    />
   )
 }
