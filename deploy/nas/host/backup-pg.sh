@@ -38,3 +38,8 @@ find "$BACKUP_DIR" -maxdepth 1 -type f -name '*.dump' ! -name 'pi-system-daily-*
 if [ "$(date +%u)" = "7" ]; then
   /home/Jessie/backup-storage.sh >/dev/null 2>&1 || true
 fi
+
+# 每月 1 日顺带做一次隔离恢复演练（verify-restore.sh）；失败不影响数据库备份
+if [ "$(date +%d)" = "01" ]; then
+  /home/Jessie/verify-restore.sh >/dev/null 2>&1 || true
+fi
