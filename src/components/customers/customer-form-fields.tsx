@@ -591,13 +591,16 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
           {!customer && form.phone.trim() && phoneCheck.error && (
             <p className="text-xs text-destructive">{phoneCheck.error}</p>
           )}
+          {!customer && form.phone.trim() && !phoneCheck.error && phoneCheck.warning && (
+            <p className="text-xs text-amber-700">{phoneCheck.warning}</p>
+          )}
         </div>
       </div>
 
       {!customer && (
         <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50/60 p-3 text-xs leading-relaxed text-amber-950">
           <p>
-            新建客户须至少填写<strong>真实邮箱</strong>或<strong>真实电话</strong>其中一项（两者都有更好）；电话会按国家/地区校验并规范为带国际区号的格式，占位、规律、示例或临时邮箱/电话将被拦截。
+            新建客户须至少填写<strong>真实邮箱</strong>或<strong>真实电话</strong>其中一项（两者都有更好）；电话会尽量按国家/地区规范为带国际区号的格式，占位、规律、示例或临时邮箱/电话将被拦截。电话与所选国家/地区不一致时仅作提示，仍可新建客户。
           </p>
         </div>
       )}

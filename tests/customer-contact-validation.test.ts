@@ -55,7 +55,7 @@ test('电话规范化：按国家/地区校验并转 E.164', () => {
   })
 })
 
-test('电话校验：拦截占位、规律、错误长度及无法识别国家', () => {
+test('电话校验：拦截占位、规律、错误长度', () => {
   for (const [phone, country] of [
     ['+1 123 456 7890', '美国'],
     ['+1 111 111 1111', '美国'],
@@ -68,6 +68,23 @@ test('电话校验：拦截占位、规律、错误长度及无法识别国家',
   ] as const) {
     assert.ok(checkCustomerPhone(phone, country).error, `应拦截电话：${phone}`)
   }
-  assert.ok(checkCustomerPhone('2125550123', '').error)
   assert.equal(checkCustomerPhone('', '美国').error, null)
+})
+
+test('电话提示：号码归属国家与所选国家/地区不一致时仅提示、不拦截', () => {
+  const inferred = checkCustomerPhone('8615920867629', 'NG')
+  assert.equal(inferred.error, null)
+  assert.equal(inferred.normalized, '+8615920867629')
+  assert.ok(inferred.warning?.includes('中国'))
+  assert.ok(inferred.warning?.includes('尼日利亚'))
+
+  const plusMismatch = checkCustomerPhone('+1 (212) 555-0123', '中国')
+  assert.equal(plusMismatch.error, null)
+  assert.equal(plusMismatch.normalized, '+12125550123')
+  assert.ok(plusMismatch.warning?.includes('美国'))
+
+  const unparseable = checkCustomerPhone('2125550123', '')
+  assert.equal(unparseable.error, null)
+  assert.equal(unparseable.normalized, '2125550123')
+  assert.ok(unparseable.warning)
 })

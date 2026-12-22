@@ -1,13 +1,20 @@
 import { parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js/min'
-import { resolveCountryCode } from './country-flags.ts'
+import { formatCountryName, resolveCountryCode } from './country-flags.ts'
 
 /**
  * 新建客户联系方式校验（前端表单、Zod、服务端 Action 共用）。
  * 数据库侧 0207 迁移也有同等的基础兜底校验，防止绕过应用直接写入占位信息。
+ * error 为硬拦截（阻止保存）；warning 仅提示（如号码归属国家与所选国家/地区不一致），不阻止保存。
  */
 export interface ContactFieldCheck {
   normalized: string
   error: string | null
+  warning?: string | null
+}
+
+/** 解析失败时保留一个一定能通过数据库通用格式校验的号码字符串。 */
+function fallbackPhoneNumber(digits: string, trimmed: string) {
+  return trimmed.startsWith('+') && !digits.startsWith('0') ? `+${digits}` : digits
 }
 
 const EMAIL_FORMAT_RE =
@@ -160,23 +167,40 @@ export function checkCustomerPhone(
   }
 
   const iso2 = resolveCountryCode(country)
-  if (!iso2 && !trimmed.startsWith('+')) {
-    return {
-      normalized: trimmed,
-      error: '请先填写正确的国家/地区，或填写带 + 国际区号的电话',
-    }
-  }
+  const selectedName = iso2 ? formatCountryName(iso2) : ''
 
   try {
-    const parsed = iso2
-      ? parsePhoneNumberFromString(trimmed, iso2.toUpperCase() as CountryCode)
-      : parsePhoneNumberFromString(trimmed)
+    const hasPlus = trimmed.startsWith('+')
+    let parsed: ReturnType<typeof parsePhoneNumberFromString>
+    if (hasPlus) {
+      parsed = parsePhoneNumberFromString(trimmed)
+    } else {
+      const localParsed = iso2
+        ? parsePhoneNumberFromString(trimmed, iso2.toUpperCase() as CountryCode)
+        : undefined
+      const intlParsed = parsePhoneNumberFromString(`+${digits}`)
+      const localUsable = Boolean(localParsed?.isValid())
+      const intlUsable = Boolean(intlParsed?.isValid())
+      if (intlUsable && intlParsed?.country && intlParsed.country !== iso2?.toUpperCase()) {
+        // 常见情况：客户/业务员把带他国区号的号码填在别的国家下（如 NG 下填 86 开头的中国手机号），
+        // 优先按国际号码识别，归属地不一致只提示、不拦截。
+        parsed = intlParsed
+      } else if (localUsable) {
+        parsed = localParsed
+      } else if (intlUsable) {
+        parsed = intlParsed
+      } else {
+        parsed = localParsed
+      }
+    }
+
     if (!parsed || !parsed.isValid()) {
       return {
-        normalized: trimmed,
-        error: iso2
-          ? '电话格式与国家/地区不匹配或号码无效，请填写带国际区号的真实号码'
-          : '电话格式不正确，请填写带 + 国际区号的真实号码',
+        normalized: fallbackPhoneNumber(digits, trimmed),
+        error: null,
+        warning: iso2
+          ? `无法按所选国家/地区（${selectedName}）识别该号码，已按原样保存；仅作提示，仍可新建`
+          : '未能识别号码的国家/地区，已按原样保存；仅作提示，仍可新建',
       }
     }
     const normalized = parsed.number
@@ -190,9 +214,21 @@ export function checkCustomerPhone(
     ) {
       return { normalized, error: '电话疑似占位或规律号码，请填写客户真实电话' }
     }
+    const parsedCountry = parsed.country?.toUpperCase()
+    if (iso2 && parsedCountry && parsedCountry !== iso2.toUpperCase()) {
+      return {
+        normalized,
+        error: null,
+        warning: `号码归属地为${formatCountryName(parsedCountry)}（+${parsed.countryCallingCode}），与所选国家/地区（${selectedName}）不一致，已按 ${normalized} 保存；仅作提示，仍可新建`,
+      }
+    }
     return { normalized, error: null }
   } catch {
-    return { normalized: trimmed, error: '电话格式不正确，请填写真实号码' }
+    return {
+      normalized: fallbackPhoneNumber(digits, trimmed),
+      error: null,
+      warning: '电话格式无法识别，已按原样保存；仅作提示，仍可新建',
+    }
   }
 }
 
