@@ -2,10 +2,11 @@
 
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { AlertTriangle, GitMerge, Loader2 } from 'lucide-react'
+import { AlertTriangle, GitMerge, Loader2, Search, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import {
   Dialog,
   DialogContent,
@@ -63,9 +64,11 @@ export function CustomerMergeDialog({
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
+  const [keyword, setKeyword] = useState('')
   const [masterId, setMasterId] = useState(customerId)
   const [sourceIds, setSourceIds] = useState<Set<string>>(new Set())
   const [pending, startTransition] = useTransition()
+  const normalizedKeyword = keyword.trim().toLowerCase()
 
   const master = useMemo(
     () => candidates.find((candidate) => candidate.id === masterId) ?? null,
@@ -75,12 +78,28 @@ export function CustomerMergeDialog({
     () => candidates.filter((candidate) => sourceIds.has(candidate.id)),
     [candidates, sourceIds],
   )
+  const filteredCandidates = useMemo(() => {
+    if (!normalizedKeyword) return candidates
+    return candidates.filter((candidate) =>
+      [
+        candidate.name,
+        candidate.company,
+        candidate.email,
+        candidate.phone,
+        candidate.country,
+        candidate.ownerName,
+        ...candidate.collaboratorNames,
+      ].some((value) => value?.toLowerCase().includes(normalizedKeyword)),
+    )
+  }, [candidates, normalizedKeyword])
+  const masterVisible = filteredCandidates.some((candidate) => candidate.id === masterId)
 
   if (!canManage) return null
 
   function reset() {
     setMasterId(customerId)
     setSourceIds(new Set())
+    setKeyword('')
   }
 
   function toggleSource(id: string) {
@@ -164,11 +183,52 @@ export function CustomerMergeDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="max-h-[52vh] space-y-4 overflow-y-auto pr-1">
+          <div className="space-y-1.5">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={keyword}
+                onChange={(event) => setKeyword(event.target.value)}
+                placeholder="搜索客户名称、公司、邮箱、电话、国家或负责人…"
+                aria-label="搜索客户"
+                className="pl-8 pr-8"
+              />
+              {keyword && (
+                <button
+                  type="button"
+                  onClick={() => setKeyword('')}
+                  aria-label="清除搜索"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {normalizedKeyword
+                ? `共 ${candidates.length} 个候选客户，匹配 ${filteredCandidates.length} 个`
+                : `共 ${candidates.length} 个候选客户，输入关键字可快速筛选`}
+            </p>
+          </div>
+
+          <div className="max-h-[46vh] space-y-4 overflow-y-auto pr-1">
+            {filteredCandidates.length === 0 && normalizedKeyword ? (
+              <p className="rounded-md border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
+                没有找到匹配「{keyword.trim()}」的客户，请尝试客户名称、公司、邮箱、电话、国家或负责人。
+              </p>
+            ) : (
+            <>
             <section className="space-y-2">
               <h4 className="text-sm font-semibold">选择主客户（保留）</h4>
+              {master && !masterVisible && (
+                <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs">
+                  <span className="text-muted-foreground">当前主客户：</span>
+                  <b className="font-medium">{master.name}</b>
+                  <span className="text-muted-foreground">不在搜索结果中，仍保留为主客户。</span>
+                </div>
+              )}
               <div className="grid gap-2 sm:grid-cols-2">
-                {candidates.map((candidate) => {
+                {filteredCandidates.map((candidate) => {
                   const active = masterId === candidate.id
                   return (
                     <button
@@ -221,9 +281,15 @@ export function CustomerMergeDialog({
                 <p className="rounded-md border border-dashed px-3 py-4 text-sm text-muted-foreground">
                   当前没有可合并的其他私海客户记录。
                 </p>
+              ) : filteredCandidates.filter((candidate) => candidate.id !== masterId).length === 0 ? (
+                <p className="rounded-md border border-dashed px-3 py-4 text-sm text-muted-foreground">
+                  {normalizedKeyword
+                    ? '当前搜索条件下没有其他可合并的客户记录，可调整或清除搜索关键字。'
+                    : '当前没有可合并的其他私海客户记录。'}
+                </p>
               ) : (
                 <div className="space-y-2">
-                  {candidates
+                  {filteredCandidates
                     .filter((candidate) => candidate.id !== masterId)
                     .map((candidate) => {
                       const checked = sourceIds.has(candidate.id)
@@ -283,6 +349,8 @@ export function CustomerMergeDialog({
                 </div>
               )}
             </section>
+            </>
+            )}
 
             <section className="space-y-2 rounded-lg border bg-slate-50/70 p-3.5">
               <h4 className="text-sm font-semibold">合并后影响预览</h4>
