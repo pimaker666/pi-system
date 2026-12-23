@@ -8,6 +8,7 @@ import {
   productFinancialSchema,
   orderScopedProductSchema,
   productSchema,
+  productVisibilitySchema,
 } from '@/schemas/product'
 import type { OrderScopedProductInput, ProductFinancialInput } from '@/schemas/product'
 import type { PendingApproval, Product } from '@/types'
@@ -235,6 +236,30 @@ export async function toggleProductActive(id: string, isActive: boolean): Promis
   const { error } = await supabase.from('products').update({ is_active: isActive }).eq('id', id)
   if (error) return { ok: false, error: error.message }
   revalidatePath('/products')
+  return { ok: true }
+}
+
+export async function setProductsCustomerVisibility(
+  ids: string[],
+  visible: boolean,
+): Promise<ActionResult> {
+  const profile = await requireProfile()
+  if (profile.role !== 'admin') {
+    return { ok: false, error: '仅管理员可以设置客户可见范围' }
+  }
+  const parsed = productVisibilitySchema.safeParse({ ids, visible })
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? '参数不合法' }
+  }
+  const supabase = await createClient()
+  const { error } = await supabase
+    .from('products')
+    .update({ customer_visible: parsed.data.visible })
+    .in('id', parsed.data.ids)
+  if (error) return { ok: false, error: error.message }
+
+  revalidatePath('/products')
+  revalidatePath('/portal/products')
   return { ok: true }
 }
 

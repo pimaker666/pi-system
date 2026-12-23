@@ -7,9 +7,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input'
 import { savePermissionTemplate } from '@/lib/actions/permissions'
 import { isEnabled, permissionGroups, sensitiveFields, setEnabled, type JsonObject, type PermissionItem } from '@/components/users/permission-catalog'
-import type { PermissionDataScope, PermissionTemplate, UserRole } from '@/types'
+import type { PermissionDataScope, PermissionTemplate } from '@/types'
 
-const roles: { value: UserRole; label: string }[] = [
+type InternalRole = 'admin' | 'finance' | 'sales' | 'supervisor' | 'operations'
+
+const roles: { value: InternalRole; label: string }[] = [
   { value: 'admin', label: '管理员' },
   { value: 'finance', label: '财务' },
   { value: 'supervisor', label: '业务主管' },
@@ -43,7 +45,7 @@ function PermissionToggle({ item, checked, disabled, onChange }: {
 }
 
 export function PermissionManagementOverview({ templates }: { templates: PermissionTemplate[] }) {
-  const [role, setRole] = useState<UserRole>('sales')
+  const [role, setRole] = useState<InternalRole>('sales')
   const template = useMemo(() => templates.find((item) => item.system_role === role), [templates, role])
   const [pending, startTransition] = useTransition()
   const [name, setName] = useState('')

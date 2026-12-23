@@ -34,6 +34,11 @@ import {
   updateUserChineseName,
 } from '@/lib/actions/users'
 import { ResetPasswordDialog } from './reset-password-dialog'
+import {
+  CreateCustomerPortalAccountDialog,
+  RebindCustomerPortalDialog,
+  type PortalCustomerOption,
+} from './customer-portal-account-dialog'
 import { AccountLifecycleActions } from './account-lifecycle-actions'
 import { formatDate } from '@/lib/utils'
 import type { Profile, UserRole } from '@/types'
@@ -51,6 +56,8 @@ interface UserTableProps {
   shopGroups: UserTableShopGroup[]
   currentUserId: string
   currentUserRole: UserRole
+  portalBindings?: Record<string, { customerId: string; customerName: string }>
+  portalCustomers?: PortalCustomerOption[]
 }
 
 function ShopGroupEditor({
@@ -232,6 +239,8 @@ export function UserTable({
   shopGroups,
   currentUserId,
   currentUserRole,
+  portalBindings = {},
+  portalCustomers = [],
 }: UserTableProps) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -245,6 +254,7 @@ export function UserTable({
     sales: '业务员',
     supervisor: '业务主管',
     operations: '运营',
+    customer: '外部客户',
   }
 
   const NO_MANAGER = '__none__'
@@ -309,7 +319,16 @@ export function UserTable({
   }
 
   return (
-    <Card>
+    <div className="space-y-3">
+      {canAdministerUsers && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-muted-foreground">
+            外部客户账号仅可访问客户门户，须绑定一个有效私海客户；同一客户可建多个账号。
+          </p>
+          <CreateCustomerPortalAccountDialog customers={portalCustomers} />
+        </div>
+      )}
+      <Card>
       <CardContent className="p-0">
         <Table>
           <TableHeader>
@@ -322,6 +341,7 @@ export function UserTable({
               <TableHead>店铺分组</TableHead>
               <TableHead>状态</TableHead>
               <TableHead>注册时间</TableHead>
+              {canAdministerUsers && <TableHead>绑定客户</TableHead>}
               <TableHead className="text-right">操作</TableHead>
             </TableRow>
           </TableHeader>
@@ -361,6 +381,9 @@ export function UserTable({
                           <SelectItem value="sales">业务员</SelectItem>
                           <SelectItem value="supervisor">业务主管</SelectItem>
                           <SelectItem value="operations">运营</SelectItem>
+                          {u.role === 'customer' && (
+                            <SelectItem value="customer">外部客户</SelectItem>
+                          )}
                         </SelectContent>
                       </Select>
                     ) : (
@@ -401,7 +424,7 @@ export function UserTable({
                         userId={u.id}
                         shopGroups={shopGroups}
                         selectedIds={u.shop_group_ids}
-                        disabled={pending || isPending}
+                        disabled={pending || isPending || u.role === 'customer'}
                       />
                     ) : u.shop_group_ids.length > 0 ? (
                       <div className="flex flex-wrap gap-1">
@@ -427,6 +450,26 @@ export function UserTable({
                   <TableCell className="text-muted-foreground">
                     {formatDate(u.created_at)}
                   </TableCell>
+                  {canAdministerUsers && (
+                    <TableCell>
+                      {u.role === 'customer' ? (
+                        <div className="flex flex-col items-start gap-1">
+                          <span className="text-sm">
+                            {portalBindings[u.id]?.customerName ?? (
+                              <span className="text-destructive">未绑定有效客户</span>
+                            )}
+                          </span>
+                          <RebindCustomerPortalDialog
+                            userId={u.id}
+                            customerName={portalBindings[u.id]?.customerName ?? '未绑定'}
+                            customers={portalCustomers}
+                          />
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                  )}
                   <TableCell className="text-right">
                     {canAdministerUsers ? (
                       <div className="flex items-center justify-end gap-2">
@@ -450,7 +493,7 @@ export function UserTable({
                           />
                         )}
 
-                        {canAdministerUsers && (
+                        {canAdministerUsers && u.role !== 'customer' && (
                           <Button asChild size="sm" variant="outline">
                             <Link href={`/users/${u.id}/permissions`}>权限详情</Link>
                           </Button>
@@ -481,7 +524,7 @@ export function UserTable({
             })}
             {users.length === 0 && (
               <TableRow>
-                <TableCell colSpan={9} className="py-10 text-center text-muted-foreground">
+                <TableCell colSpan={canAdministerUsers ? 10 : 9} className="py-10 text-center text-muted-foreground">
                   暂无注册用户
                 </TableCell>
               </TableRow>
@@ -489,6 +532,7 @@ export function UserTable({
           </TableBody>
         </Table>
       </CardContent>
-    </Card>
+      </Card>
+    </div>
   )
 }

@@ -13,6 +13,7 @@ import { QuoteResult } from './quote-result'
 import { cn } from '@/lib/utils'
 
 const STORE_KEY = 'pi-quote-v1'
+const PORTAL_STORE_KEY = 'pi-quote-portal-v1'
 const DEFAULT_CLIENT = '海外采购商 / 跨境电商买家'
 
 interface Stored {
@@ -34,9 +35,9 @@ function freshInputs(): Record<CategoryId, QuoteInput> {
 
 const isCat = (v: unknown): v is CategoryId => CATEGORIES.some((c) => c.id === v)
 
-function loadStored(): Stored | null {
+function loadStored(storageKey: string, defaultClient: string): Stored | null {
   try {
-    const raw = localStorage.getItem(STORE_KEY)
+    const raw = localStorage.getItem(storageKey)
     if (!raw) return null
     const s = JSON.parse(raw) as Partial<Stored>
     const base = freshInputs()
@@ -58,7 +59,7 @@ function loadStored(): Stored | null {
       cat: isCat(s.cat) ? s.cat : 'mask',
       inputs: base,
       manual,
-      client: typeof s.client === 'string' ? s.client : DEFAULT_CLIENT,
+      client: typeof s.client === 'string' && !defaultClient ? s.client : typeof s.client === 'string' && s.client !== DEFAULT_CLIENT ? s.client : defaultClient,
       date: typeof s.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.date) ? s.date : todayLocal(),
       fx: typeof s.fx === 'number' && s.fx > 0 && s.fx < 20 ? s.fx : FX_DEFAULT,
     }
@@ -67,11 +68,21 @@ function loadStored(): Stored | null {
   }
 }
 
-export function QuoteClient({ isAdmin = false }: { isAdmin?: boolean }) {
+export function QuoteClient({
+  isAdmin = false,
+  customerMode = false,
+  defaultClient,
+}: {
+  isAdmin?: boolean
+  customerMode?: boolean
+  defaultClient?: string
+}) {
+  const storeKey = customerMode ? PORTAL_STORE_KEY : STORE_KEY
+  const defaultClientName = defaultClient?.trim() || DEFAULT_CLIENT
   const [categoryId, setCategoryId] = useState<CategoryId>('mask')
   const [inputs, setInputs] = useState<Record<CategoryId, QuoteInput>>(freshInputs)
   const [manual, setManual] = useState<Record<string, number | null>>({})
-  const [client, setClient] = useState(DEFAULT_CLIENT)
+  const [client, setClient] = useState(defaultClientName)
   const [date, setDate] = useState(todayLocal)
   const [fx, setFx] = useState(FX_DEFAULT)
   const [fxDraft, setFxDraft] = useState(String(FX_DEFAULT))
@@ -91,7 +102,7 @@ export function QuoteClient({ isAdmin = false }: { isAdmin?: boolean }) {
   }, [])
 
   useEffect(() => {
-    const stored = loadStored()
+    const stored = loadStored(storeKey, customerMode ? defaultClientName : '')
     if (stored) {
       setCategoryId(stored.cat)
       setInputs(stored.inputs as Record<CategoryId, QuoteInput>)
@@ -105,16 +116,16 @@ export function QuoteClient({ isAdmin = false }: { isAdmin?: boolean }) {
     return () => {
       delete document.documentElement.dataset.quotePrint
     }
-  }, [])
+  }, [storeKey, customerMode, defaultClientName])
 
   useEffect(() => {
     const payload: Stored = { cat: categoryId, inputs, manual, client, date, fx }
     try {
-      localStorage.setItem(STORE_KEY, JSON.stringify(payload))
+      localStorage.setItem(storeKey, JSON.stringify(payload))
     } catch {
       /* quota / private mode — calculation still works without persistence */
     }
-  }, [categoryId, inputs, manual, client, date, fx])
+  }, [categoryId, inputs, manual, client, date, fx, storeKey])
 
   const cat = CATEGORIES.find((c) => c.id === categoryId)!
   const input = inputs[categoryId]
@@ -177,7 +188,7 @@ export function QuoteClient({ isAdmin = false }: { isAdmin?: boolean }) {
               className="mt-1 h-8 w-20 font-mono text-[12.5px]"
             />
           </label>
-          {isAdmin && (
+          {isAdmin && !customerMode && (
             <Link
               href="/quote-params"
               className="inline-flex h-8 items-center gap-1.5 self-end rounded-md bg-primary px-3 text-[12.5px] font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/85"
@@ -239,6 +250,7 @@ export function QuoteClient({ isAdmin = false }: { isAdmin?: boolean }) {
           result={result}
           meta={{ client, date, fx }}
           curQty={curQty}
+          customerMode={customerMode}
         />
       </div>
     </div>

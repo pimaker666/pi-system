@@ -1,9 +1,16 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { redirect } from 'next/navigation'
 import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
-import { requireApproved, hasCurrentPermission, isMainAccount, requireProfile } from '@/lib/auth'
+import {
+  getCurrentProfile,
+  requireApproved,
+  hasCurrentPermission,
+  isMainAccount,
+} from '@/lib/auth'
+import { requirePortalCustomer } from '@/lib/portal/context'
 import type { ActionResult } from './products'
 
 // 校验 schema 为本文件私有（原 @/schemas/company 只有一个消费者，已并入）。
@@ -127,8 +134,29 @@ function profileValues(data: ReturnType<typeof companyProfileSchema.parse>) {
   }
 }
 
+/**
+ * 公司档案允许内部账号与客户门户账号管理各自（created_by）的档案。
+ * 全局系统默认公司信息仍仅主账号可改（见 upsertCompanySettings）。
+ */
+async function requireCompanyProfileOwnerId(): Promise<string> {
+  const profile = await getCurrentProfile()
+  if (!profile) redirect('/login')
+  if (profile.role === 'customer') {
+    const portal = await requirePortalCustomer()
+    return portal.userId
+  }
+  return profile.id
+}
+
+function revalidateCompanyProfilePaths() {
+  revalidatePath('/settings')
+  revalidatePath('/portal/settings')
+  revalidatePath('/portal/pi/create')
+  revalidatePath('/portal/pi/history')
+}
+
 export async function createCompanyProfile(formData: FormData): Promise<ActionResult> {
-  const profile = await requireProfile()
+  const ownerId = await requireCompanyProfileOwnerId()
   const parsed = parseCompanyProfile(formData)
   if (!parsed.success) {
     return { ok: false, fieldErrors: parsed.error.flatten().fieldErrors }
@@ -139,16 +167,16 @@ export async function createCompanyProfile(formData: FormData): Promise<ActionRe
   const { count } = await supabase
     .from('company_profiles')
     .select('id', { count: 'exact', head: true })
-    .eq('created_by', profile.id)
+    .eq('created_by', ownerId)
 
   const { error } = await supabase.from('company_profiles').insert({
     ...profileValues(parsed.data),
-    created_by: profile.id,
+    created_by: ownerId,
     is_active: (count ?? 0) === 0,
   })
   if (error) return { ok: false, error: error.message }
 
-  revalidatePath('/settings')
+  revalidateCompanyProfilePaths()
   return { ok: true }
 }
 
@@ -156,42 +184,60 @@ export async function updateCompanyProfile(
   id: string,
   formData: FormData,
 ): Promise<ActionResult> {
-  await requireProfile()
+  const ownerId = await requireCompanyProfileOwnerId()
   const parsed = parseCompanyProfile(formData)
   if (!parsed.success) {
     return { ok: false, fieldErrors: parsed.error.flatten().fieldErrors }
   }
 
   const supabase = await createClient()
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('company_profiles')
     .update({ ...profileValues(parsed.data), updated_at: new Date().toISOString() })
     .eq('id', id)
+    .eq('created_by', ownerId)
+    .select('id')
   if (error) return { ok: false, error: error.message }
+  if (!data || data.length === 0) return { ok: false, error: '公司信息不存在或无权修改' }
 
-  revalidatePath('/settings')
+  revalidateCompanyProfilePaths()
   return { ok: true }
 }
 
 export async function deleteCompanyProfile(id: string): Promise<ActionResult> {
-  await requireProfile()
+  const ownerId = await requireCompanyProfileOwnerId()
   const supabase = await createClient()
-  const { error } = await supabase.from('company_profiles').delete().eq('id', id)
+  const { data, error } = await supabase
+    .from('company_profiles')
+    .delete()
+    .eq('id', id)
+    .eq('created_by', ownerId)
+    .select('id')
   if (error) return { ok: false, error: error.message }
+  if (!data || data.length === 0) return { ok: false, error: '公司信息不存在或无权删除' }
 
-  revalidatePath('/settings')
+  revalidateCompanyProfilePaths()
   return { ok: true }
 }
 
 export async function setActiveCompanyProfile(id: string): Promise<ActionResult> {
-  const profile = await requireProfile()
+  const ownerId = await requireCompanyProfileOwnerId()
   const supabase = await createClient()
+
+  const { data: target, error: targetError } = await supabase
+    .from('company_profiles')
+    .select('id')
+    .eq('id', id)
+    .eq('created_by', ownerId)
+    .maybeSingle()
+  if (targetError) return { ok: false, error: targetError.message }
+  if (!target) return { ok: false, error: '公司信息不存在或无权操作' }
 
   // Only one active profile per account: clear the rest, then set the chosen one.
   const { error: clearError } = await supabase
     .from('company_profiles')
     .update({ is_active: false })
-    .eq('created_by', profile.id)
+    .eq('created_by', ownerId)
     .neq('id', id)
   if (clearError) return { ok: false, error: clearError.message }
 
@@ -199,8 +245,9 @@ export async function setActiveCompanyProfile(id: string): Promise<ActionResult>
     .from('company_profiles')
     .update({ is_active: true })
     .eq('id', id)
+    .eq('created_by', ownerId)
   if (error) return { ok: false, error: error.message }
 
-  revalidatePath('/settings')
+  revalidateCompanyProfilePaths()
   return { ok: true }
 }

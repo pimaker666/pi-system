@@ -121,6 +121,7 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   supervisor: '业务主管',
   sales: '业务员',
   operations: '运营',
+  customer: '客户',
 }
 
 export function Sidebar({

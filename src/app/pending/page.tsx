@@ -5,7 +5,7 @@ import { LogoutButton } from '@/components/auth/logout-button'
 export default async function PendingPage() {
   const profile = await getCurrentProfile()
   if (!profile) redirect('/login')
-  if (profile.status === 'approved') redirect('/dashboard')
+  if (profile.status === 'approved') redirect(profile.role === 'customer' ? '/portal/pi/create' : '/dashboard')
 
   const disabled = profile.status === 'disabled'
 

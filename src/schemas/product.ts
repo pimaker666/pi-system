@@ -89,3 +89,10 @@ export type CreateProductInput = z.infer<typeof createProductSchema>
 export type OrderScopedProductInput = z.infer<typeof orderScopedProductSchema>
 export type ProductFinancialInput = z.infer<typeof productFinancialSchema>
 export type ProductGroupInput = z.infer<typeof productGroupSchema>
+
+export const productVisibilitySchema = z
+  .object({
+    ids: z.array(z.string().uuid()).min(1, '请至少选择 1 个产品').max(500, '一次最多设置 500 个产品'),
+    visible: z.boolean(),
+  })
+  .strict()

@@ -1,6 +1,6 @@
 import type { OrderAttachmentMimeType } from '@/lib/attachment-mime'
 
-export type UserRole = 'admin' | 'finance' | 'sales' | 'supervisor' | 'operations'
+export type UserRole = 'admin' | 'finance' | 'sales' | 'supervisor' | 'operations' | 'customer'
 export type UserStatus = 'pending' | 'approved' | 'disabled'
 export type PermissionDataScope = 'self' | 'self_and_subordinates' | 'team' | 'all'
 export type PermissionAuditEntityType =
@@ -1897,6 +1897,8 @@ export interface Product {
   category: string | null
   group_id: string | null
   is_active: boolean
+  /** 是否对客户门户开放（仅管理员可切换，默认 false）。 */
+  customer_visible: boolean
   /** Joined from product_financials for search/display; null when not fetched or no access. */
   financial_number?: string | null
   financial_product_name?: string | null
@@ -2051,6 +2053,8 @@ export interface ProformaInvoice {
   pdf_path: string | null
   /** Soft-delete marker. null = active, non-null = in recycle bin. */
   deleted_at: string | null
+  /** PI 来源：internal=内部开具，customer_portal=客户门户自助开具。 */
+  source?: 'internal' | 'customer_portal'
   created_by: string | null
   creator_display_name_snapshot: string | null
   created_at: string

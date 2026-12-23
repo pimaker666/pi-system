@@ -87,6 +87,7 @@ const ROLE_LABELS: Record<UserRole, string> = {
   supervisor: '业务主管',
   sales: '业务员',
   operations: '运营',
+  customer: '外部客户',
 }
 
 type KpiTone = 'default' | 'amber' | 'red' | 'sky'

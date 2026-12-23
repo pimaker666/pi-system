@@ -3,7 +3,7 @@
 import { useState, useMemo, useEffect, useTransition } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import { Archive, Pencil, Trash2, FolderInput, DollarSign, Save, Settings2 } from 'lucide-react'
+import { Archive, Pencil, Trash2, FolderInput, DollarSign, Save, Settings2, Eye, EyeOff } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -50,6 +50,7 @@ import {
   bulkUpdateProducts,
   bulkDeleteProducts,
   bulkDeactivateProducts,
+  setProductsCustomerVisibility,
   updateProductFinancials,
   updateProductInline,
 } from '@/lib/actions/products'
@@ -271,6 +272,7 @@ export function ProductTable({
   canDelete,
   canManageStatus,
   canManageFinancials,
+  canManageVisibility = false,
 }: {
   products: Product[]
   groups: ProductGroup[]
@@ -282,6 +284,8 @@ export function ProductTable({
   canDelete: boolean
   canManageStatus: boolean
   canManageFinancials: boolean
+  /** 仅管理员可设置产品是否对客户门户开放。 */
+  canManageVisibility?: boolean
 }) {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -409,6 +413,19 @@ export function ProductTable({
     })
   }
 
+  function handleVisibility(visible: boolean) {
+    startTransition(async () => {
+      const result = await setProductsCustomerVisibility(ids, visible)
+      if (result.ok) {
+        toast.success(visible ? `已开放 ${ids.length} 个产品给客户` : `已对客户关闭 ${ids.length} 个产品`)
+        setSelected(new Set())
+        router.refresh()
+      } else {
+        toast.error(result.error ?? '操作失败')
+      }
+    })
+  }
+
   function handleDelete() {
     startTransition(async () => {
       const result = await bulkDeleteProducts(ids)
@@ -469,6 +486,28 @@ export function ProductTable({
                 下架
               </Button>
             )}
+            {canManageVisibility && (
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => handleVisibility(true)}
+                  disabled={pending}
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  开放给客户
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => handleVisibility(false)}
+                  disabled={pending}
+                >
+                  <EyeOff className="h-3.5 w-3.5" />
+                  对客户关闭
+                </Button>
+              </>
+            )}
             {canDelete && (
               <Button
                 size="sm"
@@ -517,6 +556,7 @@ export function ProductTable({
                 <TableHead>品类</TableHead>
                 <TableHead className="text-right">单价</TableHead>
                 <TableHead>状态</TableHead>
+                {canManageVisibility && <TableHead>客户可见</TableHead>}
                 {canManage && <TableHead className="text-right">操作</TableHead>}
               </TableRow>
             </TableHeader>
@@ -600,6 +640,42 @@ export function ProductTable({
                       <Badge variant="muted">下架</Badge>
                     )}
                   </TableCell>
+                  {canManageVisibility && (
+                    <TableCell>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={p.customer_visible ? 'secondary' : 'outline'}
+                        disabled={pending}
+                        onClick={() => {
+                          setSelected(new Set([p.id]))
+                          startTransition(async () => {
+                            const result = await setProductsCustomerVisibility([p.id], !p.customer_visible)
+                            if (result.ok) {
+                              toast.success(p.customer_visible ? '已对客户关闭' : '已开放给客户')
+                              setSelected(new Set())
+                              router.refresh()
+                            } else {
+                              toast.error(result.error ?? '操作失败')
+                              setSelected(new Set())
+                            }
+                          })
+                        }}
+                      >
+                        {p.customer_visible ? (
+                          <>
+                            <Eye className="h-3.5 w-3.5" />
+                            已开放
+                          </>
+                        ) : (
+                          <>
+                            <EyeOff className="h-3.5 w-3.5" />
+                            未开放
+                          </>
+                        )}
+                      </Button>
+                    </TableCell>
+                  )}
                   {canManage && (
                     <TableCell className="text-right">
                       <Button asChild variant="ghost" size="icon" className="h-8 w-8">
@@ -620,7 +696,7 @@ export function ProductTable({
               {products.length === 0 && (
                 <TableRow>
                   <TableCell
-                    colSpan={(canManage ? 10 : 8) + 2 + (canManageFinancials ? 1 : 0)}
+                    colSpan={(canManage ? 10 : 8) + 2 + (canManageFinancials ? 1 : 0) + (canManageVisibility ? 1 : 0)}
                     className="py-10 text-center text-muted-foreground"
                   >
                     没有符合条件的产品

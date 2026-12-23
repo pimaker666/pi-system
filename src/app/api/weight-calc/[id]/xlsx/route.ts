@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import ExcelJS from 'exceljs'
 import { createClient } from '@/lib/supabase/server'
+import { getPortalLookup } from '@/lib/portal/context'
 import { buildWeightCalcFilename, contentDisposition } from '@/lib/pi-filename'
 import { formatDate } from '@/lib/utils'
 import { derivePalette, toArgb } from '@/lib/pi-theme'
@@ -36,17 +37,58 @@ export async function GET(
     return new NextResponse('Unauthorized', { status: 401 })
   }
 
-  const [{ data: calcData, error }, { data: companyData }] = await Promise.all([
-    supabase
-      .from('weight_calculations')
-      .select('*, weight_calc_items(*), source_pi:proforma_invoices(pi_number)')
-      .eq('id', id)
-      .single(),
-    supabase.from('company_settings').select('*').eq('id', 1).maybeSingle(),
-  ])
+  const portal = await getPortalLookup()
+  let calcData: unknown = null
+  let companyData: unknown = null
 
-  if (error || !calcData) {
-    return new NextResponse('Not found', { status: 404 })
+  if (portal.kind === 'ok') {
+    // 外部客户：只能导出自己创建的克重计算单。
+    const [{ data: portalCalc, error: portalError }, { data: portalCompany }] = await Promise.all([
+      portal.context.admin
+        .from('weight_calculations')
+        .select('*, weight_calc_items(*), source_pi:proforma_invoices(pi_number)')
+        .eq('id', id)
+        .eq('created_by', portal.context.userId)
+        .maybeSingle(),
+      portal.context.admin.from('company_settings').select('*').eq('id', 1).maybeSingle(),
+    ])
+    if (portalError || !portalCalc) {
+      return new NextResponse('Not found', { status: 404 })
+    }
+    // 额外校验来源 PI 必须属于当前绑定的客户，避免任何越权引用。
+    if (portalCalc.source_pi_id) {
+      const { data: sourcePi } = await portal.context.admin
+        .from('proforma_invoices')
+        .select('id')
+        .eq('id', portalCalc.source_pi_id)
+        .eq('customer_id', portal.context.customerId)
+        .is('deleted_at', null)
+        .maybeSingle()
+      if (!sourcePi) {
+        calcData = { ...portalCalc, source_pi: null }
+      } else {
+        calcData = portalCalc
+      }
+    } else {
+      calcData = portalCalc
+    }
+    companyData = portalCompany
+  } else if (portal.kind === 'internal') {
+    const [{ data: internalCalc, error }, { data: internalCompany }] = await Promise.all([
+      supabase
+        .from('weight_calculations')
+        .select('*, weight_calc_items(*), source_pi:proforma_invoices(pi_number)')
+        .eq('id', id)
+        .single(),
+      supabase.from('company_settings').select('*').eq('id', 1).maybeSingle(),
+    ])
+    if (error || !internalCalc) {
+      return new NextResponse('Not found', { status: 404 })
+    }
+    calcData = internalCalc
+    companyData = internalCompany
+  } else {
+    return new NextResponse('Forbidden', { status: 403 })
   }
 
   const calc = calcData as WeightCalculationWithItems & {

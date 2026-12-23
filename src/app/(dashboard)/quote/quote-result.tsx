@@ -67,12 +67,14 @@ export function QuoteResult({
   result,
   meta,
   curQty,
+  customerMode = false,
 }: {
   categoryId: CategoryId
   input: QuoteInput
   result: QuoteResult
   meta: QuoteMeta
   curQty: number
+  customerMode?: boolean
 }) {
   const cat = CATEGORIES.find((c) => c.id === categoryId)!
   const no = quoteNo(meta.date, categoryId)
@@ -166,14 +168,16 @@ export function QuoteResult({
               <Copy className="mr-1.5 h-3.5 w-3.5" />
               复制客户报价
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => copyText(internalText(categoryId, result, meta), '内部核算已复制')}
-            >
-              <ClipboardList className="mr-1.5 h-3.5 w-3.5" />
-              复制内部核算
-            </Button>
+            {!customerMode && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => copyText(internalText(categoryId, result, meta), '内部核算已复制')}
+              >
+                <ClipboardList className="mr-1.5 h-3.5 w-3.5" />
+                复制内部核算
+              </Button>
+            )}
             <Button
               size="sm"
               variant="outline"
@@ -376,13 +380,15 @@ export function QuoteResult({
                 <th className="is-usd">{result.unitLabel}报价 $</th>
                 {mini && <th className={miniRmb ? undefined : 'is-usd'}>{miniRmb ? `折合单${result.miniLabel}价 ¥` : `${result.miniLabel}报价 $`}</th>}
                 <th>总货值 USD</th>
-                <th className="is-left print-col hidden min-[1440px]:table-cell min-w-[130px]">谈判与锁客策略</th>
+                {!customerMode && (
+                  <th className="is-left print-col hidden min-[1440px]:table-cell min-w-[130px]">谈判与锁客策略</th>
+                )}
               </tr>
             </thead>
             <tbody>
               {result.tiers.map((t, i) => {
                 const cur = Math.abs(t.qty - curQty) < 1e-9
-                const note = (TIER_NOTES[categoryId] || [])[i] || ''
+                const note = customerMode ? '' : (TIER_NOTES[categoryId] || [])[i] || ''
                 return (
                   <tr key={t.qty} className={cur ? 'is-current' : undefined}>
                     <td>
@@ -403,9 +409,11 @@ export function QuoteResult({
                     <td className="is-usd font-medium">{fmt(t.unitFob, 3)}</td>
                     {mini && <td className={miniRmb ? undefined : 'is-usd'}>{miniRmb ? fmt(t.miniPrice) : fmt(t.miniPrice / result.fx, 3)}</td>}
                     <td>{fmt(t.totalUSD)}</td>
-                    <td className="is-left print-col hidden min-[1440px]:table-cell min-w-[130px] max-w-[180px] text-[10.5px] leading-relaxed text-muted-foreground">
-                      {note}
-                    </td>
+                    {!customerMode && (
+                      <td className="is-left print-col hidden min-[1440px]:table-cell min-w-[130px] max-w-[180px] text-[10.5px] leading-relaxed text-muted-foreground">
+                        {note}
+                      </td>
+                    )}
                   </tr>
                 )
               })}

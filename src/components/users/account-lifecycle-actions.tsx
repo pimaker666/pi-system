@@ -54,12 +54,16 @@ export function AccountLifecycleActions({
   const [transferOpenOrders, setTransferOpenOrders] = useState(true)
   const [disableSource, setDisableSource] = useState(!disabled)
 
-  const candidates = users.filter(
-    (candidate) =>
-      candidate.id !== user.id &&
-      candidate.status === 'approved' &&
-      candidate.role !== 'finance',
-  )
+  const canHandover = user.role !== 'customer'
+  const candidates = canHandover
+    ? users.filter(
+        (candidate) =>
+          candidate.id !== user.id &&
+          candidate.status === 'approved' &&
+          candidate.role !== 'finance' &&
+          candidate.role !== 'customer',
+      )
+    : []
 
   function openHandover() {
     setTargetId('')

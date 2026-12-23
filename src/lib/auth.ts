@@ -26,10 +26,11 @@ export const getCurrentProfile = cache(async (): Promise<Profile | null> => {
   return (data as Profile) ?? null
 })
 
-/** Require a logged-in user, else redirect to login. */
+/** Require an internal logged-in user; external customer accounts are sent to the portal. */
 export async function requireProfile(): Promise<Profile> {
   const profile = await getCurrentProfile()
   if (!profile) redirect('/login')
+  if (profile.role === 'customer') redirect('/portal/pi/create')
   return profile
 }
 

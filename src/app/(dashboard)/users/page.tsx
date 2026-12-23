@@ -1,8 +1,10 @@
 import { createClient } from '@/lib/supabase/server'
 import { requireFinanceAccess } from '@/lib/auth'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { UserTable } from '@/components/users/user-table'
 import { PermissionPageNav } from '@/components/users/permission-page-nav'
 import type { Profile, ProfileShopGroup } from '@/types'
+import type { PortalCustomerOption } from '@/components/users/customer-portal-account-dialog'
 
 export default async function UsersPage() {
   const me = await requireFinanceAccess()
@@ -33,6 +35,37 @@ export default async function UsersPage() {
     groupIdsByProfile.set(row.profile_id, set)
   }
 
+  const isAdmin = me.role === 'admin'
+  const portalBindings: Record<string, { customerId: string; customerName: string }> = {}
+  let portalCustomers: PortalCustomerOption[] = []
+  if (isAdmin) {
+    const admin = createAdminClient()
+    const [{ data: bindingRows }, { data: customerRows }] = await Promise.all([
+      admin.from('customer_portal_accounts').select('user_id, customer_id'),
+      admin
+        .from('customers')
+        .select('id, name, company, email')
+        .is('deleted_at', null)
+        .is('merged_into_id', null)
+        .eq('pool_status', 'private')
+        .order('name', { ascending: true })
+        .limit(2000),
+    ])
+    portalCustomers = ((customerRows ?? []) as PortalCustomerOption[]).map((customer) => ({
+      id: customer.id,
+      name: customer.name,
+      company: customer.company,
+      email: customer.email,
+    }))
+    const customerNameById = new Map(portalCustomers.map((customer) => [customer.id, customer.name]))
+    for (const row of (bindingRows ?? []) as Array<{ user_id: string; customer_id: string }>) {
+      portalBindings[row.user_id] = {
+        customerId: row.customer_id,
+        customerName: customerNameById.get(row.customer_id) ?? '未知客户',
+      }
+    }
+  }
+
   const users = (
     (data ?? []) as Pick<
       Profile,
@@ -60,6 +93,8 @@ export default async function UsersPage() {
         shopGroups={shopGroups}
         currentUserId={me.id}
         currentUserRole={me.role}
+        portalBindings={portalBindings}
+        portalCustomers={portalCustomers}
       />
     </div>
   )

@@ -17,13 +17,19 @@ export async function login(_prev: AuthState, formData: FormData): Promise<AuthS
   }
 
   const supabase = await createClient()
-  const { error } = await supabase.auth.signInWithPassword({ email, password })
+  const { data: signInData, error } = await supabase.auth.signInWithPassword({ email, password })
   if (error) {
     return { error: '邮箱或密码错误' }
   }
 
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('role')
+    .eq('id', signInData.user.id)
+    .maybeSingle()
+
   revalidatePath('/', 'layout')
-  redirect('/dashboard')
+  redirect(profile?.role === 'customer' ? '/portal/pi/create' : '/dashboard')
 }
 
 export async function signup(_prev: AuthState, formData: FormData): Promise<AuthState> {

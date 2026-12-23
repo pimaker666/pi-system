@@ -102,6 +102,7 @@ export default async function ProductsPage({
         canDelete={canDeleteProducts}
         canManageStatus={canManageFinancials}
         canManageFinancials={canManageFinancials}
+        canManageVisibility={profile?.role === 'admin'}
       />
     </div>
   )

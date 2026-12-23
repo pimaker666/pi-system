@@ -309,11 +309,12 @@ export default async function CustomersPage({
     })
   }
 
-  const owners: OwnerOption[] = profiles.map((p) => ({
+  const staffProfiles = profiles.filter((p) => p.role !== 'customer')
+  const owners: OwnerOption[] = staffProfiles.map((p) => ({
     id: p.id,
     label: displayProfileName(p),
   }))
-  const transferOwners: OwnerOption[] = profiles
+  const transferOwners: OwnerOption[] = staffProfiles
     .filter((p) => p.status === 'approved' && p.role !== 'finance')
     .map((p) => ({ id: p.id, label: displayProfileName(p) }))
 

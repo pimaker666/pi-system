@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { renderToBuffer } from '@react-pdf/renderer'
 import { createElement } from 'react'
 import { createClient } from '@/lib/supabase/server'
+import { getPortalLookup } from '@/lib/portal/context'
 import { PiDocument } from '@/components/pi/pi-document'
 import { buildPiFilename, contentDisposition } from '@/lib/pi-filename'
 import type { CompanySettings, CompanySnapshot, ProformaInvoiceWithItems } from '@/types'
@@ -28,13 +29,39 @@ export async function GET(
     return new NextResponse('Unauthorized', { status: 401 })
   }
 
-  const [{ data: piData, error }, { data: companyData }] = await Promise.all([
-    supabase.from('proforma_invoices').select('*, pi_items(*)').eq('id', id).single(),
-    supabase.from('company_settings').select('*').eq('id', 1).maybeSingle(),
-  ])
+  const portal = await getPortalLookup()
+  let piData: unknown = null
+  let companyData: unknown = null
 
-  if (error || !piData) {
-    return new NextResponse('Not found', { status: 404 })
+  if (portal.kind === 'ok') {
+    // 外部客户：只能读取绑定到自己名下、未删除的 PI。
+    const [{ data: portalPi, error: portalError }, { data: portalCompany }] = await Promise.all([
+      portal.context.admin
+        .from('proforma_invoices')
+        .select('*, pi_items(*)')
+        .eq('id', id)
+        .eq('customer_id', portal.context.customerId)
+        .is('deleted_at', null)
+        .maybeSingle(),
+      portal.context.admin.from('company_settings').select('*').eq('id', 1).maybeSingle(),
+    ])
+    if (portalError || !portalPi) {
+      return new NextResponse('Not found', { status: 404 })
+    }
+    piData = portalPi
+    companyData = portalCompany
+  } else if (portal.kind === 'internal') {
+    const [{ data: internalPi, error }, { data: internalCompany }] = await Promise.all([
+      supabase.from('proforma_invoices').select('*, pi_items(*)').eq('id', id).single(),
+      supabase.from('company_settings').select('*').eq('id', 1).maybeSingle(),
+    ])
+    if (error || !internalPi) {
+      return new NextResponse('Not found', { status: 404 })
+    }
+    piData = internalPi
+    companyData = internalCompany
+  } else {
+    return new NextResponse('Forbidden', { status: 403 })
   }
 
   const pi = piData as ProformaInvoiceWithItems
