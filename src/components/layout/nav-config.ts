@@ -183,10 +183,6 @@ export const NAV_GROUPS = [
     hrefs: ['/finance/daily-orders', '/logistics', '/finance/costs', '/finance/settled-orders'],
   },
   {
-    label: '财务与人事',
-    hrefs: ['/finance/journal', '/finance/payroll', '/finance/attendance', '/finance/leave', '/reimbursement'],
-  },
-  {
     label: '业绩与提成',
     hrefs: [
       '/finance/performance',
@@ -198,6 +194,10 @@ export const NAV_GROUPS = [
   },
   { label: '产品', hrefs: ['/products', '/products/groups', '/finance/custom-products'] },
   { label: '客户', hrefs: ['/customers', '/customers/groups'] },
+  {
+    label: '财务与人事',
+    hrefs: ['/finance/journal', '/finance/payroll', '/finance/attendance', '/finance/leave', '/reimbursement'],
+  },
   { label: '系统', hrefs: ['/settings', '/users', '/users/permissions'] },
 ]
 
