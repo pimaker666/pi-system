@@ -56,13 +56,19 @@ const ACTION_META: { key: ApprovalActionKey; label: string; description: string 
   {
     key: 'customer.create_duplicate',
     label: '重复客户新建审批',
-    description: '新建客户查重命中已有客户且提交人确认继续新建时，需管理员审批通过后才会正式创建。',
+    description: '新建客户查重命中已有客户且提交人确认继续新建时，需管理员审批；通过时可选择加入共同跟进（默认）或新建独立客户。',
+  },
+  {
+    key: 'customer.join_collaborator',
+    label: '客户共同跟进申请',
+    description: '业务员在查重弹窗中申请共同跟进他人客户时提交，审批通过后申请人可查看该客户资料与全部订单。',
   },
 ]
 
 const NO_AMOUNT_ACTIONS: ApprovalActionKey[] = [
   'business_order.review',
   'customer.create_duplicate',
+  'customer.join_collaborator',
 ]
 
 const DEFAULT_ROLES: Record<ApprovalActionKey, UserRole[]> = {
@@ -72,6 +78,7 @@ const DEFAULT_ROLES: Record<ApprovalActionKey, UserRole[]> = {
   void_order: ['admin', 'finance'],
   cost_override: ['admin'],
   'customer.create_duplicate': ['admin'],
+  'customer.join_collaborator': ['admin'],
 }
 
 interface RuleDraft {

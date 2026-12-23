@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import { CustomerFilters } from './customer-filters'
 import {
   CustomerTable,
+  type CustomerCollaboratorMap,
   type CustomerOrderStatsMap,
   type CustomerRow,
   type CustomerSortDirection,
@@ -32,6 +33,7 @@ interface Props {
   sortBy: CustomerSortField
   sortDirection: CustomerSortDirection
   currentUserId?: string
+  collaboratorsByCustomer?: CustomerCollaboratorMap
 }
 
 export function CustomerListClient({
@@ -54,6 +56,7 @@ export function CustomerListClient({
   sortBy,
   sortDirection,
   currentUserId,
+  collaboratorsByCustomer = {},
 }: Props) {
   const [exchangeRate, setExchangeRate] = useState('')
   const usdCnyRate = useMemo(() => {
@@ -91,6 +94,7 @@ export function CustomerListClient({
         sortDirection={sortDirection}
         usdCnyRate={usdCnyRate}
         currentUserId={currentUserId}
+        collaboratorsByCustomer={collaboratorsByCustomer}
       />
     </>
   )

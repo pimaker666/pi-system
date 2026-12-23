@@ -297,6 +297,9 @@ export const usePiCartStore = create<PiCartState>()(
                 updated_at: '',
                 deleted_at: null,
                 deleted_by: null,
+                merged_into_id: null,
+                merged_at: null,
+                merged_by: null,
               }
             : null
 

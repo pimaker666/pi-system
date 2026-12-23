@@ -48,6 +48,7 @@ export function CustomerRowActions({
   owners = [],
   customerTags = [],
   currentUserId,
+  isCollaborator = false,
 }: {
   customer: Customer
   groups: CustomerGroup[]
@@ -55,6 +56,7 @@ export function CustomerRowActions({
   owners?: OwnerOption[]
   customerTags?: CustomerCommissionTag[]
   currentUserId?: string
+  isCollaborator?: boolean
 }) {
   const router = useRouter()
   const [editOpen, setEditOpen] = useState(false)
@@ -67,8 +69,13 @@ export function CustomerRowActions({
   const [targetId, setTargetId] = useState('')
   const [pending, startTransition] = useTransition()
 
+  // 主负责人/管理员可管理客户；共同跟进人只能编辑资料
+  const isOwner = Boolean(currentUserId && customer.created_by === currentUserId)
+  const canManage = isAdmin || isOwner
+  const canEdit = canManage || isCollaborator
+
   // 可选目标账号：排除当前归属者
-  const targets = owners.filter((o) => o.id !== customer.created_by)
+  const targets = canManage ? owners.filter((o) => o.id !== customer.created_by) : []
 
   function handleDelete() {
     startTransition(async () => {
@@ -83,8 +90,7 @@ export function CustomerRowActions({
     })
   }
 
-  const canReleaseToPublic =
-    customer.pool_status !== 'public' && (isAdmin || Boolean(currentUserId && customer.created_by === currentUserId))
+  const canReleaseToPublic = customer.pool_status !== 'public' && canManage
 
   function handleRelease() {
     startTransition(async () => {
@@ -189,17 +195,30 @@ export function CustomerRowActions({
           <Tag className="h-4 w-4" style={{ color: customer.tag_color ?? undefined }} />
         </Button>
       )}
-      <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setEditOpen(true)}>
-        <Pencil className="h-4 w-4" />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon"
-        className="h-8 w-8 text-destructive"
-        onClick={() => setDelOpen(true)}
-      >
-        <Trash2 className="h-4 w-4" />
-      </Button>
+      {canEdit && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8"
+          title="编辑客户"
+          aria-label="编辑客户"
+          onClick={() => setEditOpen(true)}
+        >
+          <Pencil className="h-4 w-4" />
+        </Button>
+      )}
+      {canManage && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 text-destructive"
+          title="移入回收站"
+          aria-label="移入回收站"
+          onClick={() => setDelOpen(true)}
+        >
+          <Trash2 className="h-4 w-4" />
+        </Button>
+      )}
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent>

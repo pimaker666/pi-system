@@ -20,6 +20,7 @@ import {
 import { dailyOrderFilterQuery, formatDailyMoney, parseDailyOrderFilters } from '@/lib/daily-orders'
 import { fetchDailyOrderOptions } from '@/lib/daily-orders-server'
 import { createClient } from '@/lib/supabase/server'
+import { fetchCollaboratingCustomerIds, ownedOrCollaboratingFilter } from '@/lib/customer-collaboration'
 import { displayProfileName } from '@/lib/utils'
 import type { DailyOrderFilters } from '@/schemas/daily-order'
 import type { CurrencyCode, Customer, CustomerGroup } from '@/types'
@@ -136,12 +137,20 @@ async function DailyOrderLedgerSection({
   canShip: boolean
 }) {
   const summary = await summaryPromise
-  const customersQuery = supabase.from('customers').select('*').is('deleted_at', null).eq('pool_status', 'private')
+  const customersQuery = supabase
+    .from('customers')
+    .select('*')
+    .is('deleted_at', null)
+    .is('merged_into_id', null)
+    .eq('pool_status', 'private')
+  const collaboratingIds = ['admin', 'finance'].includes(profile.role)
+    ? []
+    : await fetchCollaboratingCustomerIds(supabase, profile.id)
   const [ledger, customersResult, customerGroupsResult] = await Promise.all([
     fetchBusinessDailyLedgerPage(supabase, filters, summary.orderIds),
     ['admin', 'finance'].includes(profile.role)
       ? customersQuery.order('name')
-      : customersQuery.eq('created_by', profile.id).order('name'),
+      : customersQuery.or(ownedOrCollaboratingFilter(profile.id, collaboratingIds)).order('name'),
     supabase.from('customer_groups').select('*').order('name'),
   ])
   const customerError = customersResult.error || customerGroupsResult.error

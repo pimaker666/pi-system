@@ -15,6 +15,8 @@ export interface DuplicateCustomerMatch {
   match_types: DuplicateMatchType[]
   can_view_contact: boolean
   can_claim: boolean
+  is_owner?: boolean
+  is_collaborator?: boolean
 }
 
 export const DUPLICATE_MATCH_LABELS: Record<DuplicateMatchType, string> = {

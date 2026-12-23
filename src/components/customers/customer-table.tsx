@@ -61,6 +61,13 @@ export interface CustomerRow extends Customer {
   customer_groups: { name: string } | null
 }
 
+export interface CustomerCollaboratorSummary {
+  userId: string
+  name: string
+}
+
+export type CustomerCollaboratorMap = Record<string, CustomerCollaboratorSummary[]>
+
 export interface CustomerOrderStats {
   lastYearAmounts: Array<{ currency: string; amount: number }>
   lastOrderDate: string | null
@@ -134,6 +141,7 @@ export function CustomerTable({
   sortDirection,
   usdCnyRate = null,
   currentUserId,
+  collaboratorsByCustomer = {},
 }: {
   customers: CustomerRow[]
   groups: CustomerGroup[]
@@ -146,6 +154,7 @@ export function CustomerTable({
   sortDirection: CustomerSortDirection
   usdCnyRate?: number | null
   currentUserId?: string
+  collaboratorsByCustomer?: CustomerCollaboratorMap
 }) {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -171,7 +180,15 @@ export function CustomerTable({
   const ownerName = useMemo(() => new Map(owners.map((o) => [o.id, o.label])), [owners])
   const ownerLabel = (id: string | null) => (id ? ownerName.get(id) ?? '未知账号' : '—')
 
-  const allChecked = customers.length > 0 && selected.size === customers.length
+  // 仅主负责人/管理员可批量操作自己的客户；共同跟进人只能单条编辑资料
+  const manageableIds = useMemo(
+    () =>
+      customers
+        .filter((c) => isAdmin || Boolean(currentUserId && c.created_by === currentUserId))
+        .map((c) => c.id),
+    [customers, currentUserId, isAdmin],
+  )
+  const allChecked = manageableIds.length > 0 && selected.size === manageableIds.length
   const someChecked = selected.size > 0 && !allChecked
   const ids = useMemo(() => Array.from(selected), [selected])
   const daysSinceLastOrder = useMemo(() => {
@@ -182,7 +199,7 @@ export function CustomerTable({
     }
     return map
   }, [customers, stats])
-  const colCount = isAdmin ? 16 : 15
+  const colCount = 16
   const rate = usdCnyRate && Number.isFinite(usdCnyRate) && usdCnyRate > 0 ? usdCnyRate : null
   const displayedCustomers = useMemo(() => {
     if (!rate || sortBy !== 'amount') return customers
@@ -198,7 +215,7 @@ export function CustomerTable({
   }, [customers, rate, sortBy, sortDirection, stats])
 
   function toggleAll() {
-    setSelected(allChecked ? new Set() : new Set(customers.map((c) => c.id)))
+    setSelected(allChecked ? new Set() : new Set(manageableIds))
   }
   function toggleOne(id: string) {
     setSelected((prev) => {
@@ -434,18 +451,27 @@ export function CustomerTable({
                 {sortableHeader(twoLineLabel('成交', '单数'), 'dealOrderCount', 'center', '只含现货样品或定制打样的订单不计入', 'w-[1%] px-2')}
                 {sortableHeader(twoLineLabel('客户', '年限'), 'tenure', 'center', '从第一次下单起算，按自然月折算（6个月=0.5年），每月1号统一更新', 'w-[1%] px-2')}
                 {sortableHeader('新建客户时间', 'createdAt')}
-                {isAdmin && <TableHead className="sticky top-0 z-20 whitespace-nowrap bg-background shadow-sm">归属账号</TableHead>}
+                <TableHead className="sticky top-0 z-20 whitespace-nowrap bg-background shadow-sm">归属业务</TableHead>
                 <TableHead className="sticky top-0 z-20 bg-background text-right shadow-sm">操作</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {displayedCustomers.map((c) => (
+              {displayedCustomers.map((c) => {
+                const rowCollaborators = collaboratorsByCustomer[c.id] ?? []
+                const canManageRow =
+                  isAdmin || Boolean(currentUserId && c.created_by === currentUserId)
+                const isCollaborator = rowCollaborators.some(
+                  (item) => item.userId === currentUserId,
+                )
+                return (
                 <TableRow key={c.id} data-state={selected.has(c.id) ? 'selected' : undefined}>
                   <TableCell>
                     <input
                       type="checkbox"
                       className="h-4 w-4"
                       checked={selected.has(c.id)}
+                      disabled={!canManageRow}
+                      title={canManageRow ? undefined : '共同跟进人不能批量转移、删除或修改归属'}
                       onChange={() => toggleOne(c.id)}
                       aria-label={`选择 ${c.name}`}
                     />
@@ -525,11 +551,20 @@ export function CustomerTable({
                   <TableCell className="text-sm text-muted-foreground tabular-nums whitespace-nowrap">
                     {formatDate(c.created_at)}
                   </TableCell>
-                  {isAdmin && (
-                    <TableCell className="text-sm text-muted-foreground">
-                      {ownerLabel(c.created_by)}
-                    </TableCell>
-                  )}
+                  <TableCell className="text-sm text-muted-foreground">
+                    <div className="flex flex-col gap-1">
+                      <span className="whitespace-nowrap">{ownerLabel(c.created_by)}</span>
+                      {rowCollaborators.length > 0 && (
+                        <Badge
+                          variant="outline"
+                          className="w-fit whitespace-nowrap border-blue-200 bg-blue-50 px-1.5 py-0 font-normal text-blue-700"
+                          title={`共同跟进人：${rowCollaborators.map((item) => item.name).join('、')}`}
+                        >
+                          共同跟进 +{rowCollaborators.length}
+                        </Badge>
+                      )}
+                    </div>
+                  </TableCell>
                   <TableCell>
                     <CustomerRowActions
                       customer={c}
@@ -538,10 +573,12 @@ export function CustomerTable({
                       owners={transferOwners}
                       customerTags={customerTags}
                       currentUserId={currentUserId}
+                      isCollaborator={isCollaborator}
                     />
                   </TableCell>
                 </TableRow>
-              ))}
+                )
+              })}
               {displayedCustomers.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={colCount} className="py-10 text-center text-muted-foreground">

@@ -8,6 +8,7 @@ import {
 import { parseDelimitedText } from '@/lib/daily-orders'
 import { fetchDailyOrderOptions } from '@/lib/daily-orders-server'
 import { createClient } from '@/lib/supabase/server'
+import { fetchCollaboratingCustomerIds, ownedOrCollaboratingFilter } from '@/lib/customer-collaboration'
 import type { Customer } from '@/types'
 
 export const runtime = 'nodejs'
@@ -66,13 +67,20 @@ export async function POST(request: Request) {
   }
 
   const supabase = await createClient()
-  // 客户可见范围与新建订单页保持一致：管理员看全部，其余只看自己创建的客户。
-  const customersQuery = supabase.from('customers').select('id, name').is('deleted_at', null).eq('pool_status', 'private')
+  // 客户可见范围与新建订单页保持一致：管理员看全部，其余看自己创建与共同跟进的客户。
+  const customersQuery = supabase
+    .from('customers')
+    .select('id, name')
+    .is('deleted_at', null)
+    .is('merged_into_id', null)
+    .eq('pool_status', 'private')
+  const collaboratingIds =
+    profile.role === 'admin' ? [] : await fetchCollaboratingCustomerIds(supabase, profile.id)
   const [options, customersResult] = await Promise.all([
     fetchDailyOrderOptions(supabase),
     profile.role === 'admin'
       ? customersQuery.order('name')
-      : customersQuery.eq('created_by', profile.id).order('name'),
+      : customersQuery.or(ownedOrCollaboratingFilter(profile.id, collaboratingIds)).order('name'),
   ])
   if (customersResult.error) {
     return NextResponse.json(

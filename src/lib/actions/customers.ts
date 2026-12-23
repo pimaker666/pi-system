@@ -237,6 +237,109 @@ export async function createCustomer(
   return { ok: true, id: data.id, customer: data }
 }
 
+export interface RequestJoinCustomerInput {
+  customerId: string
+  name?: string
+  company?: string
+  contactPerson?: string
+  country?: string
+  email?: string
+  phone?: string
+  remarks?: string
+}
+
+/** 提交「共同跟进客户」审批申请；通过后申请人即可查看该客户资料与全部订单。 */
+export async function requestJoinCustomer(
+  input: RequestJoinCustomerInput,
+): Promise<ActionResult & { requestId?: string }> {
+  await requireProfile()
+  if (!input.customerId) return { ok: false, error: '请选择要共同跟进的客户' }
+  const supabase = await createClient()
+  const summaryParts = [
+    input.name || '未填写客户名称',
+    input.email || input.phone || '',
+    '申请共同跟进',
+  ].filter(Boolean)
+  const { data: requestId, error } = await supabase.rpc('approval_request_create', {
+    p_action_key: 'customer.join_collaborator',
+    p_entity_type: 'customer_join',
+    p_entity_id: input.customerId,
+    p_payload: {
+      name: input.name || null,
+      company: input.company || null,
+      contact_person: input.contactPerson || null,
+      country: input.country || null,
+      email: input.email || null,
+      phone: input.phone || null,
+      remarks: input.remarks || null,
+      target_customer_id: input.customerId,
+    },
+    p_summary: summaryParts.join(' · '),
+    p_amount: null,
+  })
+  if (error) return { ok: false, error: error.message }
+  revalidatePath('/approvals')
+  revalidatePath('/customers')
+  return { ok: true, requestId: String(requestId) }
+}
+
+/** 主负责人或管理员添加共同跟进人。 */
+export async function addCustomerCollaborator(
+  customerId: string,
+  userId: string,
+): Promise<ActionResult & { id?: string }> {
+  await requireProfile()
+  if (!customerId || !userId) return { ok: false, error: '请选择要添加的共同跟进人' }
+  const supabase = await createClient()
+  const { data, error } = await supabase.rpc('add_customer_collaborator', {
+    p_customer_id: customerId,
+    p_user_id: userId,
+  })
+  if (error) return { ok: false, error: error.message }
+  revalidatePath('/customers')
+  revalidatePath(`/customers/${customerId}`)
+  return { ok: true, id: data ? String(data) : undefined }
+}
+
+/** 主负责人或管理员移除共同跟进人。 */
+export async function removeCustomerCollaborator(
+  customerId: string,
+  userId: string,
+): Promise<ActionResult> {
+  await requireProfile()
+  if (!customerId || !userId) return { ok: false, error: '参数无效' }
+  const supabase = await createClient()
+  const { error } = await supabase.rpc('remove_customer_collaborator', {
+    p_customer_id: customerId,
+    p_user_id: userId,
+  })
+  if (error) return { ok: false, error: error.message }
+  revalidatePath('/customers')
+  revalidatePath(`/customers/${customerId}`)
+  return { ok: true }
+}
+
+/** 合并重复客户：把 sourceIds 对应的记录并入 masterId，源记录隐藏保留。 */
+export async function mergeCustomers(
+  masterId: string,
+  sourceIds: string[],
+): Promise<ActionResult & { masterId?: string }> {
+  await requireProfile()
+  if (!masterId) return { ok: false, error: '请选择要保留的主客户' }
+  const sources = Array.from(new Set(sourceIds.filter((id) => id && id !== masterId)))
+  if (sources.length === 0) return { ok: false, error: '请选择要合并进来的重复记录' }
+  const supabase = await createClient()
+  const { data, error } = await supabase.rpc('merge_customers', {
+    p_master_id: masterId,
+    p_source_ids: sources,
+  })
+  if (error) return { ok: false, error: error.message }
+  revalidatePath('/customers')
+  revalidatePath(`/customers/${masterId}`)
+  revalidatePath('/approvals')
+  return { ok: true, masterId: data ? String(data) : masterId }
+}
+
 /** 将本人负责的客户（管理员可操作任意客户）手动移入公海。 */
 export async function releaseCustomersToPublic(
   ids: string[],

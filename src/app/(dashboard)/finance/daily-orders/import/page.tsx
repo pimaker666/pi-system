@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { requireApproved } from '@/lib/auth'
 import { fetchDailyOrderOptions } from '@/lib/daily-orders-server'
 import { createClient } from '@/lib/supabase/server'
+import { fetchCollaboratingCustomerIds, ownedOrCollaboratingFilter } from '@/lib/customer-collaboration'
 import type { Customer } from '@/types'
 
 export default async function ImportDailyOrdersPage() {
@@ -16,13 +17,20 @@ export default async function ImportDailyOrdersPage() {
   }
 
   const supabase = await createClient()
-  const customersQuery = supabase.from('customers').select('id, name').is('deleted_at', null).eq('pool_status', 'private')
+  const customersQuery = supabase
+    .from('customers')
+    .select('id, name')
+    .is('deleted_at', null)
+    .is('merged_into_id', null)
+    .eq('pool_status', 'private')
+  const collaboratingIds =
+    profile.role === 'admin' ? [] : await fetchCollaboratingCustomerIds(supabase, profile.id)
   const [dailyOptions, customersResult] = await Promise.all([
     fetchDailyOrderOptions(supabase),
-    // 客户可见范围与新建订单页一致：管理员看全部，其余只看自己创建的客户。
+    // 客户可见范围与新建订单页一致：管理员看全部，其余看自己创建与共同跟进的客户。
     profile.role === 'admin'
       ? customersQuery.order('name')
-      : customersQuery.eq('created_by', profile.id).order('name'),
+      : customersQuery.or(ownedOrCollaboratingFilter(profile.id, collaboratingIds)).order('name'),
   ])
   if (customersResult.error) throw new Error(`客户读取失败：${customersResult.error.message}`)
 

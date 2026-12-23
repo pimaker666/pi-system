@@ -29,6 +29,7 @@ export interface CustomerOrderRow {
   total_amount: number
   shipping_fee: number
   status: string
+  salesperson_name_snapshot?: string | null
   items: CustomerOrderLine[]
 }
 
@@ -53,6 +54,7 @@ export function CustomerOrdersTable({ orders, fromCustomerId }: { orders: Custom
           <TableHead>订单号</TableHead>
           <TableHead>平台订单号</TableHead>
           <TableHead>状态</TableHead>
+          <TableHead>开单人</TableHead>
           <TableHead className="text-right">订单金额</TableHead>
         </TableRow>
       </TableHeader>
@@ -85,11 +87,14 @@ export function CustomerOrdersTable({ orders, fromCustomerId }: { orders: Custom
               </TableCell>
               <TableCell>{order.external_order_number || '—'}</TableCell>
               <TableCell>{order.status}</TableCell>
+              <TableCell className="text-sm text-muted-foreground">
+                {order.salesperson_name_snapshot || '—'}
+              </TableCell>
               <TableCell className="text-right tabular-nums">{formatMoney(order.total_amount, order.currency)}</TableCell>
             </TableRow>,
             isOpen ? (
               <TableRow key={`${order.id}-detail`}>
-                <TableCell colSpan={6} className="bg-muted/30 p-3">
+                <TableCell colSpan={7} className="bg-muted/30 p-3">
                   <div className="overflow-x-auto rounded-md border bg-background">
                     <Table>
                       <TableHeader>
@@ -133,7 +138,7 @@ export function CustomerOrdersTable({ orders, fromCustomerId }: { orders: Custom
         })}
         {orders.length === 0 && (
           <TableRow>
-            <TableCell colSpan={6} className="py-12 text-center text-muted-foreground">暂无历史订单</TableCell>
+            <TableCell colSpan={7} className="py-12 text-center text-muted-foreground">暂无历史订单</TableCell>
           </TableRow>
         )}
       </TableBody>

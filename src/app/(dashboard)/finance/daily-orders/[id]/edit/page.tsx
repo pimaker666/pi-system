@@ -7,6 +7,7 @@ import { getBusinessOrderEditConstraints } from '@/lib/actions/business-orders'
 import { requireApproved } from '@/lib/auth'
 import { fetchDailyOrderOptions } from '@/lib/daily-orders-server'
 import { createClient } from '@/lib/supabase/server'
+import { fetchCollaboratingCustomerIds, ownedOrCollaboratingFilter } from '@/lib/customer-collaboration'
 import type {
   BusinessOrderWithDetails,
   Customer,
@@ -54,6 +55,10 @@ export default async function EditBusinessOrderPage({
     (order.status === 'completed' || Boolean(order.closed_at) || Boolean(order.voided_at))
   if (!canEdit && !canInspectLocked) redirect(`/finance/daily-orders/${id}`)
 
+  const collaboratingIds =
+    profile.role === 'admin' || profile.role === 'finance'
+      ? []
+      : await fetchCollaboratingCustomerIds(supabase, profile.id)
   const [
     customersResult,
     customerGroupsResult,
@@ -65,8 +70,8 @@ export default async function EditBusinessOrderPage({
     profile.role === 'finance'
       ? Promise.resolve({ data: [] as Customer[], error: null })
       : profile.role === 'admin'
-        ? supabase.from('customers').select('*').is('deleted_at', null).eq('pool_status', 'private').order('name')
-        : supabase.from('customers').select('*').is('deleted_at', null).eq('pool_status', 'private').eq('created_by', profile.id).order('name'),
+        ? supabase.from('customers').select('*').is('deleted_at', null).is('merged_into_id', null).eq('pool_status', 'private').order('name')
+        : supabase.from('customers').select('*').is('deleted_at', null).is('merged_into_id', null).eq('pool_status', 'private').or(ownedOrCollaboratingFilter(profile.id, collaboratingIds)).order('name'),
     profile.role === 'finance'
       ? Promise.resolve({ data: [] as CustomerGroup[], error: null })
       : supabase.from('customer_groups').select('*').order('name'),
@@ -113,6 +118,9 @@ export default async function EditBusinessOrderPage({
       updated_at: order.updated_at,
       deleted_at: null,
       deleted_by: null,
+      merged_into_id: null,
+      merged_at: null,
+      merged_by: null,
     })
   }
 

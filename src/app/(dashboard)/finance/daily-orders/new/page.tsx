@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { requireApproved } from '@/lib/auth'
 import { fetchDailyOrderOptions } from '@/lib/daily-orders-server'
 import { createClient } from '@/lib/supabase/server'
+import { fetchCollaboratingCustomerIds, ownedOrCollaboratingFilter } from '@/lib/customer-collaboration'
 import type {
   Customer,
   CustomerGroup,
@@ -21,12 +22,20 @@ export default async function NewBusinessOrderPage() {
   }
 
   const supabase = await createClient()
-  const customersQuery = supabase.from('customers').select('*').is('deleted_at', null).eq('pool_status', 'private')
+  const customersQuery = supabase
+    .from('customers')
+    .select('*')
+    .is('deleted_at', null)
+    .is('merged_into_id', null)
+    .eq('pool_status', 'private')
+  const collaboratingIds = ['admin', 'finance'].includes(profile.role)
+    ? []
+    : await fetchCollaboratingCustomerIds(supabase, profile.id)
   const [customersResult, customerGroupsResult, productsResult, productGroupsResult, financialsResult, dailyOptions] =
     await Promise.all([
       ['admin', 'finance'].includes(profile.role)
         ? customersQuery.order('name')
-        : customersQuery.eq('created_by', profile.id).order('name'),
+        : customersQuery.or(ownedOrCollaboratingFilter(profile.id, collaboratingIds)).order('name'),
       supabase.from('customer_groups').select('*').order('name'),
       supabase.from('products').select('*').order('name'),
       supabase.from('product_groups').select('*').order('sort_order'),

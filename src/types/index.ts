@@ -23,6 +23,7 @@ export type ApprovalActionKey =
   | 'void_order'
   | 'cost_override'
   | 'customer.create_duplicate'
+  | 'customer.join_collaborator'
 
 export interface ApprovalCustomerCreationDetail {
   name?: string
@@ -44,6 +45,9 @@ export interface ApprovalCustomerCreationDetail {
     match_types?: string[]
     pool_status?: string
   }>
+  target_customer_id?: string
+  target_customer_name?: string
+  requested_by_name?: string
 }
 export type ApprovalRequestStatus =
   | 'pending'
@@ -105,6 +109,7 @@ export interface ApprovalInboxItem {
   current_step: number
   order_number: string | null
   detail?: ApprovalCustomerCreationDetail | null
+  decision_payload?: Record<string, unknown> | null
   can_decide: boolean
   steps: ApprovalStepView[]
 }
@@ -1961,9 +1966,30 @@ export interface Customer {
   public_released_from_user_id: string | null
   public_released_from_name: string | null
   public_release_reason: string | null
+  /** 重复客户合并：被合并的源记录指向保留的主客户；正常客户为 null。 */
+  merged_into_id: string | null
+  merged_at: string | null
+  merged_by: string | null
   created_by: string | null
   created_at: string
   updated_at: string
+}
+
+export interface CustomerCollaborator {
+  id: string
+  customer_id: string
+  user_id: string
+  added_by: string | null
+  created_at: string
+}
+
+export interface CustomerCollaborationAuditLog {
+  id: string
+  customer_id: string
+  event: 'add_collaborator' | 'remove_collaborator' | 'merge' | 'released_to_public' | 'departure_transfer' | 'approval_join' | string
+  actor_id: string | null
+  detail: Record<string, unknown> | null
+  created_at: string
 }
 
 export interface CustomerSnapshot {

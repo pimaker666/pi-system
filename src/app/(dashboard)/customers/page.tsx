@@ -16,6 +16,7 @@ import { CustomerRecycleBin } from '@/components/customers/customer-recycle-bin'
 import { PublicCustomerPool } from '@/components/customers/public-customer-pool'
 import { CustomerDuplicateCheck } from '@/components/customers/customer-duplicate-check'
 import type {
+  CustomerCollaboratorMap,
   CustomerOrderStatsMap,
   CustomerRow,
   CustomerSortField,
@@ -46,7 +47,11 @@ async function fetchCustomerOrderStats(
 ): Promise<CustomerOrderStatsMap> {
   return unstable_cache(
     async () => {
-      const { data: customerRows } = await supabase.from('customers').select('id').is('deleted_at', null)
+      const { data: customerRows } = await supabase
+        .from('customers')
+        .select('id')
+        .is('deleted_at', null)
+        .is('merged_into_id', null)
       const ids = ((customerRows ?? []) as Array<{ id: string }>).map((row) => row.id)
       if (ids.length === 0) return {} as CustomerOrderStatsMap
       const { data } = await supabase.rpc('get_customer_order_stats', { p_customer_ids: ids })
@@ -91,9 +96,10 @@ async function fetchCustomerOrderStats(
 export default async function CustomersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; group?: string; country?: string; owner?: string; amountMin?: string; amountMax?: string; lastOrderFrom?: string; lastOrderTo?: string; sortBy?: string; sortDirection?: string; view?: string; pool?: string }>
+  searchParams: Promise<{ q?: string; group?: string; country?: string; owner?: string; amountMin?: string; amountMax?: string; lastOrderFrom?: string; lastOrderTo?: string; sortBy?: string; sortDirection?: string; view?: string; pool?: string; mine?: string }>
 }) {
-  const { q, group, country, owner, amountMin, amountMax, lastOrderFrom, lastOrderTo, sortBy: rawSortBy, sortDirection: rawSortDirection, view, pool } = await searchParams
+  const rawParams = await searchParams
+  const { q, group, country, owner, amountMin, amountMax, lastOrderFrom, lastOrderTo, sortBy: rawSortBy, sortDirection: rawSortDirection, view, pool } = rawParams
   // 分组/国家/账号支持多选（逗号分隔），空数组 = 全部
   const splitParam = (value: string | undefined) => value?.split(',').filter(Boolean) ?? []
   const groupValues = splitParam(group)
@@ -105,6 +111,9 @@ export default async function CustomersPage({
   const sortDirection = rawSortDirection === 'asc' ? 'asc' : 'desc'
   const isTrash = view === 'trash'
   const isPublicPool = !isTrash && pool === 'public'
+  const mine = !isTrash && !isPublicPool && (rawParams.mine === 'owned' || rawParams.mine === 'collab')
+    ? rawParams.mine
+    : null
   const profile = await getCurrentProfile()
   const isAdmin = profile?.role === 'admin'
   // 回收站仅管理员可见：入口隐藏 + 直链访问弹回列表。
@@ -114,6 +123,7 @@ export default async function CustomersPage({
   let customerQuery = supabase
     .from('customers')
     .select('*, customer_groups(name)')
+    .is('merged_into_id', null)
     .order(isTrash ? 'deleted_at' : isPublicPool ? 'public_released_at' : 'created_at', { ascending: false })
 
   customerQuery = isTrash
@@ -138,8 +148,22 @@ export default async function CustomersPage({
     }
     if (countryValues.length > 0) customerQuery = customerQuery.in('country', countryValues)
   }
-  if (isAdmin && !isTrash && !isPublicPool && ownerValues.length > 0) {
+  if (isAdmin && !isTrash && !isPublicPool && ownerValues.length > 0 && !mine) {
     customerQuery = customerQuery.in('created_by', ownerValues)
+  }
+  if (mine && profile) {
+    if (mine === 'owned') {
+      customerQuery = customerQuery.eq('created_by', profile.id)
+    } else {
+      const { data: collabRows } = await supabase
+        .from('customer_collaborators')
+        .select('customer_id')
+        .eq('user_id', profile.id)
+      const collabIds = (collabRows ?? []).map((row: { customer_id: string }) => row.customer_id)
+      customerQuery = collabIds.length
+        ? customerQuery.in('id', collabIds)
+        : customerQuery.eq('id', '00000000-0000-0000-0000-000000000000')
+    }
   }
 
   const [
@@ -161,6 +185,7 @@ export default async function CustomersPage({
       .from('customers')
       .select('country')
       .is('deleted_at', null)
+      .is('merged_into_id', null)
       .eq('pool_status', isPublicPool ? 'public' : 'private'),
     supabase
       .from('finance_customer_commission_tags')
@@ -171,11 +196,13 @@ export default async function CustomersPage({
       .from('customers')
       .select('id', { count: 'exact', head: true })
       .is('deleted_at', null)
+      .is('merged_into_id', null)
       .eq('pool_status', 'private'),
     supabase
       .from('customers')
       .select('id', { count: 'exact', head: true })
       .is('deleted_at', null)
+      .is('merged_into_id', null)
       .eq('pool_status', 'public'),
   ])
 
@@ -198,6 +225,35 @@ export default async function CustomersPage({
     Profile,
     'id' | 'full_name' | 'email' | 'chinese_name' | 'role' | 'status'
   >[]
+  const profileNameMap = new Map(profiles.map((item) => [item.id, displayProfileName(item)]))
+
+  // 列表归属列展示共同跟进人（仅当前可见客户）
+  const collaboratorsByCustomer: CustomerCollaboratorMap = {}
+  if (!isTrash && customers.length > 0) {
+    const visibleIds = customers.map((customer) => customer.id)
+    const chunks: string[][] = []
+    for (let index = 0; index < visibleIds.length; index += 100) {
+      chunks.push(visibleIds.slice(index, index + 100))
+    }
+    const results = await Promise.all(
+      chunks.map((chunk) =>
+        supabase
+          .from('customer_collaborators')
+          .select('customer_id, user_id')
+          .in('customer_id', chunk),
+      ),
+    )
+    for (const result of results) {
+      for (const row of (result.data ?? []) as Array<{ customer_id: string; user_id: string }>) {
+        const list = collaboratorsByCustomer[row.customer_id] ?? []
+        list.push({
+          userId: row.user_id,
+          name: profileNameMap.get(row.user_id) ?? '未知账号',
+        })
+        collaboratorsByCustomer[row.customer_id] = list
+      }
+    }
+  }
 
   const statsMap: CustomerOrderStatsMap =
     !isTrash && customers.length > 0 && profile
@@ -276,6 +332,17 @@ export default async function CustomersPage({
     }
   }
 
+  const mineHref = (value: 'owned' | 'collab' | null) => {
+    const params = new URLSearchParams()
+    for (const [key, raw] of Object.entries(rawParams)) {
+      if (!raw || key === 'view' || key === 'pool' || key === 'mine' || key === 'owner') continue
+      params.set(key, raw)
+    }
+    if (value) params.set('mine', value)
+    const qs = params.toString()
+    return qs ? `/customers?${qs}` : '/customers'
+  }
+
   const viewTab = (href: string, active: boolean, label: string) => (
     <Link
       href={href}
@@ -338,9 +405,14 @@ export default async function CustomersPage({
         </>
       ) : (
         <>
+          <div className="flex flex-wrap items-center gap-1 rounded-md border p-0.5 w-fit">
+            {viewTab(mineHref(null), !mine, '全部私海')}
+            {viewTab(mineHref('owned'), mine === 'owned', '我负责的')}
+            {viewTab(mineHref('collab'), mine === 'collab', '我共同跟进的')}
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-4 py-2.5 text-xs text-muted-foreground">
             <span>
-              <b className="font-medium text-foreground">私海客户</b>：仅归属人、上级主管与管理员可见
+              <b className="font-medium text-foreground">私海客户</b>：主负责人、共同跟进人、上级主管与管理员可见
             </span>
             <span className="flex flex-wrap items-center gap-3">
               <span className="inline-flex items-center gap-1.5">
@@ -370,6 +442,7 @@ export default async function CustomersPage({
             sortBy={sortBy}
             sortDirection={sortDirection}
             currentUserId={profile?.id}
+            collaboratorsByCustomer={collaboratorsByCustomer}
           />
         </>
       )}

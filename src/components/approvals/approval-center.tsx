@@ -123,6 +123,20 @@ function CustomerCreationDetailBlock({
           </div>
         ))}
       </div>
+      {detail.target_customer_id && (
+        <div className="flex flex-wrap items-center gap-2 rounded border border-blue-200 bg-blue-50/70 px-2.5 py-2 text-blue-900">
+          <span className="font-medium">共同跟进目标客户：</span>
+          <Link
+            href={`/customers/${detail.target_customer_id}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold underline-offset-2 hover:underline"
+          >
+            {detail.target_customer_name || detail.name || '查看目标客户'}
+            <ArrowUpRight className="ml-0.5 inline h-3 w-3" />
+          </Link>
+        </div>
+      )}
       {detail.contact_exception_reason && (
         <div className="rounded border border-amber-200 bg-amber-50 px-2.5 py-2 text-amber-900">
           <span className="font-medium">联系方式例外原因：</span>
@@ -217,6 +231,8 @@ export function ApprovalCenter({
     value: 'approve' | 'reject'
   } | null>(null)
   const [note, setNote] = useState('')
+  const [approveMode, setApproveMode] = useState<'join' | 'independent'>('join')
+  const [joinTargetId, setJoinTargetId] = useState('')
 
   const reimbursementTodos = sideTodos.filter((todo) => todo.label.includes('报销'))
   const leaveTodoCount = sideTodos.length - reimbursementTodos.length
@@ -238,6 +254,11 @@ export function ApprovalCenter({
   function openDecision(item: ApprovalInboxItem, value: 'approve' | 'reject') {
     setDecision({ item, value })
     setNote('')
+    const privateMatches = (item.detail?.duplicate_matches ?? []).filter(
+      (match) => match.pool_status === 'private' && match.id,
+    )
+    setJoinTargetId(privateMatches[0]?.id ?? '')
+    setApproveMode(privateMatches.length > 0 || item.action_key !== 'customer.create_duplicate' ? 'join' : 'independent')
   }
 
   function submitDecision() {
@@ -246,11 +267,23 @@ export function ApprovalCenter({
       toast.error('驳回时必须填写原因')
       return
     }
+    const isDuplicateCreation = decision.item.action_key === 'customer.create_duplicate'
+    if (decision.value === 'approve' && isDuplicateCreation && approveMode === 'join' && !joinTargetId) {
+      toast.error('通过并加入共同跟进时必须选择目标客户')
+      return
+    }
+    const decisionPayload =
+      decision.value === 'approve' && isDuplicateCreation
+        ? approveMode === 'join'
+          ? { mode: 'join' as const, target_customer_id: joinTargetId }
+          : { mode: 'independent' as const }
+        : null
     startTransition(async () => {
       const result = await decideApproval({
         request_id: decision.item.id,
         decision: decision.value,
         note: note.trim() || undefined,
+        decision_payload: decisionPayload,
       })
       if (!result.ok) {
         toast.error(result.error ?? '审批失败')
@@ -265,7 +298,9 @@ export function ApprovalCenter({
           ? '已驳回'
           : result.status === 'pending'
             ? '已通过，等待下一级审核'
-            : '已通过，业务动作已自动执行',
+            : decisionPayload?.mode === 'join'
+              ? '已通过，申请人已加入共同跟进'
+              : '已通过，业务动作已自动执行',
       )
       setDecision(null)
       router.refresh()
@@ -403,6 +438,14 @@ export function ApprovalCenter({
                       </p>
                     )}
                     {item.detail && <CustomerCreationDetailBlock detail={item.detail} />}
+                    {item.decision_payload && typeof item.decision_payload.mode === 'string' && (
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        处理方式：
+                        {item.decision_payload.mode === 'join'
+                          ? '通过并加入共同跟进'
+                          : '通过并新建独立客户'}
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -411,6 +454,14 @@ export function ApprovalCenter({
                     <Button asChild variant="ghost" size="sm">
                       <Link href={href} target="_blank" rel="noopener noreferrer">
                         查看订单
+                        <ArrowUpRight className="h-4 w-4" />
+                      </Link>
+                    </Button>
+                  )}
+                  {item.action_key === 'customer.join_collaborator' && item.entity_id && (
+                    <Button asChild variant="ghost" size="sm">
+                      <Link href={`/customers/${item.entity_id}`} target="_blank" rel="noopener noreferrer">
+                        查看目标客户
                         <ArrowUpRight className="h-4 w-4" />
                       </Link>
                     </Button>
@@ -573,13 +624,155 @@ export function ApprovalCenter({
             <DialogTitle>{decision?.value === 'approve' ? '通过审批' : '驳回审批'}</DialogTitle>
             <DialogDescription>
               {decision?.value === 'approve'
-                ? '通过后系统会立即自动执行业务动作；如执行失败可在列表中重试。'
+                ? decision.item.action_key === 'customer.join_collaborator'
+                  ? '通过后申请人将立即加入该客户的共同跟进，可查看客户资料与全部订单。'
+                  : '通过后系统会立即自动执行业务动作；如执行失败可在列表中重试。'
                 : '驳回后申请不会执行，发起人可修改后重新提交。'}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
             <p className="text-sm font-medium">{decision?.item.summary}</p>
             {decision?.item.detail && <CustomerCreationDetailBlock detail={decision.item.detail} />}
+            {decision?.value === 'approve' &&
+              decision.item.action_key === 'customer.create_duplicate' && (
+                <div className="space-y-2 rounded-lg border bg-slate-50/70 p-3">
+                  <p className="text-sm font-semibold">选择通过方式</p>
+                  {(() => {
+                    const privateMatches = (decision.item.detail?.duplicate_matches ?? []).filter(
+                      (match) => match.pool_status === 'private' && match.id,
+                    )
+                    const joinDisabled = privateMatches.length === 0
+                    return (
+                      <>
+                        <button
+                          type="button"
+                          disabled={joinDisabled || pending}
+                          onClick={() => setApproveMode('join')}
+                          className={cn(
+                            'flex w-full gap-3 rounded-md border-2 bg-card p-3 text-left transition',
+                            approveMode === 'join'
+                              ? 'border-primary/70 ring-1 ring-primary/20'
+                              : 'border-transparent hover:border-slate-200',
+                            joinDisabled && 'cursor-not-allowed opacity-60',
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border',
+                              approveMode === 'join'
+                                ? 'border-primary bg-primary text-primary-foreground'
+                                : 'border-slate-300',
+                            )}
+                          >
+                            {approveMode === 'join' && <Check className="h-3 w-3" />}
+                          </span>
+                          <span className="min-w-0 flex-1 space-y-1">
+                            <span className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
+                              通过并加入共同跟进
+                              <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">
+                                推荐 · 默认
+                              </span>
+                            </span>
+                            <span className="block text-xs leading-relaxed text-muted-foreground">
+                              把申请人加为所选客户的共同跟进人，不新建客户记录。申请里填写的资料仅用于补全主客户的空字段，不覆盖已有内容；订单与业绩提成归属不变。
+                            </span>
+                            {approveMode === 'join' && !joinDisabled && (
+                              <span className="mt-2 block space-y-1.5">
+                                <span className="block text-xs font-medium text-foreground">
+                                  选择要加入的目标客户
+                                </span>
+                                {privateMatches.map((match) => {
+                                  const selectedTarget = joinTargetId === match.id
+                                  return (
+                                    <span
+                                      key={match.id}
+                                      role="button"
+                                      tabIndex={0}
+                                      onClick={(event) => {
+                                        event.stopPropagation()
+                                        setJoinTargetId(match.id ?? '')
+                                      }}
+                                      onKeyDown={(event) => {
+                                        if (event.key === 'Enter' || event.key === ' ') {
+                                          event.preventDefault()
+                                          event.stopPropagation()
+                                          setJoinTargetId(match.id ?? '')
+                                        }
+                                      }}
+                                      className={cn(
+                                        'flex cursor-pointer items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-xs',
+                                        selectedTarget
+                                          ? 'border-primary bg-primary/5'
+                                          : 'border-slate-200 bg-white hover:border-slate-300',
+                                      )}
+                                    >
+                                      <span className="font-medium text-foreground">
+                                        {match.name ?? '未知客户'}
+                                      </span>
+                                      <span
+                                        className={cn(
+                                          'flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border',
+                                          selectedTarget
+                                            ? 'border-primary bg-primary text-primary-foreground'
+                                            : 'border-slate-300',
+                                        )}
+                                      >
+                                        {selectedTarget && <Check className="h-2.5 w-2.5" />}
+                                      </span>
+                                    </span>
+                                  )
+                                })}
+                              </span>
+                            )}
+                            {joinDisabled && (
+                              <span className="block text-xs text-amber-700">
+                                查重命中里没有可加入的私海客户，请改用「新建独立客户」。
+                              </span>
+                            )}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={pending}
+                          onClick={() => setApproveMode('independent')}
+                          className={cn(
+                            'flex w-full gap-3 rounded-md border-2 bg-card p-3 text-left transition',
+                            approveMode === 'independent'
+                              ? 'border-primary/70 ring-1 ring-primary/20'
+                              : 'border-transparent hover:border-slate-200',
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border',
+                              approveMode === 'independent'
+                                ? 'border-primary bg-primary text-primary-foreground'
+                                : 'border-slate-300',
+                            )}
+                          >
+                            {approveMode === 'independent' && <Check className="h-3 w-3" />}
+                          </span>
+                          <span className="min-w-0 flex-1 space-y-1">
+                            <span className="text-sm font-semibold">通过并新建独立客户</span>
+                            <span className="block text-xs leading-relaxed text-muted-foreground">
+                              按原逻辑创建一条新的私海客户，归属申请人。仅在确认不是同一位客户时使用，可能继续产生重复记录与订单分散。
+                            </span>
+                          </span>
+                        </button>
+                      </>
+                    )
+                  })()}
+                  {approveMode === 'join' && joinTargetId && (
+                    <p className="text-xs text-muted-foreground">
+                      当前选择：加入共同跟进 → 目标客户「
+                      {(decision.item.detail?.duplicate_matches ?? []).find(
+                        (match) => match.id === joinTargetId,
+                      )?.name ?? '已选客户'}
+                      」
+                    </p>
+                  )}
+                </div>
+              )}
             <Textarea
               value={note}
               disabled={pending}

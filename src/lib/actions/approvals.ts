@@ -7,13 +7,32 @@ import { requireAdmin, requireApproved } from '@/lib/auth'
 import type { ActionResult } from './products'
 import type { ApprovalActionKey, UserRole } from '@/types'
 
+const decisionPayloadSchema = z
+  .object({
+    mode: z.enum(['join', 'independent']),
+    target_customer_id: z.string().uuid('目标客户无效').optional(),
+  })
+  .strict()
+
 const decideSchema = z
   .object({
     request_id: z.string().uuid('审批请求无效'),
     decision: z.enum(['approve', 'reject']),
     note: z.string().trim().max(1000, '审批说明不能超过 1000 字').optional().default(''),
+    decision_payload: decisionPayloadSchema.nullable().optional(),
   })
   .superRefine((value, ctx) => {
+    if (
+      value.decision === 'approve' &&
+      value.decision_payload?.mode === 'join' &&
+      !value.decision_payload.target_customer_id
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['decision_payload'],
+        message: '通过并加入共同跟进时必须选择目标客户',
+      })
+    }
     if (value.decision === 'reject' && !value.note) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -32,6 +51,7 @@ const saveRuleSchema = z
       'void_order',
       'cost_override',
       'customer.create_duplicate',
+      'customer.join_collaborator',
     ]),
     name: z.string().trim().min(1, '请输入规则名称').max(80, '规则名称最多 80 字'),
     enabled: z.boolean(),
@@ -64,16 +84,21 @@ export async function decideApproval(input: {
   request_id: string
   decision: 'approve' | 'reject'
   note?: string
+  decision_payload?: {
+    mode: 'join' | 'independent'
+    target_customer_id?: string
+  } | null
 }): Promise<ActionResult & { status?: string }> {
   await requireApproved()
   const parsed = decideSchema.safeParse(input)
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? '审批内容无效' }
 
   const supabase = await createClient()
-  const { data, error } = await supabase.rpc('approval_decide', {
+  const { data, error } = await supabase.rpc('approval_decide_v2', {
     p_request_id: parsed.data.request_id,
     p_decision: parsed.data.decision,
     p_note: parsed.data.note || null,
+    p_decision_payload: parsed.data.decision_payload ?? null,
   })
   if (error) return { ok: false, error: error.message }
 

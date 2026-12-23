@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from 'react'
 import Link from 'next/link'
-import { CheckCircle2, Loader2, Search } from 'lucide-react'
+import { CheckCircle2, Loader2, Search, UserPlus } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -15,7 +15,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { checkCustomerDuplicates } from '@/lib/actions/customers'
+import { checkCustomerDuplicates, requestJoinCustomer } from '@/lib/actions/customers'
 import {
   duplicateMatchLabels,
   type DuplicateCustomerMatch,
@@ -27,6 +27,7 @@ export function CustomerDuplicateCheck() {
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
   const [matches, setMatches] = useState<DuplicateCustomerMatch[] | null>(null)
+  const [requestedIds, setRequestedIds] = useState<Set<string>>(new Set())
   const [pending, startTransition] = useTransition()
 
   function runCheck(event: React.FormEvent) {
@@ -57,6 +58,24 @@ export function CustomerDuplicateCheck() {
     setEmail('')
     setPhone('')
     setMatches(null)
+    setRequestedIds(new Set())
+  }
+
+  function requestJoin(match: DuplicateCustomerMatch) {
+    startTransition(async () => {
+      const result = await requestJoinCustomer({
+        customerId: match.id,
+        name: name.trim() || undefined,
+        email: email.trim() || undefined,
+        phone: phone.trim() || undefined,
+      })
+      if (!result.ok) {
+        toast.error(result.error ?? '提交申请失败')
+        return
+      }
+      setRequestedIds((current) => new Set(current).add(match.id))
+      toast.success('已提交共同跟进申请，等待管理员审批')
+    })
   }
 
   return (
@@ -175,15 +194,40 @@ export function CustomerDuplicateCheck() {
                             <Badge variant="secondary">私海客户</Badge>
                           )}
                         </div>
-                        {match.can_claim && (
-                          <Button asChild size="sm" variant="outline">
-                            <Link
-                              href={`/customers?pool=public&q=${encodeURIComponent(match.name)}`}
-                            >
-                              去公海捡入
-                            </Link>
-                          </Button>
-                        )}
+                        <div className="flex flex-wrap items-center gap-2">
+                          {match.can_claim && (
+                            <Button asChild size="sm" variant="outline">
+                              <Link
+                                href={`/customers?pool=public&q=${encodeURIComponent(match.name)}`}
+                              >
+                                去公海捡入
+                              </Link>
+                            </Button>
+                          )}
+                          {match.pool_status === 'private' && match.is_owner && (
+                            <Badge variant="secondary">我是主负责人</Badge>
+                          )}
+                          {match.pool_status === 'private' && match.is_collaborator && (
+                            <Badge variant="secondary">已在共同跟进</Badge>
+                          )}
+                          {match.pool_status === 'private' &&
+                            !match.is_owner &&
+                            !match.is_collaborator && (
+                              <Button
+                                size="sm"
+                                variant={requestedIds.has(match.id) ? 'secondary' : 'default'}
+                                disabled={pending || requestedIds.has(match.id)}
+                                onClick={() => requestJoin(match)}
+                              >
+                                {requestedIds.has(match.id) ? (
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                ) : (
+                                  <UserPlus className="h-3.5 w-3.5" />
+                                )}
+                                {requestedIds.has(match.id) ? '已申请，待审批' : '申请共同跟进'}
+                              </Button>
+                            )}
+                        </div>
                       </div>
                       <div className="mt-2 flex flex-wrap items-center gap-1.5">
                         {duplicateMatchLabels(match.match_types).map((label) => (
