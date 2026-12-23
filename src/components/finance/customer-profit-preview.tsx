@@ -21,6 +21,7 @@ import type {
   BusinessLineViewKey,
   CustomerCountryAnalysisView,
   CustomerProfitAnalysisView,
+  CustomerQuadrantPointView,
 } from '@/lib/customer-profit-view'
 import {
   profitRangeLabel,
@@ -772,6 +773,11 @@ function QuadrantPanel({
   hidden: boolean
 }) {
   const { quadrant } = analysis
+  const [hovered, setHovered] = useState<{
+    point: CustomerQuadrantPointView
+    cx: number
+    cy: number
+  } | null>(null)
   const width = 680
   const height = 380
   const padding = { top: 26, right: 40, bottom: 52, left: 64 }
@@ -846,6 +852,18 @@ function QuadrantPanel({
     if (highMargin) return '#d97706'
     return '#94a3b8'
   }
+  const marks = quadrant.points.map((point) => {
+    const radius = 4 + Math.min(4, Math.sqrt(point.received / maxReceived) * 4)
+    const plottedMargin = Math.min(rawMaxY, Math.max(rawMinY, point.marginValue))
+    return {
+      point,
+      radius,
+      cx: plotX(point.xValue),
+      cy: plotY(plottedMargin),
+      color: pointColor(point),
+      href: point.customerId ? `/customers/${point.customerId}` : null,
+    }
+  })
 
   const summary = [
     { key: 'core', label: '核心客户', note: '高实收 · 高利润', className: 'text-emerald-700 bg-emerald-50' },
@@ -877,12 +895,13 @@ function QuadrantPanel({
             <HiddenBlock />
           </div>
         ) : (
-          <svg
-            viewBox={`0 0 ${width} ${height}`}
-            className="h-auto w-full"
-            role="img"
-            aria-label="客户利润四象限散点图"
-          >
+          <div className="relative">
+            <svg
+              viewBox={`0 0 ${width} ${height}`}
+              className="h-auto w-full"
+              role="img"
+              aria-label="客户利润四象限散点图"
+            >
             <rect
               x={splitX}
               y={padding.top}
@@ -1004,24 +1023,51 @@ function QuadrantPanel({
               低实收 · 低利润
             </text>
 
-            {quadrant.points.map((point) => {
-              const radius = 4 + Math.min(4, Math.sqrt(point.received / maxReceived) * 4)
-              const plottedMargin = Math.min(rawMaxY, Math.max(rawMinY, point.marginValue))
-              return (
-                <circle
-                  key={point.key}
-                  cx={plotX(point.xValue)}
-                  cy={plotY(plottedMargin)}
-                  r={radius}
-                  fill={pointColor(point)}
-                  fillOpacity="0.7"
-                  stroke="#ffffff"
-                  strokeWidth="1.2"
+            {marks.map((mark) => {
+              const active = hovered?.point.key === mark.point.key
+              const showTooltip = () =>
+                setHovered({ point: mark.point, cx: mark.cx, cy: mark.cy })
+              const hideTooltip = () =>
+                setHovered((current) =>
+                  current?.point.key === mark.point.key ? null : current,
+                )
+              const dot = (
+                <>
+                  <circle cx={mark.cx} cy={mark.cy} r={mark.radius + 5} fill="transparent" />
+                  <circle
+                    cx={mark.cx}
+                    cy={mark.cy}
+                    r={active ? mark.radius + 1 : mark.radius}
+                    fill={mark.color}
+                    fillOpacity={active ? 0.95 : 0.7}
+                    stroke="#ffffff"
+                    strokeWidth="1.2"
+                  />
+                </>
+              )
+              return mark.href ? (
+                <a
+                  key={mark.point.key}
+                  href={mark.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="cursor-pointer"
+                  aria-label={`${mark.point.name}：实收 ${money(mark.point.received)}，利润 ${money(mark.point.profit)}，利润率 ${percent(mark.point.marginValue)}，点击在新页面打开客户详情`}
+                  onMouseEnter={showTooltip}
+                  onMouseLeave={hideTooltip}
+                  onFocus={showTooltip}
+                  onBlur={hideTooltip}
                 >
-                  <title>
-                    {`${point.name}：实收 ${money(point.received)}，利润 ${money(point.profit)}，利润率 ${percent(point.marginValue)}`}
-                  </title>
-                </circle>
+                  {dot}
+                </a>
+              ) : (
+                <g
+                  key={mark.point.key}
+                  onMouseEnter={showTooltip}
+                  onMouseLeave={hideTooltip}
+                >
+                  {dot}
+                </g>
               )
             })}
             <text
@@ -1034,10 +1080,41 @@ function QuadrantPanel({
               客户实收（元，对数刻度）
             </text>
           </svg>
+            {hovered && (
+              <div
+                className="pointer-events-none absolute z-10 w-max max-w-56 rounded-lg border bg-popover/95 px-3 py-2 text-xs shadow-lg backdrop-blur"
+                style={{
+                  left: `${(hovered.cx / width) * 100}%`,
+                  top: `${(hovered.cy / height) * 100}%`,
+                  transform: `translate(${
+                    hovered.cx / width < 0.24
+                      ? '0'
+                      : hovered.cx / width > 0.76
+                        ? '-100%'
+                        : '-50%'
+                  }, ${hovered.cy / height < 0.28 ? '14px' : 'calc(-100% - 14px)'})`,
+                }}
+              >
+                <div className="break-words text-sm font-semibold text-foreground">
+                  {hovered.point.name}
+                </div>
+                <div className="mt-1 space-y-0.5 tabular-nums text-muted-foreground">
+                  <div>实收 {money(hovered.point.received)}</div>
+                  <div>利润 {money(hovered.point.profit)}</div>
+                  <div>利润率 {percent(hovered.point.marginValue)}</div>
+                </div>
+                <div className="mt-1 text-[11px] text-primary">
+                  {hovered.point.customerId
+                    ? '点击在新页面打开客户详情'
+                    : '未绑定客户，无法打开客户详情'}
+                </div>
+              </div>
+            )}
+          </div>
         )}
         {sortedMargins.length >= 8 && (
           <p className="mt-1 text-[13px] text-muted-foreground">
-            横轴以客户实收中位数为界分成左右等宽两段、各自按对数刻度展开；纵轴按 P5–P95 展示，超出范围的客户贴边绘制；悬停散点可查看真实利润率。
+            横轴以客户实收中位数为界分成左右等宽两段、各自按对数刻度展开；纵轴按 P5–P95 展示，超出范围的客户贴边绘制；悬停散点可查看客户名称与真实利润率，点击散点在新页面打开该客户详情。
           </p>
         )}
         {labels.length > 0 && (

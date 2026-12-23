@@ -82,10 +82,14 @@ test('客户利润视图剔除完整客户明细，四象限只保留渲染字�
   assert.deepEqual(
     view.quadrant.points.map((point) => Object.keys(point).sort()),
     [
-      ['key', 'marginValue', 'name', 'profit', 'received', 'xValue'],
-      ['key', 'marginValue', 'name', 'profit', 'received', 'xValue'],
-      ['key', 'marginValue', 'name', 'profit', 'received', 'xValue'],
+      ['customerId', 'key', 'marginValue', 'name', 'profit', 'received', 'xValue'],
+      ['customerId', 'key', 'marginValue', 'name', 'profit', 'received', 'xValue'],
+      ['customerId', 'key', 'marginValue', 'name', 'profit', 'received', 'xValue'],
     ],
+  )
+  assert.deepEqual(
+    view.quadrant.points.map((point) => point.customerId),
+    ['customer-1', 'customer-2', 'customer-3'],
   )
   assert.deepEqual(
     view.quadrant.points.map((point) => point.name),

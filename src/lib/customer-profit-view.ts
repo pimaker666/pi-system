@@ -15,7 +15,7 @@ export type BusinessLineViewKey = 'all' | 'cn' | 'intl'
 /** 四象限散点前端只需要这几个字段，不再把整份客户明细传到浏览器。 */
 export type CustomerQuadrantPointView = Pick<
   CustomerQuadrantPoint,
-  'key' | 'name' | 'received' | 'profit' | 'marginValue' | 'xValue'
+  'key' | 'customerId' | 'name' | 'received' | 'profit' | 'marginValue' | 'xValue'
 >
 
 export type CustomerProfitQuadrantView = Omit<
@@ -69,6 +69,7 @@ export function toCustomerProfitAnalysisView(
       excludedCount: quadrant.excludedCount,
       points: quadrant.points.map((point) => ({
         key: point.key,
+        customerId: point.customerId,
         name: point.name,
         received: point.received,
         profit: point.profit,
