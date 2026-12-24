@@ -11,6 +11,21 @@ import {
 
 export const UNGROUPED_CATEGORY_LABEL = '(未分类)'
 
+/** 非实际品类的汇总分组，仅从四象限散点分析中剔除，不影响其他品类汇总口径。 */
+export const QUADRANT_EXCLUDED_CATEGORY_NAMES = ['其他', '其他费用'] as const
+const QUADRANT_EXCLUDED_CATEGORY_NAME_SET = new Set<string>(QUADRANT_EXCLUDED_CATEGORY_NAMES)
+
+export function filterRowsForCategoryQuadrant(
+  rows: BusinessOrderProfitRow[],
+): BusinessOrderProfitRow[] {
+  return rows.filter((row) => {
+    const groupId = row.product_group_id?.trim()
+    if (!groupId) return true
+    const name = row.product_group_name?.trim()
+    return !name || !QUADRANT_EXCLUDED_CATEGORY_NAME_SET.has(name)
+  })
+}
+
 /** 发货分类固定顺序，与订单录入/提成规则口径一致；未填写归入「未分类」。 */
 export const SHIPPING_CATEGORY_OPTIONS = [
   { key: 'stock', label: '现货' },

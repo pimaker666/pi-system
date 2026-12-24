@@ -5,6 +5,7 @@ import {
   buildProductCategoryProfitAnalysis,
   filterRowsByShippingCategory,
   filterRowsByShippingGroup,
+  filterRowsForCategoryQuadrant,
   summarizeShippingCategories,
 } from '../src/lib/product-category-profit-analysis.ts'
 import type { BusinessOrderProfitRow } from '../src/lib/business-order-profit-query.ts'
@@ -220,4 +221,69 @@ test('品类四象限以实收中位数和整体加权利润率分界', () => {
     potential: 0,
     longTail: 1,
   })
+})
+
+test('四象限剔除「其他」「其他费用」，分界与统计按剩余品类重算', () => {
+  const quadrantRows: BusinessOrderProfitRow[] = [
+    row({
+      order_id: 'custom-a',
+      product_name: '面膜',
+      product_sku: 'MASK-1',
+      product_group_id: 'group-1',
+      product_group_name: '面膜品类',
+      shipping_category: 'custom',
+      received_amount: 1000,
+      profit_amount: 300,
+    }),
+    row({
+      order_id: 'custom-b',
+      product_name: '其他',
+      product_sku: 'OTHER-1',
+      product_group_id: 'group-other',
+      product_group_name: '其他',
+      shipping_category: 'custom',
+      received_amount: 9000,
+      profit_amount: 900,
+    }),
+    row({
+      order_id: 'custom-c',
+      product_name: '其他费用',
+      product_sku: 'FEE-1',
+      product_group_id: 'group-fee',
+      product_group_name: '其他费用',
+      shipping_category: 'custom',
+      received_amount: 8000,
+      profit_amount: 800,
+    }),
+    row({
+      order_id: 'custom-d',
+      product_name: '精华',
+      product_sku: 'SER-1',
+      product_group_id: 'group-2',
+      product_group_name: '精华品类',
+      shipping_category: 'custom',
+      received_amount: 500,
+      profit_amount: 50,
+    }),
+  ]
+
+  // 其他分析口径不受四象限剔除影响
+  assert.equal(buildProductCategoryProfitAnalysis(quadrantRows).totals.received, 18500)
+
+  const quadrant = buildProductCategoryProfitAnalysis(
+    filterRowsForCategoryQuadrant(quadrantRows),
+  ).quadrant
+  assert.deepEqual(
+    quadrant.points.map((point) => point.name).sort(),
+    ['精华品类', '面膜品类'].sort(),
+  )
+  assert.equal(quadrant.amountSplit, 750)
+  assert.equal(quadrant.marginSplit, 23.3333)
+  assert.deepEqual(quadrant.counts, {
+    core: 1,
+    scale: 0,
+    potential: 0,
+    longTail: 1,
+  })
+  assert.equal(quadrant.excludedCount, 0)
 })

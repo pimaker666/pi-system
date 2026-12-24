@@ -22,6 +22,7 @@ import {
   buildProductCategoryProfitAnalysis,
   filterRowsByShippingCategory,
   filterRowsByShippingGroup,
+  filterRowsForCategoryQuadrant,
   summarizeShippingCategories,
   type ProductCategoryProfitAnalysis,
   type ProductCategoryQuadrant,
@@ -1173,7 +1174,7 @@ function QuadrantPanel({
         />
       </div>
       <p className="border-t px-5 py-3 text-[13px] text-muted-foreground">
-        外采与未分类不计入这两张图；板块划分不受上方发货分类筛选影响。
+        外采、未分类及「其他」「其他费用」不计入这两张图；板块划分不受上方发货分类筛选影响。
       </p>
     </section>
   )
@@ -1222,14 +1223,16 @@ export function ProductProfitPreview({
   )
   const customQuadrant = useMemo(
     () =>
-      buildProductCategoryProfitAnalysis(filterRowsByShippingGroup(lineRows, 'custom'))
-        .quadrant,
+      buildProductCategoryProfitAnalysis(
+        filterRowsForCategoryQuadrant(filterRowsByShippingGroup(lineRows, 'custom')),
+      ).quadrant,
     [lineRows],
   )
   const stockQuadrant = useMemo(
     () =>
-      buildProductCategoryProfitAnalysis(filterRowsByShippingGroup(lineRows, 'stock'))
-        .quadrant,
+      buildProductCategoryProfitAnalysis(
+        filterRowsForCategoryQuadrant(filterRowsByShippingGroup(lineRows, 'stock')),
+      ).quadrant,
     [lineRows],
   )
   const shippingColumns = useMemo(
