@@ -4,7 +4,7 @@
 > 发布与数据库迁移的完整命令以 `docs/RELEASE-RUNBOOK.md` 为准，
 > 接手背景、当前版本状态与历史坑见 `AI-HANDOFF.md`，硬性红线见 `AGENTS.md`。
 >
-> 状态快照：2026-12-24。
+> 状态快照：2026-12-25。
 
 ## 1. 系统概览
 
@@ -108,9 +108,11 @@ node verify-00XX.mjs
    （**不要加** `--no-owner` / `--no-acl`），应用迁移，再重复执行一次确认幂等，最后删库。
 4. 经用户确认后对生产执行 `psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f ...`。
 5. 应用 DDL 后执行 `notify pgrst, 'reload schema';`，让 PostgREST 刷新 schema 缓存。
-6. 截止 2026-12-24，生产已应用到 `0215_customer_portal.sql`。
-   未跟踪的 `supabase/migrations/0213_merge_customers_refresh_snapshot.sql` 与
-   `tools/pglite-verify/verify-0213.mjs` 是待处理文件，尚未提交或部署，不要擅自纳入。
+6. 截止 2026-12-25，生产已应用到 `0215_customer_portal.sql`。
+   未跟踪的 `supabase/migrations/0213_merge_customers_refresh_snapshot.sql`、
+   `tools/pglite-verify/verify-0213.mjs`、`supabase/migrations/0216_customer_collaborator_order_access.sql`
+   与 `tools/pglite-verify/verify-0216.mjs`（后两项 2026-12-25 新增）是待处理文件，
+   尚未提交或部署，不要擅自纳入。
 
 ## 5. 备份、定时任务与恢复
 
