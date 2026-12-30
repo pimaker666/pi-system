@@ -3,7 +3,7 @@
 > 本文件面向任何接手维护 pi-system 的 AI 助手或新维护者。它补充并汇总仓库内已有文档，
 > 让没有历史聊天记录、没有 Qoder 记忆的接手者也能安全继续工作。
 >
-> 当前状态快照：2026-12-25。接手后请先查看 `git status`、`git log -5` 与
+> 当前状态快照：2026-12-30。接手后请先查看 `git status`、`git log -5` 与
 > `docs/RELEASE-RUNBOOK.md`，以仓库和 NAS 的实际状态为准。
 
 ## 1. 先读哪些文件
@@ -41,7 +41,7 @@ PI 生成工具扩展为完整的业务/财务/门户系统，当前主要模块
 | 前端/服务端 | Next.js 15 App Router、React 19、TypeScript、Tailwind、shadcn/ui |
 | 数据访问 | Supabase JS、Server Actions（`src/lib/actions/`）、RLS、`security definer` RPC |
 | 校验 | Zod（`src/schemas/`，`.strict()` / `.superRefine()`） |
-| 数据库迁移 | `supabase/migrations/0001...0215`（生产没有应用级 `supabase_migrations` 表） |
+| 数据库迁移 | `supabase/migrations/0001...0217`（生产没有应用级 `supabase_migrations` 表） |
 | 测试 | `npm test` 使用 Node test runner（`tests/*.test.ts`） |
 | 迁移演练 | `tools/pglite-verify/`（PGlite 全量重放 + `verify-XXXX.mjs` 功能演练） |
 | 部署 | NAS Docker，`pi-system:latest`，容器 `pi-app`，部署目录 `deploy-<sha>` |
@@ -50,7 +50,7 @@ PI 生成工具扩展为完整的业务/财务/门户系统，当前主要模块
 
 - Git 仓库：`git@github.com:pimaker666/pi-system.git`
 - 当前开发分支：`release/bulk-shipment-permission`
-- 当前已部署提交：`d6f1413`（2026-12-24 部署）
+- 当前已部署提交：`45c94c4`（2026-12-30 部署；2026-12-25/30 的 0216、0217 迁移已应用）
 - 本机常用工作目录（Qoder worktree）：
   `/Users/yangxiaoling/.qoderwork/workspace/mtl06kuu69gd5i71/pi-payroll`
   （若在其他环境接手，使用自己的 clone 目录即可，不要假设该路径存在）
@@ -92,26 +92,37 @@ PI 生成工具扩展为完整的业务/财务/门户系统，当前主要模块
 9. **字段可空性**：字段类型放宽成 `| null` 后，手工检查所有展示和汇总，显式区分 0 与 `—`，
    防止 `Number(null)` 静默变 0。
 
-## 5. 当前生产状态（2026-12-24 发布后，2026-12-25 只读复核）
+## 5. 当前生产状态（2026-12-30 发布后，2026-12-30 只读复核）
 
-- 已部署提交：`d6f1413`（包含客户门户、客户合并搜索、利润四象限剔除其他/其他费用等）
-- 当前发布目录：`/home/Jessie/deploy-d6f1413`
+- 已部署提交：`45c94c4`（包含客户共同跟进/合并、重复建档审批与共同跟进依据区分、
+  利润四象限剔除其他/其他费用等；其前序提交为 `ced44b3`）
+- 当前发布目录：`/home/Jessie/deploy-45c94c4`
 - 当前镜像：`pi-system:latest`
-  `sha256:4381eb6869171c206b81b179e83d7dfe58890cdd909fd86fdcd0a36c4e448ae0`
-- 发布标签：`pi-system:release-d6f1413-20261224174835`
-- 回滚镜像：`pi-system:rollback-before-d6f1413`
-  （旧镜像 `sha256:c7f6bcd59720d974fca923f0e90f00ec49b0a2b31e930ee3e9a9649530110673`，
-  旧部署目录 `/home/Jessie/deploy-a5987ec`）
-- 已应用生产迁移：`0214_customer_role_enum.sql`、`0215_customer_portal.sql`
-  （2026-12-24 演练通过后应用，并已执行 `notify pgrst, 'reload schema';`）
-- 本次生产备份：
+  `sha256:d0f22306db58614a6747de7ae02ee8d31c63bc6c5e4acc052b53dbc12a3f91d0`
+- 发布标签：`pi-system:candidate-clean-45c94c4`（同镜像 ID）、`pi-system:candidate-45c94c4`
+  （本次发布未见 `release-45c94c4-*` 标签）
+- 回滚镜像：`pi-system:rollback-before-0217-45c94c4`
+  （旧镜像 `sha256:4381eb6869171c206b81b179e83d7dfe58890cdd909fd86fdcd0a36c4e448ae0`，
+  旧部署目录 `/home/Jessie/deploy-d6f1413`；上上版回滚镜像仍为 `pi-system:rollback-before-d6f1413`）
+- 已应用生产迁移：`0214_customer_role_enum.sql`、`0215_customer_portal.sql`、
+  `0216_customer_collaborator_order_access.sql`（2026-12-25 备份后应用）、
+  `0217_customer_duplicate_match_precision.sql`（2026-12-30 备份后应用）；
+  已在库内确认 0216/0217 相关函数（`can_access_business_customer`、
+  `check_customer_duplicates_v2` 等）存在。
+- 近期生产备份：
+  `/home/Jessie/backups/pi-system-db-before-0217-20261230T091805Z.dump`、
+  `/home/Jessie/backups/pi-system-db-before-0216-20261225T105608Z.dump`、
   `/home/Jessie/backups/pi-system-db-before-0215-20261224T094610Z.dump`
 - **未跟踪、未部署的待处理文件**：
   - `supabase/migrations/0213_merge_customers_refresh_snapshot.sql`
   - `tools/pglite-verify/verify-0213.mjs`
-  - `supabase/migrations/0216_customer_collaborator_order_access.sql`（2026-12-25 新增）
-  - `tools/pglite-verify/verify-0216.mjs`（2026-12-25 新增）
   这些文件不属于已部署版本，未经用户单独确认不要提交、迁移或部署。
+- **未提交的工作区改动**（不属于已部署版本）：
+  - `src/components/finance/settled-order-multi-view.tsx`
+  - `src/components/finance/settled-order-summary-view.tsx`
+  - `src/lib/settled-order-summary.ts`
+  - `tests/settled-order-summary.test.ts`
+  不要纳入提交、重置或覆盖。
 
 ## 6. 日常开发与提交前检查
 
@@ -124,7 +135,7 @@ node_modules/.bin/tsc --noEmit
 node_modules/.bin/next lint
 ```
 
-- 当前基线：`npm test` 共 151 项全部通过；`next lint` 仍有两处历史警告
+- 当前基线：`npm test` 共 152 项全部通过（2026-12-30 复核）；`next lint` 仍有两处历史警告
   （`quote-client.tsx` 的 `paramsVersion` 依赖、`product-profit-preview.tsx` 的 useMemo 依赖），
   新改动不要引入新警告。
 - 本地构建使用占位变量，禁止读取真实 env：
@@ -207,7 +218,7 @@ compose 命令 `up -d pi-app`；数据库回滚使用本次发布前的备份。
   服务端已做缺失置 null 校验，用户侧清空购物车可恢复。
 - **计算重量页输入框被挤窄**：历史上是 shadcn Table 自动布局问题，需 `table-fixed` + 列宽。
 - **历史警告**：`next lint` 的 2 条 warning 不是本次改动引入；不要用删除检查来消除。
-- **文档一致性**：`AI-HANDOFF.md` 与 `MAINTENANCE.md` 已按 2026-12-24 状态更新；
+- **文档一致性**：`AI-HANDOFF.md` 与 `MAINTENANCE.md` 已按 2026-12-30 状态更新；
   以后每次发布或改变运维方式时同步更新。
 
 ## 9. 给接手 AI 的第一轮任务

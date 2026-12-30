@@ -4,7 +4,7 @@
 > 发布与数据库迁移的完整命令以 `docs/RELEASE-RUNBOOK.md` 为准，
 > 接手背景、当前版本状态与历史坑见 `AI-HANDOFF.md`，硬性红线见 `AGENTS.md`。
 >
-> 状态快照：2026-12-25。
+> 状态快照：2026-12-30。
 
 ## 1. 系统概览
 
@@ -13,8 +13,8 @@
 - 生产访问：`https://pi.gainwinskincare.com`（Cloudflare Tunnel；不要修改隧道配置）
 - 内网 NAS：`192.168.0.5`；SSH 用户 `Jessie`
 - Supabase 容器：`supabase-db` 等，应用与 Supabase 共用 Docker 网络 `supabase_default`
-- 当前已部署提交：`d6f1413`；当前部署目录：`/home/Jessie/deploy-d6f1413`
-- 当前回滚镜像：`pi-system:rollback-before-d6f1413`（对应旧目录 `/home/Jessie/deploy-a5987ec`）
+- 当前已部署提交：`45c94c4`（2026-12-30 部署）；当前部署目录：`/home/Jessie/deploy-45c94c4`
+- 当前回滚镜像：`pi-system:rollback-before-0217-45c94c4`（对应旧目录 `/home/Jessie/deploy-d6f1413`，旧镜像 `sha256:4381eb6869171c206b81b179e83d7dfe58890cdd909fd86fdcd0a36c4e448ae0`）
 
 业务模块包括：账号/权限/审批、产品库与品类、PI 开具/历史/PDF、客户 CRM（私海/公海、
 共同跟进、合并）、报价计算、重量计算、财务利润分析/成本结算/提成/日记账/报销/概览、
@@ -33,14 +33,14 @@
 | 用途 | 路径 |
 |---|---|
 | 应用源码/构建上下文 | `/home/Jessie/deploy-<commit-sha>/`（每次发布独立目录） |
-| 当前应用 compose / env | `/home/Jessie/deploy-d6f1413/docker-compose.runtime.yml`、`app.env` |
+| 当前应用 compose / env | `/home/Jessie/deploy-45c94c4/docker-compose.runtime.yml`、`app.env` |
 | 备份目录 | `/home/Jessie/backups/` |
 | 定时备份配置 | `/etc/cron.d/pi-backup`（每日 03:30，14 天滚动） |
 | 定时任务配置 | `/etc/cron.d/pi-jobs`（每日 04:00 清理终止订单、08:00 磁盘告警） |
 | 定时任务脚本 | `/home/Jessie/backup-pg.sh`、`/home/Jessie/scripts/` |
 | 生产数据库容器 | `supabase-db`（库名 `postgres`，管理用 `-U supabase_admin`） |
 | 应用容器 | `pi-app`（固定容器名） |
-| 历史部署目录 | `/home/Jessie/deploy-a5987ec/` 等，确认不再需要前不要删除 |
+| 历史部署目录 | `/home/Jessie/deploy-d6f1413/`、`/home/Jessie/deploy-a5987ec/` 等，确认不再需要前不要删除 |
 
 说明：`MAINTENANCE.md` 旧版本里提到的 `/volume2/docker` 路径和旧 `pi-backup` 容器已经不再是
 当前发布口径；不要按旧路径操作。`deploy/nas/` 下是一次性建站脚本与初始说明，其中部分示例
@@ -108,11 +108,13 @@ node verify-00XX.mjs
    （**不要加** `--no-owner` / `--no-acl`），应用迁移，再重复执行一次确认幂等，最后删库。
 4. 经用户确认后对生产执行 `psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f ...`。
 5. 应用 DDL 后执行 `notify pgrst, 'reload schema';`，让 PostgREST 刷新 schema 缓存。
-6. 截止 2026-12-25，生产已应用到 `0215_customer_portal.sql`。
-   未跟踪的 `supabase/migrations/0213_merge_customers_refresh_snapshot.sql`、
-   `tools/pglite-verify/verify-0213.mjs`、`supabase/migrations/0216_customer_collaborator_order_access.sql`
-   与 `tools/pglite-verify/verify-0216.mjs`（后两项 2026-12-25 新增）是待处理文件，
-   尚未提交或部署，不要擅自纳入。
+6. 截止 2026-12-30，生产已应用到 `0217_customer_duplicate_match_precision.sql`
+   （`0216_customer_collaborator_order_access.sql` 于 2026-12-25 应用，
+   `0217_customer_duplicate_match_precision.sql` 于 2026-12-30 应用；对应备份为
+   `/home/Jessie/backups/pi-system-db-before-0216-20261225T105608Z.dump` 与
+   `/home/Jessie/backups/pi-system-db-before-0217-20261230T091805Z.dump`）。
+   未跟踪的 `supabase/migrations/0213_merge_customers_refresh_snapshot.sql` 与
+   `tools/pglite-verify/verify-0213.mjs` 仍是待处理文件，尚未提交、迁移或部署，不要擅自纳入。
 
 ## 5. 备份、定时任务与恢复
 
