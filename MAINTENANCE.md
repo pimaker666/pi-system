@@ -13,7 +13,9 @@
 - 生产访问：`https://pi.gainwinskincare.com`（Cloudflare Tunnel；不要修改隧道配置）
 - 内网 NAS：`192.168.0.5`；SSH 用户 `Jessie`
 - Supabase 容器：`supabase-db` 等，应用与 Supabase 共用 Docker 网络 `supabase_default`
-- 当前已部署提交：`45c94c4`（2026-12-30 部署）；当前部署目录：`/home/Jessie/deploy-45c94c4`
+- 当前已部署提交（最近一次只读核对记录）：`45c94c4`（2026-12-30 部署）；当前部署目录：`/home/Jessie/deploy-45c94c4`
+- 仓库最新提交：`5723644`（2026-12-30 18:30）；之后新增的 `99f647c`、`4c1ad62`、`5723644` 与迁移
+  `0218_customer_acquisition_shop.sql` 是否已部署/应用尚未核实（2026-12-30 复核时 NAS SSH 超时）
 - 当前回滚镜像：`pi-system:rollback-before-0217-45c94c4`（对应旧目录 `/home/Jessie/deploy-d6f1413`，旧镜像 `sha256:4381eb6869171c206b81b179e83d7dfe58890cdd909fd86fdcd0a36c4e448ae0`）
 
 业务模块包括：账号/权限/审批、产品库与品类、PI 开具/历史/PDF、客户 CRM（私海/公海、
@@ -108,11 +110,13 @@ node verify-00XX.mjs
    （**不要加** `--no-owner` / `--no-acl`），应用迁移，再重复执行一次确认幂等，最后删库。
 4. 经用户确认后对生产执行 `psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f ...`。
 5. 应用 DDL 后执行 `notify pgrst, 'reload schema';`，让 PostgREST 刷新 schema 缓存。
-6. 截止 2026-12-30，生产已应用到 `0217_customer_duplicate_match_precision.sql`
+6. 截止 2026-12-30 最近一次只读核对，生产已应用到 `0217_customer_duplicate_match_precision.sql`
    （`0216_customer_collaborator_order_access.sql` 于 2026-12-25 应用，
    `0217_customer_duplicate_match_precision.sql` 于 2026-12-30 应用；对应备份为
    `/home/Jessie/backups/pi-system-db-before-0216-20261225T105608Z.dump` 与
    `/home/Jessie/backups/pi-system-db-before-0217-20261230T091805Z.dump`）。
+   仓库已提交的 `0218_customer_acquisition_shop.sql`（含 `tools/pglite-verify/verify-0218.mjs`）
+   是否已应用到生产尚未核实，按未应用对待、不可假定已上线。
    未跟踪的 `supabase/migrations/0213_merge_customers_refresh_snapshot.sql` 与
    `tools/pglite-verify/verify-0213.mjs` 仍是待处理文件，尚未提交、迁移或部署，不要擅自纳入。
 

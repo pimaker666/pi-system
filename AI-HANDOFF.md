@@ -41,7 +41,7 @@ PI 生成工具扩展为完整的业务/财务/门户系统，当前主要模块
 | 前端/服务端 | Next.js 15 App Router、React 19、TypeScript、Tailwind、shadcn/ui |
 | 数据访问 | Supabase JS、Server Actions（`src/lib/actions/`）、RLS、`security definer` RPC |
 | 校验 | Zod（`src/schemas/`，`.strict()` / `.superRefine()`） |
-| 数据库迁移 | `supabase/migrations/0001...0217`（生产没有应用级 `supabase_migrations` 表） |
+| 数据库迁移 | `supabase/migrations/0001...0218`（生产没有应用级 `supabase_migrations` 表） |
 | 测试 | `npm test` 使用 Node test runner（`tests/*.test.ts`） |
 | 迁移演练 | `tools/pglite-verify/`（PGlite 全量重放 + `verify-XXXX.mjs` 功能演练） |
 | 部署 | NAS Docker，`pi-system:latest`，容器 `pi-app`，部署目录 `deploy-<sha>` |
@@ -50,7 +50,10 @@ PI 生成工具扩展为完整的业务/财务/门户系统，当前主要模块
 
 - Git 仓库：`git@github.com:pimaker666/pi-system.git`
 - 当前开发分支：`release/bulk-shipment-permission`
-- 当前已部署提交：`45c94c4`（2026-12-30 部署；2026-12-25/30 的 0216、0217 迁移已应用）
+- 当前已部署提交（最近一次只读核对记录）：`45c94c4`（2026-12-30 部署；2026-12-25/30 的 0216、0217 迁移已应用）
+- 仓库最新提交：`5723644`（2026-12-30 18:30）。其后提交 `99f647c`、`4c1ad62`、`5723644` 及迁移
+  `0218_customer_acquisition_shop.sql` 是否已部署/已应用尚未核实（2026-12-30 复核时 NAS SSH
+  连接超时），不要假定已上线。
 - 本机常用工作目录（Qoder worktree）：
   `/Users/yangxiaoling/.qoderwork/workspace/mtl06kuu69gd5i71/pi-payroll`
   （若在其他环境接手，使用自己的 clone 目录即可，不要假设该路径存在）
@@ -92,7 +95,14 @@ PI 生成工具扩展为完整的业务/财务/门户系统，当前主要模块
 9. **字段可空性**：字段类型放宽成 `| null` 后，手工检查所有展示和汇总，显式区分 0 与 `—`，
    防止 `Number(null)` 静默变 0。
 
-## 5. 当前生产状态（2026-12-30 发布后，2026-12-30 只读复核）
+## 5. 当前生产状态（2026-12-30 发布后，2026-12-30 只读复核；当日 18:30 后提交未复核部署）
+
+> 说明：2026-12-30 晚间文档同步时 SSH 连接 `192.168.0.5:22` 超时，以下部署/镜像/迁移记录
+> 沿用当日最近一次只读核对结果。仓库随后新增提交 `99f647c`（区分已结算订单实收和毛利统计
+> 口径）、`4c1ad62`（关联店铺作为客户获客渠道，新增迁移 `0218_customer_acquisition_shop.sql`
+> 与 `tools/pglite-verify/verify-0218.mjs`）、`5723644`（新建客户必须选择获客渠道，新增
+> `tests/customer-contact-validation.test.ts` 用例）；这些提交与 0218 迁移是否已部署/应用
+> 需下次连通 NAS 后核实。
 
 - 已部署提交：`45c94c4`（包含客户共同跟进/合并、重复建档审批与共同跟进依据区分、
   利润四象限剔除其他/其他费用等；其前序提交为 `ced44b3`）
@@ -117,12 +127,9 @@ PI 生成工具扩展为完整的业务/财务/门户系统，当前主要模块
   - `supabase/migrations/0213_merge_customers_refresh_snapshot.sql`
   - `tools/pglite-verify/verify-0213.mjs`
   这些文件不属于已部署版本，未经用户单独确认不要提交、迁移或部署。
-- **未提交的工作区改动**（不属于已部署版本）：
-  - `src/components/finance/settled-order-multi-view.tsx`
-  - `src/components/finance/settled-order-summary-view.tsx`
-  - `src/lib/settled-order-summary.ts`
-  - `tests/settled-order-summary.test.ts`
-  不要纳入提交、重置或覆盖。
+- **工作区改动**：2026-12-30 下午文档中列出的未提交改动（`settled-order-multi-view.tsx`、
+  `settled-order-summary-view.tsx`、`settled-order-summary.ts`、`settled-order-summary.test.ts`）
+  已提交为 `99f647c`；当前无未提交的已跟踪文件改动。
 
 ## 6. 日常开发与提交前检查
 
@@ -135,7 +142,7 @@ node_modules/.bin/tsc --noEmit
 node_modules/.bin/next lint
 ```
 
-- 当前基线：`npm test` 共 152 项全部通过（2026-12-30 复核）；`next lint` 仍有两处历史警告
+- 当前基线：`npm test` 共 154 项全部通过（2026-12-30 复核）；`next lint` 仍有两处历史警告
   （`quote-client.tsx` 的 `paramsVersion` 依赖、`product-profit-preview.tsx` 的 useMemo 依赖），
   新改动不要引入新警告。
 - 本地构建使用占位变量，禁止读取真实 env：
