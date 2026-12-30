@@ -59,6 +59,7 @@ import type { OwnerOption } from '@/components/shared/owner-filter'
 
 export interface CustomerRow extends Customer {
   customer_groups: { name: string } | null
+  acquisition_shop_name?: string | null
 }
 
 export interface CustomerCollaboratorSummary {
@@ -199,7 +200,7 @@ export function CustomerTable({
     }
     return map
   }, [customers, stats])
-  const colCount = 16
+  const colCount = 17
   const rate = usdCnyRate && Number.isFinite(usdCnyRate) && usdCnyRate > 0 ? usdCnyRate : null
   const displayedCustomers = useMemo(() => {
     if (!rate || sortBy !== 'amount') return customers
@@ -442,6 +443,7 @@ export function CustomerTable({
                 <TableHead className="sticky top-0 z-20 w-[140px] bg-background pl-2 shadow-sm">公司</TableHead>
                 <TableHead className="sticky top-0 z-20 w-[72px] bg-background px-2 shadow-sm">国家</TableHead>
                 <TableHead className="sticky top-0 z-20 w-[1%] whitespace-nowrap bg-background text-center shadow-sm">分组</TableHead>
+                <TableHead className="sticky top-0 z-20 w-[1%] whitespace-nowrap bg-background px-2 text-center shadow-sm">获客渠道</TableHead>
                 <TableHead className="sticky top-0 z-20 w-[1%] whitespace-nowrap bg-background px-2 text-center shadow-sm">联系方式</TableHead>
                 {sortableHeader('近一年下单金额', 'amount', 'right', rate ? `近一年有效订单金额，美元已按当前填写汇率 ${rate} 折算为人民币（仅当前页面查看，不保存），不含作废与未审核` : '近一年有效订单按订单币种分别汇总原币金额（不按汇率折算），不含作废与未审核', 'w-[1%] px-2')}
                 {sortableHeader(twoLineLabel('复购', '频率'), 'yearOrderCount', 'center', '近一年有效下单单数（含首单与样品/打样单，不含作废与未审核）；下方为平均下单间隔，按全部有效单计算，至少 2 单才有值', 'w-[1%] px-2')}
@@ -506,6 +508,11 @@ export function CustomerTable({
                     ) : (
                       <span className="whitespace-nowrap text-muted-foreground">未分组</span>
                     )}
+                  </TableCell>
+                  <TableCell className="px-2 text-center text-sm text-muted-foreground">
+                    <span className="mx-auto block max-w-[128px] truncate" title={c.acquisition_shop_name ?? undefined}>
+                      {c.acquisition_shop_name ?? (c.acquisition_shop_id ? '暂不可用' : '—')}
+                    </span>
                   </TableCell>
                   <TableCell className="px-2 text-center text-sm text-muted-foreground">
                     <span className="mx-auto block max-w-[110px] truncate" title={c.email ?? c.phone ?? undefined}>

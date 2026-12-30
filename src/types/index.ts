@@ -1939,6 +1939,14 @@ export interface CustomerGroup {
   created_at: string
 }
 
+export interface CustomerAcquisitionShop {
+  id: string
+  name: string
+  group_id: string | null
+  group_name: string | null
+  is_active: boolean
+}
+
 export interface Customer {
   id: string
   name: string
@@ -1956,6 +1964,7 @@ export interface Customer {
   logo_urls: string[]
   remarks: string | null
   group_id: string | null
+  acquisition_shop_id: string | null
   tag_color: string | null
   /** 回收站标记。null = 正常客户，非 null = 已移入回收站。 */
   deleted_at: string | null

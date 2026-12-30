@@ -93,6 +93,7 @@ function revalidateDailyOrders(id?: string) {
 /** 店铺/分组选项有 120 秒缓存；保存后立即失效，避免设置页回显旧提成方式。 */
 function revalidateShopOptions() {
   revalidateTag('daily-order-options')
+  revalidatePath('/customers')
 }
 
 export async function createDailyOrder(raw: unknown): Promise<DailyOrderActionResult> {

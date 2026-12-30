@@ -106,6 +106,7 @@ export default async function EditBusinessOrderPage({
       logo_urls: [],
       remarks: null,
       group_id: null,
+      acquisition_shop_id: null,
       created_by: order.salesperson_id,
       pool_status: 'private',
       public_released_at: null,

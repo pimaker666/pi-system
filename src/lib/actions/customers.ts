@@ -9,7 +9,7 @@ import { formatCountryName } from '@/lib/country-flags'
 import { checkCustomerEmail, checkCustomerPhone } from '@/lib/customer-contact-validation'
 import { customerSchema, newCustomerSchema } from '@/schemas/customer'
 import { requiresDuplicateCreationApproval, type DuplicateCustomerMatch } from '@/lib/customer-duplicates'
-import type { Customer } from '@/types'
+import type { Customer, CustomerAcquisitionShop } from '@/types'
 import type { ActionResult } from './products'
 
 function parseLogoUrls(value: FormDataEntryValue | null): unknown {
@@ -37,6 +37,7 @@ function customerFormValues(formData: FormData) {
     logo_urls: parseLogoUrls(formData.get('logo_urls')),
     remarks: formData.get('remarks') || '',
     group_id: formData.get('group_id') || '',
+    acquisition_shop_id: formData.get('acquisition_shop_id') ?? undefined,
   }
 }
 
@@ -97,7 +98,19 @@ function normalize(
     logo_url: data.logo_urls[0] ?? null,
     remarks: data.remarks || null,
     group_id: data.group_id ? data.group_id : null,
+    ...(data.acquisition_shop_id !== undefined && {
+      acquisition_shop_id: data.acquisition_shop_id || null,
+    }),
   }
+}
+
+export async function listCustomerAcquisitionShops(): Promise<
+  { ok: true; shops: CustomerAcquisitionShop[] } | { ok: false }
+> {
+  const supabase = await createClient()
+  const { data, error } = await supabase.rpc('list_customer_acquisition_shops')
+  if (error) return { ok: false }
+  return { ok: true, shops: (data ?? []) as CustomerAcquisitionShop[] }
 }
 
 export interface CheckCustomerDuplicatesInput {
@@ -182,6 +195,7 @@ export async function createCustomer(
     logo_urls: normalized.logo_urls,
     remarks: normalized.remarks,
     group_id: normalized.group_id,
+    acquisition_shop_id: normalized.acquisition_shop_id ?? null,
     duplicate_matches: duplicates.map((match) => ({
       id: match.id,
       name: match.name,

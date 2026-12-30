@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useTransition, useEffect, useRef, type ChangeEvent, type DragEvent } from 'react'
+import { useState, useTransition, useEffect, useId, useRef, type ChangeEvent, type DragEvent } from 'react'
 import { toast } from 'sonner'
 import { ImageIcon, Loader2, MapPin, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -15,7 +15,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { ImageAttachmentTile } from '@/components/shared/image-attachment-items'
-import { createCustomer, checkCustomerDuplicates, updateCustomer } from '@/lib/actions/customers'
+import { createCustomer, checkCustomerDuplicates, listCustomerAcquisitionShops, updateCustomer } from '@/lib/actions/customers'
 import { duplicateMatchLabels, requiresDuplicateCreationApproval, type DuplicateCustomerMatch } from '@/lib/customer-duplicates'
 import { checkCustomerEmail, checkCustomerPhone } from '@/lib/customer-contact-validation'
 import {
@@ -30,7 +30,12 @@ import { useImageUpload } from '@/lib/hooks/use-image-upload'
 import { useFilePaste } from '@/lib/hooks/use-file-drop'
 import { usePostalLookup, type PostalResult } from '@/hooks/use-postal-lookup'
 import { storagePathFromPublicUrl } from '@/lib/supabase/image'
-import type { Customer, CustomerGroup } from '@/types'
+import type { Customer, CustomerAcquisitionShop, CustomerGroup } from '@/types'
+
+type AcquisitionShopOptions = { status: 'loading' | 'error' } | {
+  status: 'ready'
+  shops: CustomerAcquisitionShop[]
+}
 
 const NO_GROUP = '__none__'
 const MAX_LOGO_SIZE = 20 * 1024 * 1024
@@ -59,6 +64,11 @@ interface FormState {
 export function CustomerFormFields({ customer, groups, onSuccess }: CustomerFormProps) {
   const [pending, startTransition] = useTransition()
   const [groupId, setGroupId] = useState(customer?.group_id ?? NO_GROUP)
+  const savedShopId = customer?.acquisition_shop_id ?? ''
+  const [acquisitionShopId, setAcquisitionShopId] = useState(savedShopId)
+  const [acquisitionShops, setAcquisitionShops] = useState<AcquisitionShopOptions>({ status: 'loading' })
+  const [shopLoadAttempt, setShopLoadAttempt] = useState(0)
+  const acquisitionFieldId = useId()
   const [logoUrls, setLogoUrls] = useState(
     customer?.logo_urls?.length ? customer.logo_urls : customer?.logo_url ? [customer.logo_url] : [],
   )
@@ -106,6 +116,21 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
     }
     setForm((prev) => ({ ...prev, [field]: value }))
   }
+
+  useEffect(() => {
+    // 弹窗每次打开时重新加载，不使用客户页面的目录快照。
+    let cancelled = false
+    listCustomerAcquisitionShops().then(
+      (result) => {
+        if (cancelled) return
+        setAcquisitionShops(result.ok ? { status: 'ready', shops: result.shops } : { status: 'error' })
+      },
+      () => {
+        if (!cancelled) setAcquisitionShops({ status: 'error' })
+      },
+    )
+    return () => { cancelled = true }
+  }, [shopLoadAttempt])
 
   // 同国同名或完整联系方式相同才要求确认。
   useEffect(() => {
@@ -333,6 +358,17 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
   const emailCheck = checkCustomerEmail(form.email)
   const phoneCheck = checkCustomerPhone(form.phone, form.country)
   const needsDuplicateApproval = duplicateMatches.some(requiresDuplicateCreationApproval)
+  const shopGroups = new Map<string | null, { label: string; shops: CustomerAcquisitionShop[] }>()
+  let savedShop: CustomerAcquisitionShop | undefined
+  if (acquisitionShops.status === 'ready') {
+    for (const shop of acquisitionShops.shops) {
+      if (shop.id === savedShopId) savedShop = shop
+      if (!shop.is_active) continue
+      const group = shopGroups.get(shop.group_id) ?? { label: shop.group_name ?? '未分组', shops: [] }
+      group.shops.push(shop)
+      shopGroups.set(shop.group_id, group)
+    }
+  }
 
   function handleSubmit(formData: FormData) {
     if (!customer) {
@@ -364,6 +400,9 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
     }
 
     formData.set('group_id', groupId === NO_GROUP ? '' : groupId)
+    if (acquisitionShops.status === 'ready' && acquisitionShopId !== savedShopId) {
+      formData.set('acquisition_shop_id', acquisitionShopId)
+    }
     if (customer) {
       const customerId = customer.id
       startTransition(async () => {
@@ -715,6 +754,54 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
             ))}
           </SelectContent>
         </Select>
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor={acquisitionFieldId}>获客渠道</Label>
+        <select
+          id={acquisitionFieldId}
+          value={acquisitionShopId}
+          disabled={pending || acquisitionShops.status !== 'ready'}
+          aria-describedby={`${acquisitionFieldId}-status`}
+          onChange={(event) => setAcquisitionShopId(event.target.value)}
+          className="h-10 w-full rounded-md border border-input bg-card px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <option value="">未选择</option>
+          {savedShopId && !savedShop?.is_active && (
+            <option value={savedShopId} disabled>
+              {savedShop ? `${savedShop.name}（已停用）` : '原获客渠道'}
+            </option>
+          )}
+          {Array.from(shopGroups, ([groupId, group]) => (
+            <optgroup key={groupId ?? NO_GROUP} label={group.label}>
+              {group.shops.map((shop) => (
+                <option key={shop.id} value={shop.id}>{shop.name}</option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+        <div id={`${acquisitionFieldId}-status`} className="flex items-center gap-2 text-xs text-muted-foreground">
+          <span role="status">
+            {acquisitionShops.status === 'loading' ? '正在读取店铺…'
+              : acquisitionShops.status === 'error' ? '店铺读取失败，可重试或继续保存其他信息。'
+              : shopGroups.size === 0 ? '暂无启用的店铺。' : '选填，店铺按店铺分组显示。'}
+          </span>
+          {acquisitionShops.status === 'error' && (
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              className="h-auto px-0 py-0"
+              disabled={pending}
+              onClick={() => {
+                setAcquisitionShops({ status: 'loading' })
+                setShopLoadAttempt((attempt) => attempt + 1)
+              }}
+            >
+              重试
+            </Button>
+          )}
+        </div>
       </div>
 
       <div className="space-y-2">

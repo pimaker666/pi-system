@@ -284,6 +284,7 @@ export const usePiCartStore = create<PiCartState>()(
                 logo_urls: [],
                 remarks: null,
                 group_id: null,
+                acquisition_shop_id: null,
                 tag_color: pi.customer_snapshot.tag_color ?? null,
                 created_by: null,
                 pool_status: 'private',

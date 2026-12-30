@@ -22,7 +22,7 @@ import type {
   CustomerSortField,
 } from '@/components/customers/customer-table'
 import type { OwnerOption } from '@/components/shared/owner-filter'
-import type { CustomerCommissionTag, CustomerGroup, Profile } from '@/types'
+import type { CustomerAcquisitionShop, CustomerCommissionTag, CustomerGroup, Profile } from '@/types'
 
 const customerSortFields: CustomerSortField[] = [
   'amount',
@@ -174,6 +174,7 @@ export default async function CustomersPage({
     { data: tagData },
     { count: privateCount },
     { count: publicCount },
+    shopResult,
   ] = await Promise.all([
     customerQuery,
     supabase.from('customer_groups').select('*').order('name'),
@@ -204,9 +205,18 @@ export default async function CustomersPage({
       .is('deleted_at', null)
       .is('merged_into_id', null)
       .eq('pool_status', 'public'),
+    isTrash || isPublicPool ? null : supabase.rpc('list_customer_acquisition_shops'),
   ])
 
-  let customers = (customerData ?? []) as CustomerRow[]
+  const shopNames = new Map(
+    ((shopResult?.data ?? []) as CustomerAcquisitionShop[]).map(({ id, name }) => [id, name]),
+  )
+  let customers = ((customerData ?? []) as CustomerRow[]).map((customer) => ({
+    ...customer,
+    acquisition_shop_name: customer.acquisition_shop_id
+      ? shopNames.get(customer.acquisition_shop_id) ?? null
+      : null,
+  }))
   const groups = (groupData ?? []) as CustomerGroup[]
   const customerTags: CustomerCommissionTag[] = (
     (tagData ?? []) as Array<{
@@ -423,6 +433,11 @@ export default async function CustomersPage({
               <span>点「移入公海」后全员可见</span>
             </span>
           </div>
+          {shopResult?.error && (
+            <p role="status" className="text-sm text-muted-foreground">
+              暂时无法读取获客渠道，其他客户信息不受影响。
+            </p>
+          )}
           <CustomerListClient
             customers={customers}
             groups={groups}

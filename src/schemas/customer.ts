@@ -19,6 +19,7 @@ export const customerSchema = z.object({
   logo_urls: z.array(z.string().trim().url('Logo 地址无效').max(2000)).max(10, '最多上传 10 张 Logo'),
   remarks: z.string().trim().max(2000).optional().or(z.literal('')),
   group_id: z.string().uuid().optional().nullable().or(z.literal('')),
+  acquisition_shop_id: z.string().uuid('获客渠道无效').optional().or(z.literal('')),
 })
 
 export const newCustomerSchema = customerSchema
