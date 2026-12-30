@@ -14,8 +14,12 @@ import {
 import { MultiSelectFilter } from '@/components/shared/multi-select-filter'
 import {
   SETTLED_MULTI_DIMENSIONS,
+  addSettledRow as addRow,
+  createSettledAccumulator as emptyAgg,
   settledDimensionValue,
   settledLineMoney,
+  settledMoneyOf,
+  type SettledAccumulator as MultiAgg,
   type SettledMultiDimension,
   type SettledMultiDimensions,
 } from '@/lib/settled-order-summary'
@@ -56,15 +60,6 @@ const FLAT_METRICS: MultiMetric[] = [
   'margin',
 ]
 
-interface MultiAgg {
-  orderIds: Set<string>
-  lineCount: number
-  quantity: number
-  revenue: number
-  cost: number
-  profit: number
-}
-
 interface MultiGroup {
   key: string
   label: string
@@ -101,32 +96,6 @@ interface MultiTree {
   hasColumns: boolean
 }
 
-function emptyAgg(): MultiAgg {
-  return {
-    orderIds: new Set<string>(),
-    lineCount: 0,
-    quantity: 0,
-    revenue: 0,
-    cost: 0,
-    profit: 0,
-  }
-}
-
-function addRow(target: MultiAgg, row: SettledOrderRow) {
-  target.orderIds.add(row.order_id)
-  target.lineCount += 1
-  target.quantity += Number(row.quantity) || 0
-  const lineMoney = settledLineMoney(row)
-  if (!lineMoney) return
-  target.revenue += lineMoney.revenue
-  target.cost += lineMoney.cost
-  target.profit += lineMoney.revenue - lineMoney.cost
-}
-
-function marginOf(agg: MultiAgg): number | null {
-  return agg.revenue > 0 ? agg.profit / agg.revenue : null
-}
-
 function metricScore(agg: MultiAgg, metric: MultiMetric): number {
   switch (metric) {
     case 'orders':
@@ -140,9 +109,9 @@ function metricScore(agg: MultiAgg, metric: MultiMetric): number {
     case 'cost':
       return agg.cost
     case 'margin':
-      return marginOf(agg) ?? -1_000_000_000
+      return settledMoneyOf(agg).margin ?? -Infinity
     default:
-      return agg.profit
+      return agg.profit ?? -Infinity
   }
 }
 
@@ -163,12 +132,12 @@ function MetricValue({ agg, metric }: { agg: MultiAgg; metric: MultiMetric }) {
   if (metric === 'qty') {
     return <span className="tabular-nums">{quantityFormat.format(agg.quantity)}</span>
   }
+  const totals = settledMoneyOf(agg)
   if (metric === 'margin') {
-    return <span className="tabular-nums">{percent(marginOf(agg))}</span>
+    return <span className="tabular-nums">{percent(totals.margin)}</span>
   }
-  const amount =
-    metric === 'revenue' ? agg.revenue : metric === 'cost' ? agg.cost : agg.profit
-  if (agg.revenue === 0 && agg.cost === 0) {
+  const amount = totals[metric]
+  if (amount == null || (totals.revenue === 0 && totals.profit == null)) {
     return <span className="text-muted-foreground/60">—</span>
   }
   return <span className="tabular-nums">{money(amount)}</span>
@@ -305,6 +274,7 @@ export function SettledOrderMultiView({
     const grand = emptyAgg()
 
     for (const row of filteredRows) {
+      const lineMoney = settledLineMoney(row)
       const groupValue = settledDimensionValue(row, selectedDimensions[0])
       const rowValue = hasRows
         ? settledDimensionValue(row, selectedDimensions[1] as SettledMultiDimension)
@@ -342,9 +312,9 @@ export function SettledOrderMultiView({
         entry.group.rows.push(child)
       }
 
-      addRow(entry.group.agg, row)
-      addRow(child.agg, row)
-      addRow(grand, row)
+      addRow(entry.group.agg, row, lineMoney)
+      addRow(child.agg, row, lineMoney)
+      addRow(grand, row, lineMoney)
 
       if (hasColumns) {
         let column = columnIndex.get(columnKey)
@@ -356,21 +326,21 @@ export function SettledOrderMultiView({
           }
           columnIndex.set(columnKey, column)
         }
-        addRow(column.agg, row)
+        addRow(column.agg, row, lineMoney)
 
         let groupCell = entry.group.cells.get(columnKey)
         if (!groupCell) {
           groupCell = emptyAgg()
           entry.group.cells.set(columnKey, groupCell)
         }
-        addRow(groupCell, row)
+        addRow(groupCell, row, lineMoney)
 
         let childCell = child.cells.get(columnKey)
         if (!childCell) {
           childCell = emptyAgg()
           child.cells.set(columnKey, childCell)
         }
-        addRow(childCell, row)
+        addRow(childCell, row, lineMoney)
       }
 
       const leafKey = `${groupValue.key}\u0001${rowKey}\u0001${columnKey}`
@@ -387,7 +357,7 @@ export function SettledOrderMultiView({
         }
         leaves.set(leafKey, leaf)
       }
-      addRow(leaf.agg, row)
+      addRow(leaf.agg, row, lineMoney)
     }
 
     const score = (agg: MultiAgg) => metricScore(agg, metric)
@@ -445,26 +415,15 @@ export function SettledOrderMultiView({
       '产品毛利（CNY）',
       '毛利率',
     ]
-    const rows = tree.leaves.map((leaf) => [
-      ...leaf.labels,
-      leaf.agg.orderIds.size,
-      leaf.agg.lineCount,
-      Number(leaf.agg.quantity.toFixed(4)),
-      Number(leaf.agg.revenue.toFixed(4)),
-      Number(leaf.agg.cost.toFixed(4)),
-      Number(leaf.agg.profit.toFixed(4)),
-      percent(marginOf(leaf.agg)),
-    ])
+    const exportMetrics = (agg: MultiAgg) => {
+      const { revenue, cost, profit, margin } = settledMoneyOf(agg)
+      return [agg.orderIds.size, agg.lineCount, Number(agg.quantity.toFixed(4)), revenue, cost, profit, percent(margin)]
+    }
+    const rows = tree.leaves.map((leaf) => [...leaf.labels, ...exportMetrics(leaf.agg)])
     const totalRow = [
       '合计',
       ...Array(Math.max(0, activeDimensionLabels.length - 1)).fill(''),
-      tree.grand.orderIds.size,
-      tree.grand.lineCount,
-      Number(tree.grand.quantity.toFixed(4)),
-      Number(tree.grand.revenue.toFixed(4)),
-      Number(tree.grand.cost.toFixed(4)),
-      Number(tree.grand.profit.toFixed(4)),
-      percent(marginOf(tree.grand)),
+      ...exportMetrics(tree.grand),
     ]
     try {
       const response = await fetch('/api/finance/performance/export/xlsx', {
@@ -819,8 +778,8 @@ export function SettledOrderMultiView({
 
       <p className="text-xs leading-6 text-muted-foreground">
         订单数在当前分组、子行或单元格内按订单去重；同一订单跨多个子行/列出现时，各子行分别计入、总计只算一次。
-        毛利用产品实收减结算成本，不扣运费、提成与手续费；缺汇率、缺实收或成本为 0
-        的产品行仍计入订单与数量，但不进入金额和毛利率。
+        有可折算的产品实收即计入实收，成本未填不参与毛利及毛利率，归档成本为 0 的按 0 计算。
+        毛利率仅以参与毛利计算的产品实收为分母；毛利不扣运费、提成与手续费。
       </p>
     </section>
   )

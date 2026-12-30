@@ -28,8 +28,8 @@ const moneyFormat = new Intl.NumberFormat('zh-CN', {
 })
 const quantityFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 })
 
-function money(value: number) {
-  return `¥${moneyFormat.format(value)}`
+function money(value: number | null) {
+  return value == null ? '—' : `¥${moneyFormat.format(value)}`
 }
 function wan(value: number) {
   return `¥${(value / 10000).toFixed(1)}万`
@@ -98,12 +98,12 @@ export function SettledOrderSummaryView({
       ? (last.revenue - previous.revenue) / previous.revenue
       : null
   const profitChange =
-    last && previous && previous.profit !== 0
+    last?.profit != null && previous?.profit != null && previous.profit !== 0
       ? (last.profit - previous.profit) / Math.abs(previous.profit)
       : null
   const marginDelta =
     last?.margin != null && previous?.margin != null ? last.margin - previous.margin : null
-  const costRatio = totals.revenue > 0 ? totals.cost / totals.revenue : null
+  const costRatio = totals.profitRevenue > 0 ? totals.cost / totals.profitRevenue : null
 
   const dimensions: Record<DimensionKey, SettledDimensionSummary[]> = {
     shop: summary.shops,
@@ -120,7 +120,7 @@ export function SettledOrderSummaryView({
     () => Math.max(1, ...monthly.map((item) => Math.max(item.revenue, item.cost))),
     [monthly],
   )
-  const shopMaxProfit = Math.max(1, ...summary.shops.map((item) => Math.max(item.profit, 0)))
+  const shopMaxProfit = Math.max(1, ...summary.shops.map((item) => Math.max(item.profit ?? 0, 0)))
 
   function detailHref(period: string) {
     const params = new URLSearchParams()
@@ -227,7 +227,7 @@ export function SettledOrderSummaryView({
         <KpiCard
           label="结算成本"
           value={money(totals.cost)}
-          hint={costRatio == null ? '成本为人民币' : `每 1 元实收成本 ${money(costRatio)}`}
+          hint={costRatio == null ? '成本为人民币' : `同口径每 1 元实收成本 ${money(costRatio)}`}
           accent="bg-slate-400"
         />
         <KpiCard
@@ -264,6 +264,12 @@ export function SettledOrderSummaryView({
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
           当前筛选有 <b>{skipped.missingRateLineCount}</b> 条产品行（{skipped.missingRateOrderCount} 笔美元订单）
           缺订单汇率，未计入实收、成本与毛利率；在上方汇率条填好汇率并保存即可补算。
+        </div>
+      )}
+
+      {skipped.revenueOnlyLineCount > 0 && (
+        <div className="rounded-xl border bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
+          当前筛选有 <b>{skipped.revenueOnlyLineCount}</b> 条产品行缺有效结算成本，已计入对应实收，不计入毛利及毛利率。
         </div>
       )}
 
@@ -323,17 +329,19 @@ export function SettledOrderSummaryView({
                   <div className="flex items-center justify-between gap-2 text-sm">
                     <span className="flex min-w-0 items-center gap-2">
                       <span className="w-4 text-xs tabular-nums text-muted-foreground">
-                        {index + 1}
+                        {shop.profit == null ? '—' : index + 1}
                       </span>
                       <span className="truncate font-medium">{shop.label}</span>
                     </span>
                     <span className="shrink-0 tabular-nums font-medium">{percent(shop.margin)}</span>
                   </div>
                   <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
-                    <div
-                      className="h-full rounded-full bg-primary/70"
-                      style={{ width: `${Math.max(3, (Math.max(shop.profit, 0) / shopMaxProfit) * 100)}%` }}
-                    />
+                    {shop.profit != null && (
+                      <div
+                        className="h-full rounded-full bg-primary/70"
+                        style={{ width: `${Math.max(3, (Math.max(shop.profit, 0) / shopMaxProfit) * 100)}%` }}
+                      />
+                    )}
                   </div>
                   <div className="mt-1 text-[11px] tabular-nums text-muted-foreground">
                     实收 {money(shop.revenue)} · 成本 {money(shop.cost)} · 毛利 {money(shop.profit)}
@@ -544,7 +552,7 @@ export function SettledOrderSummaryView({
 
       <p className="rounded-xl border bg-muted/30 px-4 py-3 text-xs leading-6 text-muted-foreground">
         口径说明：产品毛利 = 产品实收 − 结算成本（单位成本 × 数量），只计算产品本身，不扣运费、提成与手续费；产品实收与台账一致，为明细静态实收加生效的产品行收款分摊；
-        USD 订单按订单汇率折算人民币，缺汇率的行单列「待补汇率」、不进入毛利率。成本为 0 或未填的产品行计入条数与数量、不计金额；
+        USD 订单按订单汇率折算人民币，缺汇率的行单列「待补汇率」。有可折算的产品实收即计入「对应实收」；成本未填不参与毛利及毛利率，归档成本为 0 的按 0 计算。毛利率仅以参与毛利计算的产品实收为分母；
         取消结算后对应产品行自动从汇总中移除；已结算成本可在明细页带原因调整，调整会追加审计记录并同步影响本页汇总与利润核算。
         产品品类取产品库当前品类（定制产品取最新版本品类），未分类单列「未分类」；发货分类未填写时单列「未分类」；国家取客户当前国家，未填写单列「（未填写）」。
         {ratePlan.totalOrders > 0 && (

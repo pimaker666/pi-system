@@ -88,18 +88,46 @@ test('汇总按产品实收减结算成本计算毛利，缺汇率行只计条�
   assert.equal(october.margin, null)
 })
 
-test('成本为 0 的产品行不计金额，但保留在维度条数中', () => {
+test('未填成本仍计实收；已归档的零成本行参与毛利及毛利率', () => {
   const rows = [
-    row({ order_id: 'o1', period: '2026-09', total_cost: 0 }),
-    row({ order_id: 'o2', period: '2026-09', total_cost: 100 }),
+    row({ order_id: 'o1', period: '2026-09', unit_cost: 0, total_cost: 0 }),
+    row({ order_id: 'o2', period: '2026-09', unit_cost: 10, total_cost: 100 }),
+    row({ order_id: 'o3', period: '2026-09', unit_cost: null, total_cost: null }),
   ]
   const summary = summarizeSettledOrders(rows)
-  assert.equal(summary.totals.revenue, 700)
-  assert.equal(summary.totals.cost, 100)
-  assert.equal(summary.totals.lineCount, 2)
-  assert.equal(summary.skipped.uncountedLineCount, 1)
+  for (const group of [
+    summary.totals, summary.monthly[0], summary.shops[0], summary.salespeople[0],
+    summary.products[0], summary.productGroups[0], summary.shippingCategories[0], summary.countries[0],
+  ]) {
+    assert.ok(group)
+    assert.equal(group.revenue, 2100)
+    assert.equal(group.cost, 100)
+    assert.equal(group.profit, 1300)
+    assert.equal(group.profitRevenue, 1400)
+    assert.equal(group.margin, 1300 / 1400)
+    assert.equal(group.lineCount, 3)
+    assert.equal(group.quantity, 30)
+  }
+  assert.equal(summary.skipped.revenueOnlyLineCount, 1)
   assert.equal(summary.skipped.missingRateLineCount, 0)
-  assert.equal(summary.shops[0]?.lineCount, 2)
+})
+
+test('仅筛选到未填成本的行时显示已折算实收，不显示毛利或毛利率', () => {
+  const zeroCost = row({ order_id: 'zero', period: '2026-10', unit_cost: 0, total_cost: 0, exchange_rate_to_cny: 6.65 })
+  const missingCost = row({ order_id: 'missing', period: '2026-11', unit_cost: null, total_cost: null, exchange_rate_to_cny: 6.65 })
+  const { totals } = summarizeSettledOrders([missingCost])
+  assert.equal(totals.revenue, 665)
+  assert.equal(totals.profit, null)
+  assert.equal(totals.margin, null)
+
+  const { monthly: [zero, missing] } = summarizeSettledOrders([zeroCost, missingCost])
+  assert.equal(zero.revenue, 665)
+  assert.equal(zero.profit, 665)
+  assert.equal(zero.margin, 1)
+  assert.equal(missing.revenue, 665)
+  assert.equal(missing.profit, null)
+  assert.equal(missing.margin, null)
+  assert.equal(missing.profitChange, null)
 })
 
 test('毛利环比按上一个自然月计算，缺上期则为空', () => {
@@ -287,7 +315,7 @@ test('多维维度值与单维汇总使用同一套兜底标签', () => {
   })
 })
 
-test('金额口径只接受可折算实收且成本大于 0 的产品行', () => {
+test('计入毛利的金额必须同时有可折算实收与非负结算成本', () => {
   assert.deepEqual(
     settledLineMoney(
       row({
@@ -300,16 +328,20 @@ test('金额口径只接受可折算实收且成本大于 0 的产品行', () =>
     ),
     { revenue: 710, cost: 500 },
   )
-  assert.equal(
-    settledLineMoney(
-      row({ order_id: 'o2', period: '2026-09', exchange_rate_to_cny: null }),
-    ),
-    null,
+  assert.deepEqual(
+    settledLineMoney(row({ order_id: 'o2', period: '2026-09', exchange_rate_to_cny: null })),
+    { revenue: null, cost: null },
   )
-  assert.equal(
-    settledLineMoney(
-      row({ order_id: 'o3', period: '2026-09', total_cost: 0 }),
-    ),
-    null,
+  assert.deepEqual(
+    settledLineMoney(row({ order_id: 'o3', period: '2026-09', unit_cost: 0, total_cost: 0 })),
+    { revenue: 700, cost: 0 },
+  )
+  assert.deepEqual(
+    settledLineMoney(row({ order_id: 'o4', period: '2026-09', unit_cost: null, total_cost: null })),
+    { revenue: 700, cost: null },
+  )
+  assert.deepEqual(
+    settledLineMoney(row({ order_id: 'o5', period: '2026-09', product_received_amount: null })),
+    { revenue: null, cost: null },
   )
 })

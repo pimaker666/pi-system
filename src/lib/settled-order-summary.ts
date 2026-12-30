@@ -15,11 +15,9 @@ const SHIPPING_LABELS: Record<string, string> = {
 /**
  * 已结算订单汇总口径：
  * - 产品实收与台账一致：明细静态实收（为空时按行金额兜底）+ 未作废的产品行收款分摊；
- * - 金额只统计「产品实收可按人民币折算」且「结算成本大于 0」的产品行；
- * - 人民币订单实收即人民币；美元订单实收 × 订单汇率折算人民币；
- * - 缺汇率、缺实收、成本为空或 0 的产品行只计入条数与数量，不计金额，
- *   缺汇率的行单独提示「待补汇率」；
- * - 产品毛利 = 产品实收（人民币）− 结算成本，只算产品本身，不扣运费/提成/手续费。
+ * - 对应实收累计所有可折算的产品实收，不受成本是否填写影响；美元订单缺汇率单独提示；
+ * - 毛利只统计实收可折算且有结算成本的产品行（归档成本为 0 有效，空值不视为 0）；
+ * - 毛利率以参与毛利计算的产品实收为分母，只算产品本身，不扣运费/提成/手续费。
  */
 
 export const SETTLED_UNASSIGNED_SHOP = '未指定店铺'
@@ -98,7 +96,9 @@ const round4 = (value: number) => Math.round(value * 10000) / 10000
 export interface SettledMoney {
   revenue: number
   cost: number
-  profit: number
+  /** 仅累计有结算成本的实收，用作毛利率与成本占比的同口径分母。 */
+  profitRevenue: number
+  profit: number | null
   margin: number | null
 }
 
@@ -131,8 +131,8 @@ export interface SettledSkippedLines {
   /** 美元订单缺订单汇率的产品行 / 订单数。 */
   missingRateLineCount: number
   missingRateOrderCount: number
-  /** 除缺汇率外，缺实收或成本为空/0、未计入金额的产品行。 */
-  uncountedLineCount: number
+  /** 实收可折算但缺有效结算成本，只计实收、不计毛利的产品行。 */
+  revenueOnlyLineCount: number
 }
 
 export interface SettledRatePlan {
@@ -179,14 +179,14 @@ export function settledLineRevenueCny(row: SettledOrderRow): number | null {
   return round4(received * rate)
 }
 
-/** 产品行计入金额口径所需的实收与成本；任一不可用或成本不大于 0 时返回 null。 */
-export function settledLineMoney(
-  row: SettledOrderRow,
-): { revenue: number; cost: number } | null {
+/** 实收独立统计；只有可折算实收与有效结算成本可配对时才计算毛利。 */
+export function settledLineMoney(row: SettledOrderRow): { revenue: number | null; cost: number | null } {
   const revenue = settledLineRevenueCny(row)
   const cost = row.total_cost
-  if (revenue == null || cost == null || !Number.isFinite(cost) || cost <= 0) return null
-  return { revenue, cost }
+  return {
+    revenue,
+    cost: revenue != null && cost != null && Number.isFinite(cost) && cost >= 0 ? cost : null,
+  }
 }
 
 export interface SettledPaymentAllocation {
@@ -233,60 +233,60 @@ function marginOf(profit: number, revenue: number): number | null {
   return profit / revenue
 }
 
-interface Accumulator {
+export interface SettledAccumulator {
   revenue: number
   cost: number
-  profit: number
+  profitRevenue: number
+  profit: number | null
   orderIds: Set<string>
   lineCount: number
   quantity: number
 }
 
-function createAccumulator(): Accumulator {
-  return { revenue: 0, cost: 0, profit: 0, orderIds: new Set(), lineCount: 0, quantity: 0 }
+export function createSettledAccumulator(): SettledAccumulator {
+  return { revenue: 0, cost: 0, profitRevenue: 0, profit: null, orderIds: new Set(), lineCount: 0, quantity: 0 }
 }
 
-function moneyOf(acc: Accumulator): SettledMoney {
+export function settledMoneyOf(acc: SettledAccumulator): SettledMoney {
   const revenue = round4(acc.revenue)
   const cost = round4(acc.cost)
-  const profit = round4(acc.profit)
-  return { revenue, cost, profit, margin: marginOf(profit, revenue) }
+  const profitRevenue = round4(acc.profitRevenue)
+  const profit = acc.profit == null ? null : round4(acc.profit)
+  return { revenue, cost, profitRevenue, profit, margin: profit == null ? null : marginOf(profit, profitRevenue) }
 }
 
-/**
- * 条数与数量总是累加；金额只在 revenue/cost 都可折算时累加。
- * 这样缺汇率、缺实收或成本为 0 的产品行仍计入条数与数量，但不影响毛利口径。
- */
-function addRow(
-  acc: Accumulator,
+/** 汇总分析和多维总览共用：先计实收，再用同一组可配对的行累计毛利与分母。 */
+export function addSettledRow(
+  acc: SettledAccumulator,
   row: SettledOrderRow,
-  revenue: number | null,
-  cost: number | null,
+  { revenue, cost } = settledLineMoney(row),
 ) {
   acc.orderIds.add(row.order_id)
   acc.lineCount += 1
   acc.quantity += row.quantity
-  if (revenue == null || cost == null) return
+  if (revenue == null) return
   acc.revenue += revenue
+  if (cost == null) return
   acc.cost += cost
-  acc.profit += revenue - cost
+  acc.profitRevenue += revenue
+  acc.profit = (acc.profit ?? 0) + (revenue - cost)
 }
 
 export function summarizeSettledOrders(rows: SettledOrderRow[]): SettledOrderSummary {
-  const totalsAcc = createAccumulator()
-  const monthlyMap = new Map<string, Accumulator>()
-  const shopMap = new Map<string, { acc: Accumulator; label: string; sublabel: string | null }>()
-  const salespersonMap = new Map<string, { acc: Accumulator; label: string }>()
+  const totalsAcc = createSettledAccumulator()
+  const monthlyMap = new Map<string, SettledAccumulator>()
+  const shopMap = new Map<string, { acc: SettledAccumulator; label: string; sublabel: string | null }>()
+  const salespersonMap = new Map<string, { acc: SettledAccumulator; label: string }>()
   const productMap = new Map<
     string,
-    { acc: Accumulator; label: string; skus: Set<string> }
+    { acc: SettledAccumulator; label: string; skus: Set<string> }
   >()
-  const productGroupMap = new Map<string, { acc: Accumulator; label: string }>()
-  const shippingCategoryMap = new Map<string, { acc: Accumulator; label: string }>()
-  const countryMap = new Map<string, { acc: Accumulator; label: string }>()
+  const productGroupMap = new Map<string, { acc: SettledAccumulator; label: string }>()
+  const shippingCategoryMap = new Map<string, { acc: SettledAccumulator; label: string }>()
+  const countryMap = new Map<string, { acc: SettledAccumulator; label: string }>()
 
   let missingRateLineCount = 0
-  let uncountedLineCount = 0
+  let revenueOnlyLineCount = 0
   const missingRateOrderIds = new Set<string>()
 
   const orders = new Map<string, { currency: SettledOrderRow['currency']; closed: boolean }>()
@@ -312,88 +312,85 @@ export function summarizeSettledOrders(rows: SettledOrderRow[]): SettledOrderSum
     }
 
     const lineMoney = settledLineMoney(row)
-    if (!lineMoney) {
-      if (row.currency !== 'CNY' && (row.exchange_rate_to_cny == null || row.exchange_rate_to_cny <= 0)) {
-        missingRateLineCount += 1
-        missingRateOrderIds.add(row.order_id)
-      } else {
-        uncountedLineCount += 1
-      }
+    const rate = row.exchange_rate_to_cny
+    if (row.currency !== 'CNY' && (rate == null || !Number.isFinite(rate) || rate <= 0)) {
+      missingRateLineCount += 1
+      missingRateOrderIds.add(row.order_id)
+    } else if (lineMoney.revenue != null && lineMoney.cost == null) {
+      revenueOnlyLineCount += 1
     }
-    const moneyRevenue = lineMoney ? lineMoney.revenue : null
-    const moneyCost = lineMoney ? lineMoney.cost : null
 
-    addRow(totalsAcc, row, moneyRevenue, moneyCost)
+    addSettledRow(totalsAcc, row, lineMoney)
 
     let monthAcc = monthlyMap.get(row.period)
     if (!monthAcc) {
-      monthAcc = createAccumulator()
+      monthAcc = createSettledAccumulator()
       monthlyMap.set(row.period, monthAcc)
     }
-    addRow(monthAcc, row, moneyRevenue, moneyCost)
+    addSettledRow(monthAcc, row, lineMoney)
 
     const shopKey = row.shop_name?.trim() || SETTLED_UNASSIGNED_SHOP
     let shop = shopMap.get(shopKey)
     if (!shop) {
-      shop = { acc: createAccumulator(), label: shopKey, sublabel: row.shop_group_name }
+      shop = { acc: createSettledAccumulator(), label: shopKey, sublabel: row.shop_group_name }
       shopMap.set(shopKey, shop)
     }
-    addRow(shop.acc, row, moneyRevenue, moneyCost)
+    addSettledRow(shop.acc, row, lineMoney)
 
     const salespersonKey = row.salesperson_name?.trim() || '未指定业务员'
     let salesperson = salespersonMap.get(salespersonKey)
     if (!salesperson) {
-      salesperson = { acc: createAccumulator(), label: salespersonKey }
+      salesperson = { acc: createSettledAccumulator(), label: salespersonKey }
       salespersonMap.set(salespersonKey, salesperson)
     }
-    addRow(salesperson.acc, row, moneyRevenue, moneyCost)
+    addSettledRow(salesperson.acc, row, lineMoney)
 
     const productKey = row.product_name.trim().toLocaleLowerCase() || '未命名产品'
     let product = productMap.get(productKey)
     if (!product) {
-      product = { acc: createAccumulator(), label: row.product_name.trim() || '未命名产品', skus: new Set() }
+      product = { acc: createSettledAccumulator(), label: row.product_name.trim() || '未命名产品', skus: new Set() }
       productMap.set(productKey, product)
     }
     if (row.product_sku.trim()) product.skus.add(row.product_sku.trim())
-    addRow(product.acc, row, moneyRevenue, moneyCost)
+    addSettledRow(product.acc, row, lineMoney)
 
     const productGroupKey = row.product_group_id?.trim() || 'ungrouped'
     let productGroup = productGroupMap.get(productGroupKey)
     if (!productGroup) {
       productGroup = {
-        acc: createAccumulator(),
+        acc: createSettledAccumulator(),
         label: row.product_group_name?.trim() || SETTLED_UNGROUPED_PRODUCT,
       }
       productGroupMap.set(productGroupKey, productGroup)
     }
-    addRow(productGroup.acc, row, moneyRevenue, moneyCost)
+    addSettledRow(productGroup.acc, row, lineMoney)
 
     const shippingKey = row.shipping_category ?? 'uncategorized'
     let shipping = shippingCategoryMap.get(shippingKey)
     if (!shipping) {
       shipping = {
-        acc: createAccumulator(),
+        acc: createSettledAccumulator(),
         label: row.shipping_category
           ? SHIPPING_LABELS[row.shipping_category]
           : SETTLED_UNCATEGORIZED_SHIPPING,
       }
       shippingCategoryMap.set(shippingKey, shipping)
     }
-    addRow(shipping.acc, row, moneyRevenue, moneyCost)
+    addSettledRow(shipping.acc, row, lineMoney)
 
     const countryKey = row.country?.trim() || ''
     let country = countryMap.get(countryKey)
     if (!country) {
       country = {
-        acc: createAccumulator(),
+        acc: createSettledAccumulator(),
         label: countryKey || SETTLED_UNFILLED_COUNTRY,
       }
       countryMap.set(countryKey, country)
     }
-    addRow(country.acc, row, moneyRevenue, moneyCost)
+    addSettledRow(country.acc, row, lineMoney)
   }
 
-  const totalsMoney = moneyOf(totalsAcc)
+  const totalsMoney = settledMoneyOf(totalsAcc)
   const totals: SettledOrderTotals = {
     ...totalsMoney,
     orderCount: totalsAcc.orderIds.size,
@@ -408,7 +405,7 @@ export function summarizeSettledOrders(rows: SettledOrderRow[]): SettledOrderSum
   const monthly: SettledPeriodSummary[] = [...monthlyMap.entries()]
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([period, acc]) => {
-      const money = moneyOf(acc)
+      const money = settledMoneyOf(acc)
       return {
         ...money,
         period,
@@ -422,17 +419,17 @@ export function summarizeSettledOrders(rows: SettledOrderRow[]): SettledOrderSum
   for (const item of monthly) {
     const previous = previousPeriod(item.period)
     const previousItem = previous ? monthlyByPeriod.get(previous) : undefined
-    if (previousItem && previousItem.profit !== 0) {
+    if (item.profit != null && previousItem?.profit != null && previousItem.profit !== 0) {
       item.profitChange = (item.profit - previousItem.profit) / Math.abs(previousItem.profit)
     }
   }
 
   const toDimension = (
-    entries: Iterable<[string, { acc: Accumulator; label: string; sublabel?: string | null }]>,
+    entries: Iterable<[string, { acc: SettledAccumulator; label: string; sublabel?: string | null }]>,
   ): SettledDimensionSummary[] =>
     [...entries]
       .map(([key, entry]) => ({
-        ...moneyOf(entry.acc),
+        ...settledMoneyOf(entry.acc),
         key,
         label: entry.label,
         sublabel: entry.sublabel ?? null,
@@ -440,7 +437,7 @@ export function summarizeSettledOrders(rows: SettledOrderRow[]): SettledOrderSum
         lineCount: entry.acc.lineCount,
         quantity: round4(entry.acc.quantity),
       }))
-      .sort((a, b) => b.profit - a.profit || b.revenue - a.revenue)
+      .sort((a, b) => (b.profit ?? -Infinity) - (a.profit ?? -Infinity) || b.revenue - a.revenue)
 
   const shops = toDimension(shopMap.entries())
   const salespeople = toDimension(salespersonMap.entries())
@@ -452,7 +449,7 @@ export function summarizeSettledOrders(rows: SettledOrderRow[]): SettledOrderSum
         label: entry.label,
         sublabel: entry.skus.size === 1 ? [...entry.skus][0] : null,
       },
-    ] as [string, { acc: Accumulator; label: string; sublabel: string | null }]),
+    ] as [string, { acc: SettledAccumulator; label: string; sublabel: string | null }]),
   )
 
   const usdOrderIds: string[] = []
@@ -485,7 +482,7 @@ export function summarizeSettledOrders(rows: SettledOrderRow[]): SettledOrderSum
     skipped: {
       missingRateLineCount,
       missingRateOrderCount: missingRateOrderIdsInFilter.length,
-      uncountedLineCount,
+      revenueOnlyLineCount,
     },
     ratePlan: {
       totalOrders: orders.size,
