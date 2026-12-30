@@ -5,6 +5,34 @@ import {
   checkCustomerEmail,
   checkCustomerPhone,
 } from '../src/lib/customer-contact-validation.ts'
+import { customerSchema, newCustomerSchema } from '../src/schemas/customer.ts'
+
+const customerFixture = {
+  name: '渠道验证客户',
+  country: '英国',
+  email: 'buyer@company.co.uk',
+  logo_urls: [],
+}
+
+const shopId = '21800000-0000-4000-8000-000000000001'
+
+test('新建客户：缺少获客渠道不能保存，有效店铺 ID 可以保存', () => {
+  for (const value of [undefined, '', '   ']) {
+    const parsed = newCustomerSchema.safeParse({ ...customerFixture, acquisition_shop_id: value })
+    assert.equal(parsed.success, false)
+    if (!parsed.success) assert.deepEqual(parsed.error.flatten().fieldErrors.acquisition_shop_id, ['请选择获客渠道'])
+  }
+  const invalid = newCustomerSchema.safeParse({ ...customerFixture, acquisition_shop_id: 'not-a-shop-id' })
+  assert.equal(invalid.success, false)
+  if (!invalid.success) assert.deepEqual(invalid.error.flatten().fieldErrors.acquisition_shop_id, ['获客渠道无效'])
+  assert.equal(newCustomerSchema.parse({ ...customerFixture, acquisition_shop_id: shopId }).acquisition_shop_id, shopId)
+})
+
+test('编辑客户：未提交渠道字段或主动清空时仍然可以保存', () => {
+  assert.equal(customerSchema.parse(customerFixture).acquisition_shop_id, undefined)
+  assert.equal(customerSchema.parse({ ...customerFixture, acquisition_shop_id: '' }).acquisition_shop_id, '')
+  assert.equal(customerSchema.parse({ ...customerFixture, acquisition_shop_id: shopId }).acquisition_shop_id, shopId)
+})
 
 test('邮箱规范化：去空格并转小写', () => {
   assert.deepEqual(checkCustomerEmail('  Buyer@OceanBeauty.COM '), {

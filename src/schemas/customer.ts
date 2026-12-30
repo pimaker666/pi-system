@@ -2,7 +2,9 @@ import { z } from 'zod'
 import {
   checkCustomerEmail,
   checkCustomerPhone,
-} from '@/lib/customer-contact-validation'
+} from '../lib/customer-contact-validation.ts'
+
+const acquisitionShopIdSchema = z.string().uuid('获客渠道无效')
 
 export const customerSchema = z.object({
   name: z.string().trim().min(1, '客户名称不能为空').max(200),
@@ -19,12 +21,14 @@ export const customerSchema = z.object({
   logo_urls: z.array(z.string().trim().url('Logo 地址无效').max(2000)).max(10, '最多上传 10 张 Logo'),
   remarks: z.string().trim().max(2000).optional().or(z.literal('')),
   group_id: z.string().uuid().optional().nullable().or(z.literal('')),
-  acquisition_shop_id: z.string().uuid('获客渠道无效').optional().or(z.literal('')),
+  acquisition_shop_id: acquisitionShopIdSchema.optional().or(z.literal('')),
 })
 
 export const newCustomerSchema = customerSchema
   .extend({
     country: z.string().trim().min(1, '国家/地区不能为空').max(100),
+    acquisition_shop_id: z.string({ required_error: '请选择获客渠道' })
+      .trim().min(1, '请选择获客渠道').pipe(acquisitionShopIdSchema),
   })
   .superRefine((data, context) => {
     const emailCheck = checkCustomerEmail(data.email)

@@ -369,9 +369,14 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
       shopGroups.set(shop.group_id, group)
     }
   }
+  const acquisitionShopsUnavailable = acquisitionShops.status !== 'ready' || shopGroups.size === 0
 
   function handleSubmit(formData: FormData) {
     if (!customer) {
+      if (acquisitionShopsUnavailable || !acquisitionShopId) {
+        toast.error(acquisitionShopsUnavailable ? '暂无可选店铺，无法新建客户' : '请选择获客渠道')
+        return
+      }
       if (!form.country.trim()) {
         toast.error('请填写国家/地区')
         return
@@ -400,7 +405,7 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
     }
 
     formData.set('group_id', groupId === NO_GROUP ? '' : groupId)
-    if (acquisitionShops.status === 'ready' && acquisitionShopId !== savedShopId) {
+    if (!customer || (acquisitionShops.status === 'ready' && acquisitionShopId !== savedShopId)) {
       formData.set('acquisition_shop_id', acquisitionShopId)
     }
     if (customer) {
@@ -757,16 +762,17 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor={acquisitionFieldId}>获客渠道</Label>
+        <Label htmlFor={acquisitionFieldId}>获客渠道{!customer && ' *'}</Label>
         <select
           id={acquisitionFieldId}
           value={acquisitionShopId}
-          disabled={pending || acquisitionShops.status !== 'ready'}
+          required={!customer}
+          disabled={pending || acquisitionShops.status !== 'ready' || (!customer && acquisitionShopsUnavailable)}
           aria-describedby={`${acquisitionFieldId}-status`}
           onChange={(event) => setAcquisitionShopId(event.target.value)}
           className="h-10 w-full rounded-md border border-input bg-card px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          <option value="">未选择</option>
+          <option value="" disabled={!customer}>{customer ? '未选择' : '请选择获客渠道'}</option>
           {savedShopId && !savedShop?.is_active && (
             <option value={savedShopId} disabled>
               {savedShop ? `${savedShop.name}（已停用）` : '原获客渠道'}
@@ -783,8 +789,11 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
         <div id={`${acquisitionFieldId}-status`} className="flex items-center gap-2 text-xs text-muted-foreground">
           <span role="status">
             {acquisitionShops.status === 'loading' ? '正在读取店铺…'
-              : acquisitionShops.status === 'error' ? '店铺读取失败，可重试或继续保存其他信息。'
-              : shopGroups.size === 0 ? '暂无启用的店铺。' : '选填，店铺按店铺分组显示。'}
+              : acquisitionShops.status === 'error'
+                ? (customer ? '店铺读取失败，可重试或继续保存其他信息。' : '店铺读取失败，请重试后选择获客渠道。')
+                : shopGroups.size === 0
+                  ? (customer ? '暂无启用的店铺。' : '暂无启用的店铺，请先在店铺设置中启用店铺。')
+                  : (customer ? '选填，店铺按店铺分组显示。' : '必选，店铺按店铺分组显示。')}
           </span>
           {acquisitionShops.status === 'error' && (
             <Button
@@ -869,7 +878,7 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
         </div>
       )}
 
-      <Button type="submit" disabled={pending || uploading} className="w-full">
+      <Button type="submit" disabled={pending || uploading || (!customer && acquisitionShopsUnavailable)} className="w-full">
         {pending
           ? '保存中…'
           : uploading

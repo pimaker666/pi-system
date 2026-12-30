@@ -195,7 +195,7 @@ export async function createCustomer(
     logo_urls: normalized.logo_urls,
     remarks: normalized.remarks,
     group_id: normalized.group_id,
-    acquisition_shop_id: normalized.acquisition_shop_id ?? null,
+    acquisition_shop_id: parsed.data.acquisition_shop_id,
     duplicate_matches: duplicates.map((match) => ({
       id: match.id,
       name: match.name,
