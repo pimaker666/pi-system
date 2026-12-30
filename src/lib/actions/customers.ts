@@ -8,7 +8,7 @@ import { requireAdmin, requireProfile } from '@/lib/auth'
 import { formatCountryName } from '@/lib/country-flags'
 import { checkCustomerEmail, checkCustomerPhone } from '@/lib/customer-contact-validation'
 import { customerSchema, newCustomerSchema } from '@/schemas/customer'
-import type { DuplicateCustomerMatch } from '@/lib/customer-duplicates'
+import { requiresDuplicateCreationApproval, type DuplicateCustomerMatch } from '@/lib/customer-duplicates'
 import type { Customer } from '@/types'
 import type { ActionResult } from './products'
 
@@ -104,19 +104,22 @@ export interface CheckCustomerDuplicatesInput {
   name?: string
   email?: string
   phone?: string
+  country?: string | null
   excludeId?: string | null
 }
 
-/** 按客户名称 / 邮箱 / 电话查重；他人私海客户的联系方式由数据库脱敏。 */
+/** 同国同名或完整联系方式相同需确认；单纯姓名相似只作提示。 */
 export async function checkCustomerDuplicates(
   input: CheckCustomerDuplicatesInput,
 ): Promise<ActionResult & { duplicates?: DuplicateCustomerMatch[] }> {
   await requireProfile()
   const supabase = await createClient()
-  const { data, error } = await supabase.rpc('check_customer_duplicates', {
+  const phone = checkCustomerPhone(input.phone, input.country)
+  const { data, error } = await supabase.rpc('check_customer_duplicates_v2', {
     p_name: input.name ?? '',
     p_email: input.email ?? '',
-    p_phone: input.phone ?? '',
+    p_phone: phone.error ? '' : phone.normalized,
+    p_country: normalizeCountry(input.country ?? ''),
     p_exclude_id: input.excludeId || null,
   })
   if (error) return { ok: false, error: error.message }
@@ -150,16 +153,18 @@ export async function createCustomer(
   const supabase = await createClient()
   const normalized = normalize(parsed.data)
   const { data: duplicateData, error: duplicateError } = await supabase.rpc(
-    'check_customer_duplicates',
+    'check_customer_duplicates_v2',
     {
       p_name: normalized.name,
       p_email: normalized.email ?? '',
       p_phone: normalized.phone ?? '',
+      p_country: normalized.country,
       p_exclude_id: null,
     },
   )
   if (duplicateError) return { ok: false, error: duplicateError.message }
   const duplicates = (duplicateData ?? []) as DuplicateCustomerMatch[]
+  const approvalMatches = duplicates.filter(requiresDuplicateCreationApproval)
   const duplicateConfirmed = formData.get('duplicate_confirmed') === '1'
 
   const buildApprovalPayload = () => ({
@@ -185,7 +190,7 @@ export async function createCustomer(
     })),
   })
 
-  if (duplicates.length > 0) {
+  if (approvalMatches.length > 0) {
     if (!duplicateConfirmed) {
       return {
         ok: false,
@@ -200,7 +205,7 @@ export async function createCustomer(
       normalized.name,
       normalized.email || normalized.phone,
       normalized.country,
-      `命中 ${duplicates.length} 条重复客户`,
+      `命中 ${approvalMatches.length} 条需审批的查重结果`,
     ].filter(Boolean)
     const { data: requestId, error: approvalError } = await supabase.rpc(
       'approval_request_create',
@@ -254,10 +259,15 @@ export async function requestJoinCustomer(
 ): Promise<ActionResult & { requestId?: string }> {
   await requireProfile()
   if (!input.customerId) return { ok: false, error: '请选择要共同跟进的客户' }
+  const email = checkCustomerEmail(input.email)
+  const phone = checkCustomerPhone(input.phone, input.country)
+  const normalizedEmail = email.error ? null : email.normalized || null
+  const normalizedPhone = phone.error ? null : phone.normalized || null
+  if (!normalizedEmail && !normalizedPhone) return { ok: false, error: '申请共同跟进需要可核对的完整电话或邮箱' }
   const supabase = await createClient()
   const summaryParts = [
     input.name || '未填写客户名称',
-    input.email || input.phone || '',
+    normalizedEmail || normalizedPhone || '',
     '申请共同跟进',
   ].filter(Boolean)
   const { data: requestId, error } = await supabase.rpc('approval_request_create', {
@@ -269,8 +279,8 @@ export async function requestJoinCustomer(
       company: input.company || null,
       contact_person: input.contactPerson || null,
       country: input.country || null,
-      email: input.email || null,
-      phone: input.phone || null,
+      email: normalizedEmail,
+      phone: normalizedPhone,
       remarks: input.remarks || null,
       target_customer_id: input.customerId,
     },

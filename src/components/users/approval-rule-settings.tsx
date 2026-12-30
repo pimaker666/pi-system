@@ -57,7 +57,7 @@ const ACTION_META: { key: ApprovalActionKey; label: string; description: string 
   {
     key: 'customer.create_duplicate',
     label: '重复客户新建审批',
-    description: '新建客户查重命中已有客户且提交人确认继续新建时，需管理员审批；通过时可选择加入共同跟进（默认）或新建独立客户。',
+    description: '国家/地区与完整姓名均相同，或完整电话、邮箱任一相同，且提交人确认继续新建时触发。加入共同跟进仍须有联系方式强匹配，并由审批人手动选择私海客户。',
   },
   {
     key: 'customer.join_collaborator',

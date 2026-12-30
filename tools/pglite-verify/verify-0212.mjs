@@ -34,8 +34,9 @@ await db.exec(`
   create function extensions.digest(data text, type text) returns bytea language sql immutable as $$ select public.digest(data, type) $$;
 `)
 
+// This harness re-applies 0212 to test the old approval contract. 0217 tests the new one separately.
 const files = (await readdir(migrationsDir))
-  .filter((name) => /^\d{4}.*\.sql$/.test(name))
+  .filter((name) => /^\d{4}.*\.sql$/.test(name) && name !== '0217_customer_duplicate_match_precision.sql')
   .sort()
 
 async function apply(file) {

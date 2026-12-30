@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/select'
 import { ImageAttachmentTile } from '@/components/shared/image-attachment-items'
 import { createCustomer, checkCustomerDuplicates, updateCustomer } from '@/lib/actions/customers'
-import { duplicateMatchLabels, type DuplicateCustomerMatch } from '@/lib/customer-duplicates'
+import { duplicateMatchLabels, requiresDuplicateCreationApproval, type DuplicateCustomerMatch } from '@/lib/customer-duplicates'
 import { checkCustomerEmail, checkCustomerPhone } from '@/lib/customer-contact-validation'
 import {
   getImageAssetMeta,
@@ -100,19 +100,20 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
     usePostalLookup({ country: form.country })
 
   function update(field: keyof FormState, value: string) {
-    if (field === 'name' || field === 'email' || field === 'phone') {
+    if (field === 'name' || field === 'email' || field === 'phone' || field === 'country') {
       setAllowDuplicateSubmit(false)
+      setDuplicateMatches([])
     }
     setForm((prev) => ({ ...prev, [field]: value }))
   }
 
-  // 新建客户时实时查重；命中后仅提醒，不阻止确认后提交管理员审批。
+  // 同国同名或完整联系方式相同才要求确认。
   useEffect(() => {
     if (customer) return
     const name = form.name.trim()
     const email = form.email.trim()
     const phone = form.phone.trim()
-    if (!name && !email && phone.replace(/\D/g, '').length < 3) {
+    if (!name && !email && phone.replace(/\D/g, '').length < 7) {
       setDuplicateMatches([])
       setDuplicateChecking(false)
       return
@@ -120,7 +121,7 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
     let cancelled = false
     setDuplicateChecking(true)
     const timer = setTimeout(async () => {
-      const result = await checkCustomerDuplicates({ name, email, phone })
+      const result = await checkCustomerDuplicates({ name, email, phone, country: form.country })
       if (cancelled) return
       setDuplicateChecking(false)
       if (result.ok) {
@@ -131,7 +132,7 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
       cancelled = true
       clearTimeout(timer)
     }
-  }, [customer, form.name, form.email, form.phone])
+  }, [customer, form.name, form.email, form.phone, form.country])
 
   // Auto-lookup when city changes
   function handleCityChange(value: string) {
@@ -233,6 +234,10 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
       toast.error('未识别到任何信息，请检查粘贴内容')
       return
     }
+    if ((['name', 'email', 'phone', 'country'] as const).some((key) => parsed[key] && parsed[key] !== form[key])) {
+      setAllowDuplicateSubmit(false)
+      setDuplicateMatches([])
+    }
     setForm((prev) => {
       const next = { ...prev }
       for (const k of keys) {
@@ -327,6 +332,7 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
 
   const emailCheck = checkCustomerEmail(form.email)
   const phoneCheck = checkCustomerPhone(form.phone, form.country)
+  const needsDuplicateApproval = duplicateMatches.some(requiresDuplicateCreationApproval)
 
   function handleSubmit(formData: FormData) {
     if (!customer) {
@@ -348,11 +354,11 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
         toast.error(phoneCheck.error)
         return
       }
-      if (duplicateMatches.length > 0 && !allowDuplicateSubmit) {
-        toast.warning('发现重复客户，请先勾选确认后再提交（需管理员审批）')
+      if (needsDuplicateApproval && !allowDuplicateSubmit) {
+        toast.warning('发现同国同名或联系方式相同的客户，请先确认是否继续新建')
         return
       }
-      if (duplicateMatches.length > 0 && allowDuplicateSubmit) {
+      if (needsDuplicateApproval && allowDuplicateSubmit) {
         formData.set('duplicate_confirmed', '1')
       }
     }
@@ -758,17 +764,19 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
                   </div>
                 ))}
               </div>
-              <label className="flex cursor-pointer items-start gap-2 text-xs leading-relaxed">
-                <input
-                  type="checkbox"
-                  className="mt-0.5 h-4 w-4"
-                  checked={allowDuplicateSubmit}
-                  onChange={(event) => setAllowDuplicateSubmit(event.target.checked)}
-                />
-                <span>
-                  我已知晓存在重复客户，仍要继续新建；提交后需管理员审批，审批通过后客户才会正式创建并归入我的私海。
-                </span>
-              </label>
+              {needsDuplicateApproval ? (
+                <label className="flex cursor-pointer items-start gap-2 text-xs leading-relaxed">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 h-4 w-4"
+                    checked={allowDuplicateSubmit}
+                    onChange={(event) => setAllowDuplicateSubmit(event.target.checked)}
+                  />
+                  <span>我已核对上方匹配结果，仍要申请新建客户并提交管理员审批。</span>
+                </label>
+              ) : (
+                <p className="text-xs">当前只有名称提示，仅供人工核对，不触发审批，可直接保存。</p>
+              )}
             </>
           )}
         </div>
@@ -779,7 +787,7 @@ export function CustomerFormFields({ customer, groups, onSuccess }: CustomerForm
           ? '保存中…'
           : uploading
             ? '上传中…'
-            : !customer && duplicateMatches.length > 0 && allowDuplicateSubmit
+            : !customer && needsDuplicateApproval && allowDuplicateSubmit
               ? '确认并提交管理员审批'
               : '保存'}
       </Button>

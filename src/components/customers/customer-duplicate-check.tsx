@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useRef, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { CheckCircle2, Loader2, Search, UserPlus } from 'lucide-react'
 import { toast } from 'sonner'
@@ -18,6 +18,8 @@ import { Input } from '@/components/ui/input'
 import { checkCustomerDuplicates, requestJoinCustomer } from '@/lib/actions/customers'
 import {
   duplicateMatchLabels,
+  hasStrongDuplicateMatch,
+  requiresDuplicateCreationApproval,
   type DuplicateCustomerMatch,
 } from '@/lib/customer-duplicates'
 
@@ -26,25 +28,41 @@ export function CustomerDuplicateCheck() {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
+  const [country, setCountry] = useState('')
   const [matches, setMatches] = useState<DuplicateCustomerMatch[] | null>(null)
   const [requestedIds, setRequestedIds] = useState<Set<string>>(new Set())
   const [pending, startTransition] = useTransition()
+  const checkVersion = useRef(0)
+
+  function invalidateMatches() {
+    checkVersion.current += 1
+    setMatches(null)
+  }
+
+  function updateField(setValue: (value: string) => void, value: string) {
+    invalidateMatches()
+    setValue(value)
+  }
 
   function runCheck(event: React.FormEvent) {
     event.preventDefault()
     const trimmedName = name.trim()
     const trimmedEmail = email.trim()
     const trimmedPhone = phone.trim()
-    if (!trimmedName && !trimmedEmail && trimmedPhone.replace(/\D/g, '').length < 3) {
-      toast.error('请输入客户名称、邮箱或电话后再查重')
+    if (!trimmedName && !trimmedEmail && trimmedPhone.replace(/\D/g, '').length < 7) {
+      toast.error('请输入客户名称、完整邮箱或完整电话后再查重')
       return
     }
+    const version = ++checkVersion.current
+    setMatches(null)
     startTransition(async () => {
       const result = await checkCustomerDuplicates({
         name: trimmedName,
         email: trimmedEmail,
         phone: trimmedPhone,
+        country,
       })
+      if (version !== checkVersion.current) return
       if (!result.ok) {
         toast.error(result.error ?? '查重失败')
         return
@@ -54,20 +72,28 @@ export function CustomerDuplicateCheck() {
   }
 
   function clearAll() {
+    invalidateMatches()
     setName('')
     setEmail('')
     setPhone('')
-    setMatches(null)
+    setCountry('')
     setRequestedIds(new Set())
   }
 
+  function handleOpenChange(nextOpen: boolean) {
+    if (!nextOpen) invalidateMatches()
+    setOpen(nextOpen)
+  }
+
   function requestJoin(match: DuplicateCustomerMatch) {
+    if (!hasStrongDuplicateMatch(match)) return
     startTransition(async () => {
       const result = await requestJoinCustomer({
         customerId: match.id,
         name: name.trim() || undefined,
         email: email.trim() || undefined,
         phone: phone.trim() || undefined,
+        country: country.trim() || undefined,
       })
       if (!result.ok) {
         toast.error(result.error ?? '提交申请失败')
@@ -79,7 +105,7 @@ export function CustomerDuplicateCheck() {
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
         <Button type="button" variant="outline">
           <Search className="h-4 w-4" />
@@ -90,7 +116,7 @@ export function CustomerDuplicateCheck() {
         <DialogHeader className="border-b px-5 py-3 pr-12">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <DialogTitle className="text-sm font-medium">客户查重</DialogTitle>
-            <Badge variant="outline">名称 / 邮箱 / 电话 三项匹配</Badge>
+            <Badge variant="outline">名称 / 国家 / 联系方式</Badge>
           </div>
           <DialogDescription className="sr-only">
             输入客户名称、邮箱或电话查询是否已存在重复客户
@@ -105,7 +131,7 @@ export function CustomerDuplicateCheck() {
               <Input
                 id="duplicate-check-name"
                 value={name}
-                onChange={(event) => setName(event.target.value)}
+                onChange={(event) => updateField(setName, event.target.value)}
                 placeholder="输入客户名称"
                 autoComplete="off"
               />
@@ -118,7 +144,7 @@ export function CustomerDuplicateCheck() {
                 id="duplicate-check-email"
                 type="email"
                 value={email}
-                onChange={(event) => setEmail(event.target.value)}
+                onChange={(event) => updateField(setEmail, event.target.value)}
                 placeholder="输入客户邮箱"
                 autoComplete="off"
               />
@@ -130,8 +156,20 @@ export function CustomerDuplicateCheck() {
               <Input
                 id="duplicate-check-phone"
                 value={phone}
-                onChange={(event) => setPhone(event.target.value)}
+                onChange={(event) => updateField(setPhone, event.target.value)}
                 placeholder="输入客户电话"
+                autoComplete="off"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="duplicate-check-country" className="text-xs text-muted-foreground">
+                国家/地区（可选）
+              </label>
+              <Input
+                id="duplicate-check-country"
+                value={country}
+                onChange={(event) => updateField(setCountry, event.target.value)}
+                placeholder="用于核对同国同名"
                 autoComplete="off"
               />
             </div>
@@ -167,8 +205,9 @@ export function CustomerDuplicateCheck() {
             ) : (
               <>
                 <p className="text-sm text-muted-foreground">
-                  找到 <b className="font-semibold text-foreground">{matches.length}</b> 个匹配客户，
-                  请先确认是否已在跟进，避免重复建档。
+                  <b className="font-semibold text-foreground">{matches.filter(hasStrongDuplicateMatch).length}</b> 条联系方式强匹配，
+                  {matches.filter((match) => requiresDuplicateCreationApproval(match) && !hasStrongDuplicateMatch(match)).length} 条仅同国同名，
+                  {matches.filter((match) => !requiresDuplicateCreationApproval(match)).length} 条名称提示（仅供人工核对）。
                 </p>
                 <div className="space-y-2">
                   {matches.map((match) => (
@@ -195,7 +234,7 @@ export function CustomerDuplicateCheck() {
                           )}
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                          {match.can_claim && (
+                          {match.can_claim && hasStrongDuplicateMatch(match) && (
                             <Button asChild size="sm" variant="outline">
                               <Link
                                 href={`/customers?pool=public&q=${encodeURIComponent(match.name)}`}
@@ -211,6 +250,7 @@ export function CustomerDuplicateCheck() {
                             <Badge variant="secondary">已在共同跟进</Badge>
                           )}
                           {match.pool_status === 'private' &&
+                            hasStrongDuplicateMatch(match) &&
                             !match.is_owner &&
                             !match.is_collaborator && (
                               <Button
@@ -265,8 +305,8 @@ export function CustomerDuplicateCheck() {
         </div>
         <div className="border-t bg-muted/10 px-5 py-3 text-xs leading-relaxed text-muted-foreground">
           <b className="font-medium text-foreground">匹配规则：</b>
-          名称忽略大小写与首尾空格并支持包含匹配；邮箱忽略大小写精确匹配；电话去掉空格、横线、括号后按号码匹配。
-          命中他人私海时仅显示归属人与匹配原因、联系方式脱敏展示；新建客户查重命中后可确认继续提交，但须管理员审批通过后才会正式创建。
+          同国同名或完整电话、邮箱相同，确认继续新建后需审批；只有完整联系方式相同才能申请共同跟进。
+          仅国家相同不触发审批；短英文单名在较长姓名中作为完整单词出现时只作提示。他人私海客户的联系方式仍按权限脱敏。
         </div>
       </DialogContent>
     </Dialog>
